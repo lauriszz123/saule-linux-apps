@@ -8,10 +8,11 @@
 -- a volume here, the disk first.
 
 from uikit import *
-from "wmapi" import StorageCategory, StorageReport, StorageVolume
+from "wmapi" import StorageCategory, StorageReport, StorageVolume, SystemLook
 from model import SystemSettings
 from theme import Style
-from views import CategoryIcon, Group, PaneTitle, Row, StorageBar
+from views import CategoryIcon, Group, PaneTitle, Row, RowButton, Said, StorageBar
+from "fileskit" import FileOps, Places
 
 export class StoragePane extends View
   settings: SystemSettings
@@ -90,11 +91,52 @@ export class StoragePane extends View
       end
       Table.insert(items, StoragePane.drive(report.volumes[1]))
     end
+    for view in StoragePane.trash(self.settings, context) do
+      Table.insert(items, view)
+    end
 
     local fill = StackAlignment.Fill
     local column = VStack(alignment: fill, spacing: 20.0, children: items)
     local inset = EdgeInsets.only(left: 4.0, top: 4.0, right: 8.0, bottom: 12.0)
     return ScrollView(child: column.padding(insets: inset))
+  end
+
+  -- What is in the Trash, and emptying it: asked twice, as it cannot be
+  -- undone.
+  static fn trash(settings: SystemSettings, context: BuildContext) -> table<View>
+    local asking = context.state("emptying", 0)
+    local folder = Places.trash()
+    local count = 0
+    if Os.exists(folder) then
+      count = #Os.list(folder)
+    end
+    local said = "Empty"
+    if count == 1 then
+      said = "1 item"
+    elseif count > 1 then
+      said = tostring(count) .. " items"
+    end
+    local rows: table<View> = {}
+    if count == 0 then
+      Table.insert(rows, Row("Trash", Said(said)))
+    elseif asking.int(0) == 1 then
+      local empty = RowButton("Empty Trash", fn()
+        FileOps.emptyTrash()
+        asking.set(0)
+        settings.refreshStorage()
+      end)
+      Table.insert(rows, Row("Permanently erase " .. said .. "?", empty))
+      Table.insert(rows, Row("", RowButton("Cancel", fn()
+        asking.set(0)
+      end)))
+    else
+      Table.insert(rows, Row("Trash", Said(said)))
+      Table.insert(rows, Row("", RowButton("Empty Trash…", fn()
+        asking.set(1)
+      end)))
+    end
+    local out: table<View> = {Group("Trash", rows)}
+    return out
   end
 
   -- One volume: its name and how much of it is used, the bar of what uses
@@ -204,7 +246,7 @@ export class StoragePane extends View
   static fn key(name: string) -> View
     local dot = Spacer().frame(width: 8.0, height: 8.0).background(
       CategoryIcon.colour(name),
-      4.0
+      SystemLook.corner(4.0)
     )
     local label = Text(name).font(11.0).foregroundStyle(Style.dimText)
     return HStack(

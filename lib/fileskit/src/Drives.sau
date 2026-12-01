@@ -2,10 +2,12 @@
 --
 -- On Saule Linux the system mounts them (saule-linux's
 -- `system/src/disks.rs`) and says where in a file, a line a drive, and
--- lets go of one when asked to by a file dropped in its `requests`
--- folder. Anywhere else there is no such file and no drives are listed.
+-- lets go of one when asked to, through the window manager (or by a file
+-- dropped in its `requests` folder, where the app is the session's own
+-- account). Anywhere else there is no such file and no drives are listed.
 
 from Places import Place
+from "wmapi" import WmApp
 
 export class Drive
   -- The kernel's name for it ("sdb1"): what it is ejected by.
@@ -62,14 +64,27 @@ export class Drives
   -- Ask for `drive` to be let go of: what was written to it is flushed,
   -- and it can be pulled out once it has gone from the list.
   static fn eject(drive: Drive) -> boolean
+    return Drives.ask("eject " .. drive.device)
+  end
+
+  -- Ask the system for `request` (a line: "eject sdb1", "mount sdb1",
+  -- "erase sdb1 fat32 PHOTOS"), dropped whole in its `requests` folder.
+  -- False when it could not be asked.
+  static fn ask(request: string) -> boolean
+    -- Through the window manager: the system takes requests from the
+    -- session's account, and an app runs as the person.
+    if WmApp.askDrives(request) then
+      return true
+    end
     Drives.count += 1
-    local name = tostring(Os.timeMillis()) .. "-eject-" .. tostring(Drives.count)
+    local word = String.split(request, " ")[1] ?? "ask"
+    local name = tostring(Os.timeMillis()) .. "-" .. word .. "-" .. tostring(Drives.count)
     local path = Drives.folder() .. "/requests/" .. name
     local file = Io.open(path .. ".part", IoMode.Write)
     if file == nil then
       return false
     end
-    file!.write("eject " .. drive.device .. "\n")
+    file!.write(request .. "\n")
     file!.close()
     return Os.rename(path .. ".part", path)
   end

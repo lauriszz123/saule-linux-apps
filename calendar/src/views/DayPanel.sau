@@ -4,7 +4,7 @@
 from uikit import *
 from model import CalendarEvent, Events, Showing
 from Look import Look
-from BarButton import BarButton
+from "wmapi" import BarButton, SystemLook
 
 -- One event of the day: its time and its title, lit when chosen.
 export class EventRow extends View
@@ -55,7 +55,7 @@ export class EventRow extends View
     end
     local inset = EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0)
     return GestureArea(
-      child: row.padding(insets: inset).background(fill, 6.0),
+      child: row.padding(insets: inset).background(fill, SystemLook.corner(6.0)),
       onTap: self.onChosen,
       onDoubleTapAt: fn(x: float, y: float)
         onOpened()

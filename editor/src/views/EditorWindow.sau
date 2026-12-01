@@ -1,40 +1,48 @@
--- The editor's window: the toolbar, the page, a line at the foot saying
--- where the document is kept, and over them whichever sheet is up.
+-- The editor's window: the toolbar, the tabs when there is more than one
+-- document, the page, a line at the foot saying where the document is
+-- kept, and over them whichever sheet is up.
 --
 -- What the toolbar's buttons and the keys do:
 --
---   New      Ctrl+N          an empty document
---   Open…    Ctrl+O          another file, chosen in a panel
+--   New      Ctrl+N, Ctrl+T  an empty document, in a tab of its own
+--   Open…    Ctrl+O          another file, chosen in a panel, in a tab
 --   Save     Ctrl+S          to its file; one never saved is asked where
 --            Ctrl+Shift+S    to another file ("Save As")
+--   Find…    Ctrl+Shift+F    find, and replace, in every file in the folder
+--            Ctrl+W          close the tab
+--            Ctrl+Tab        the next tab; with Shift, the one before
 --   A− A+    Ctrl+- Ctrl+=   the text smaller or larger
 --   Wrap                     long lines fold at the window's edge, or run on
 --
--- New and Open ask first when the document has changes not saved. What
--- was to happen once that is answered is kept in `then`.
-
+-- Closing a tab, or the window, with changes not saved asks first, a tab
+-- at a time.
 import shine
 from uikit import *
 from "fileskit" import FilePanel, PanelState
-from model import Document, Settings
+from model import Document, Match, Settings, Tabs
 from Look import Look
 from Page import Page
 from EditorBar import EditorBar
-from KeepSheet import KeepSheet
 from SettingsSheet import SettingsSheet
+from DocumentTabs import DocumentTabs
+from FindSheet import FindSheet, FindState
+from "wmapi" import Alert, SheetButton
 
--- What the window is in the middle of, beyond the document.
+-- What the window is in the middle of, beyond the documents.
 export class EditorState
   panel: PanelState
   settings: Settings
+  find: FindState
 
-  -- "Save the changes?" is up, and what follows its answer: "new",
-  -- "open" or "close" (the window was asked to close).
+  -- "Save the changes?" is up, about the tab shown, and what follows its
+  -- answer: "close" (the tab), "quit" (the window was asked to close,
+  -- and every tab with changes is asked about in turn).
   asking: boolean
   next: string
 
-  -- The settings' sheet is up.
+  -- The settings' sheet is up; Find in Files is.
   settingsShown: boolean
+  findShown: boolean
 
   -- Something outside the window's own handlers changed this (the
   -- window was asked to close): it is to be built again.
@@ -43,21 +51,22 @@ export class EditorState
   fn init()
     self.panel = PanelState()
     self.settings = Settings()
+    self.find = FindState()
     self.asking = false
     self.next = ""
     self.settingsShown = false
+    self.findShown = false
     self.stale = false
   end
 end
 
 export class EditorWindow extends View
-  document: Document
-
+  tabs: Tabs
   static state: EditorState = EditorState()
 
-  fn init(document: Document, key: string? = nil)
+  fn init(tabs: Tabs, key: string? = nil)
     self.super(key)
-    self.document = document
+    self.tabs = tabs
   end
 
   -- It has a tick to run: the window is named after the document.
@@ -71,7 +80,7 @@ export class EditorWindow extends View
       EditorWindow.state.stale = false
       el.markNeedsBuild()
     end
-    local title = self.document.title()
+    local title = self.tabs.document().title()
     if title != (bag.title as string?) then
       bag.title = title
       Window.setTitle(title)
@@ -85,8 +94,27 @@ export class EditorWindow extends View
     end
   end
 
+  -- The window was asked to close: the next tab with changes not saved
+  -- is shown and asked about; with none, the window closes.
+  static fn quitNext(tabs: Tabs) -> nil
+    local state = EditorWindow.state
+    local edited = tabs.edited()
+    if #edited == 0 then
+      App.quit()
+      return
+    end
+    tabs.show(edited[1]!)
+    state.settingsShown = false
+    state.findShown = false
+    state.panel.close()
+    state.asking = true
+    state.next = "quit"
+    state.stale = true
+  end
+
   fn body(context: BuildContext) -> View
-    local document = self.document
+    local tabs = self.tabs
+    local document = tabs.document()
     local state = EditorWindow.state
     local panel = state.panel
     local settings = state.settings
@@ -95,26 +123,34 @@ export class EditorWindow extends View
       revision.set(revision.int(0) + 1)
     end
 
-    -- What is done once the document's changes are out of the way.
+    -- What is done once the shown document's changes are out of the way.
     local proceed = fn(what: string)
-      if what == "new" then
-        document.clear()
-      elseif what == "open" then
-        panel.askOpen(document.folder())
-      elseif what == "close" then
-        App.quit()
+      if what == "close" then
+        tabs.close(tabs.shown)
+      elseif what == "quit" then
+        EditorWindow.quitNext(tabs)
       end
       refresh()
     end
-    -- Do `what`, asking first when there are changes to lose.
-    local leave = fn(what: string)
-      if document.edited() then
+    local closeTab = fn(index: integer)
+      tabs.show(index)
+      if tabs.document().edited() then
         state.asking = true
-        state.next = what
-        refresh()
+        state.next = "close"
       else
-        proceed(what)
+        tabs.close(index)
       end
+      refresh()
+    end
+    local newTab = fn()
+      if not document.untouched() then
+        tabs.add()
+      end
+      refresh()
+    end
+    local open = fn()
+      panel.askOpen(document.folder())
+      refresh()
     end
     local saveAs = fn()
       local name = document.title()
@@ -136,15 +172,33 @@ export class EditorWindow extends View
       settings.resize(by)
       refresh()
     end
-
+    local findShown = fn()
+      state.findShown = true
+      refresh()
+    end
     local command = fn(e: KeyEvent) -> boolean
       -- A sheet has the window while it is up.
-      if not e.command() or state.asking or panel.shown or state.settingsShown then
+      if not e.command() or state.asking or panel.shown or state.settingsShown or state.findShown then
         return false
       end
       match e.key
-        case "n" then leave("new")
-        case "o" then leave("open")
+        case "n" then newTab()
+        case "t" then newTab()
+        case "o" then open()
+        case "w" then closeTab(tabs.shown)
+        case "tab" then
+          if e.shift then
+            tabs.step(-1)
+          else
+            tabs.step(1)
+          end
+          refresh()
+        case "f" then
+          if e.shift then
+            findShown()
+          else
+            return false
+          end
         case "s" then
           if e.shift then
             saveAs()
@@ -166,12 +220,8 @@ export class EditorWindow extends View
     local toolbar = EditorBar(
       document,
       settings.wrap,
-      fn()
-        leave("new")
-      end,
-      fn()
-        leave("open")
-      end,
+      newTab,
+      open,
       save,
       fn()
         resize(-1.0)
@@ -184,29 +234,38 @@ export class EditorWindow extends View
         settings.save()
         refresh()
       end,
-      narrow
+      narrow,
+      onFind: findShown
     )
+    -- Each document its own page, which keeps where it was in it.
     local page = Page(
       document,
       settings.size,
       settings.wrap,
       settings.fixed,
       refresh,
-      command
+      command,
+      key: "page:" .. tostring(document.id)
     )
     local line = Spacer().frame(height: 1.0).background(Look.hairline)
     local window = VStack(alignment: StackAlignment.Fill) do
       show(toolbar)
       show(line)
+      if #tabs.documents > 1 then
+        DocumentTabs(tabs, fn(index: integer)
+          tabs.show(index)
+          refresh()
+        end, closeTab, newTab)
+      end
       page.expanded()
       EditorWindow.foot(document)
     end
 
     local layers: table<View> = {window}
     if state.asking then
-      Table.insert(layers, KeepSheet(document.title(), fn()
-        -- Saved, then on; a document with no file is asked where
-        -- first, and what was to follow is dropped.
+      -- Saved, then on; a document with no file is asked where first,
+      -- and what was to follow waits for that.
+      local saveIt = fn()
         state.asking = false
         if document.path == "" then
           saveAs()
@@ -215,28 +274,55 @@ export class EditorWindow extends View
         else
           refresh()
         end
-      end, fn()
+      end
+      local discard = fn()
         state.asking = false
         document.discard()
         proceed(state.next)
-      end, fn()
+      end
+      local cancel = fn()
         state.asking = false
+        state.next = ""
         refresh()
-      end))
+      end
+      Table.insert(layers, Alert(
+        "Do you want to save the changes made to “" .. document.title() .. "”?",
+        "Your changes will be lost if you don't save them.",
+        {
+          SheetButton.cancel(cancel),
+          SheetButton("Save", saveIt, role: "default"),
+        },
+        onCancel: cancel,
+        aside: SheetButton("Don't Save", discard, width: 104.0)
+      ))
     elseif state.settingsShown then
       Table.insert(layers, SettingsSheet(settings, refresh, fn()
         state.settingsShown = false
         refresh()
       end))
+    elseif state.findShown then
+      local done = fn()
+        state.findShown = false
+        refresh()
+      end
+      -- A place found: its file in a tab, with what was found chosen.
+      local go = fn(hit: Match)
+        state.findShown = false
+        if tabs.open(hit.path) then
+          tabs.document().choose(hit.start, hit.finish)
+        end
+        refresh()
+      end
+      Table.insert(layers, FindSheet(tabs, document.folder(), state.find, refresh, done, go))
     elseif panel.shown then
       local chosen = fn(path: string)
         if panel.saving then
-          -- Saved on the way out: out, now.
-          if document.saveAs(path) and state.next == "close" then
-            App.quit()
+          -- Saved on the way to closing the tab or the window: on.
+          if document.saveAs(path) and state.next != "" then
+            proceed(state.next)
           end
         else
-          document.open(path)
+          tabs.open(path)
         end
         refresh()
       end
@@ -245,7 +331,6 @@ export class EditorWindow extends View
       end
       Table.insert(layers, FilePanel(panel, chosen, cancelled, refresh))
     end
-
     local all = ZStack(children: layers)
     local keys = KeyboardListener(onKeyDown: command, child: all)
     return Theme(data: Look.theme(), child: keys)

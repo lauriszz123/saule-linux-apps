@@ -5,6 +5,7 @@ from uikit import *
 from "fileskit" import Drive, Drives, FileIcon, Place, Places
 from model import Browser
 from Look import Look
+from "wmapi" import SystemLook
 
 export class PlaceList extends View
   browser: Browser
@@ -95,7 +96,7 @@ export class PlaceList extends View
         GestureArea(child: mark.padding(insets: EdgeInsets.symmetric(horizontal: 4.0)), onTap: eject)
       end
     end
-    return row.padding(insets: inset).background(fill, 6.0)
+    return row.padding(insets: inset).background(fill, SystemLook.corner(6.0))
   end
 
   local fn row(place: Place) -> View
@@ -119,7 +120,7 @@ export class PlaceList extends View
       refresh()
     end
     return GestureArea(
-      child: row.padding(insets: inset).background(fill, 6.0),
+      child: row.padding(insets: inset).background(fill, SystemLook.corner(6.0)),
       onTap: go
     )
   end

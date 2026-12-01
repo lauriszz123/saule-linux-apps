@@ -3,6 +3,7 @@
 -- manager, so picking one in Appearance recolours Settings too.
 
 from uikit import Color, TextStyle, ThemeData
+from "wmapi" import SystemLook
 from "wmapi" import Rgba
 
 export class Style
@@ -49,5 +50,20 @@ export class Style
       primary: accent,
       body: TextStyle(Style.text, 13.0)
     )
+  end
+
+  -- The desktop's look (uikit's `SystemLook`): called when the app
+  -- starts and whenever the person changes it.
+  static fn follow() -> nil
+    Style.window = SystemLook.window
+    Style.sidebar = SystemLook.sidebar
+    Style.card = SystemLook.card
+    Style.hairline = SystemLook.rule
+    Style.text = SystemLook.text
+    Style.dimText = SystemLook.dimText
+    Style.warning = SystemLook.warning
+    Style.track = SystemLook.button
+    Style.segment = SystemLook.buttonOn
+    Style.cardRadius = SystemLook.corner(10.0)
   end
 end

@@ -2,8 +2,8 @@
 
 export from Look import *
 export from Page import *
-export from ToolButton import *
 export from EditorBar import *
-export from KeepSheet import *
 export from SettingsSheet import *
 export from EditorWindow import *
+export from DocumentTabs import *
+export from FindSheet import *

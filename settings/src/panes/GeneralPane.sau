@@ -1,5 +1,6 @@
--- The computer itself: its name, and the way to what else is said of it
--- (About, Storage, Date & Time), as a Mac's General pane leads to its.
+-- The computer itself: its name, the apps opened at login, and the way
+-- to what else is said of it (About, Storage, Date & Time), as a Mac's
+-- General pane leads to its.
 --
 -- The name is how the computer is known on a network, so it is kept as
 -- letters, digits and hyphens; what will be kept is shown while another
@@ -9,22 +10,25 @@ from uikit import *
 from "wmapi" import WmSettings
 from model import Pane, SystemSettings
 from theme import Style
-from views import Field, Group, LinkRow, PaneTitle, Row, Said, Sidebar
+from views import Field, Group, LinkRow, PaneTitle, Row, RowButton, Said, Sidebar
 
 export class GeneralPane extends View
   settings: SystemSettings
   refresh: Action
+  changed: Action
   onOpen: ValueChanged<Pane>
 
   fn init(
     settings: SystemSettings,
     refresh: Action,
+    changed: Action,
     onOpen: ValueChanged<Pane>,
     key: string? = nil
   )
     self.super(key)
     self.settings = settings
     self.refresh = refresh
+    self.changed = changed
     self.onOpen = onOpen
   end
 
@@ -72,8 +76,12 @@ export class GeneralPane extends View
       end
     end
 
+    for view in GeneralPane.atLogin(settings, self.changed, context) do
+      Table.insert(items, view)
+    end
+
     local links: table<View> = {}
-    for pane in {Pane.About, Pane.Update, Pane.Storage, Pane.DateTime} do
+    for pane in {Pane.About, Pane.Update, Pane.Storage, Pane.DateTime, Pane.Region} do
       if Sidebar.has(pane, machine) then
         Table.insert(links, LinkRow(pane, fn()
           onOpen(pane)
@@ -82,6 +90,75 @@ export class GeneralPane extends View
     end
     Table.insert(items, Group("", links))
     return Said.pane(items)
+  end
+
+  -- The apps opened at login, each with a way to take it off; and the
+  -- way to add another, which lists those that are not.
+  static fn atLogin(settings: SystemSettings, changed: Action, context: BuildContext) -> table<View>
+    local options = settings.options
+    local adding = context.state("adding", 0)
+    local chosen: table<string> = {}
+    for name in String.split(options.loginApps, ",") do
+      if String.trim(name) != "" then
+        Table.insert(chosen, String.trim(name))
+      end
+    end
+    local keep = fn(names: table<string>)
+      options.loginApps = String.join(",", names)
+      changed()
+    end
+
+    local rows: table<View> = {}
+    for name in chosen do
+      local remove = RowButton("Remove", fn()
+        local left: table<string> = {}
+        for other in chosen do
+          if other != name then
+            Table.insert(left, other)
+          end
+        end
+        keep(left)
+      end)
+      Table.insert(rows, Row(name, remove))
+    end
+    if #rows == 0 then
+      Table.insert(rows, Row("No apps", Said("")))
+    end
+    local open = adding.int(0) == 1
+    local label = "Add App"
+    if open then
+      label = "Done"
+    end
+    Table.insert(rows, Row("", RowButton(label, fn()
+      if open then
+        adding.set(0)
+      else
+        adding.set(1)
+      end
+    end)))
+
+    local out: table<View> = {Group("Open at Login", rows)}
+    if open then
+      local offered: table<View> = {}
+      for name in settings.appNames() do
+        if not Table.contains(chosen, name) then
+          local add = RowButton("Add", fn()
+            local more: table<string> = {}
+            for other in chosen do
+              Table.insert(more, other)
+            end
+            Table.insert(more, name)
+            keep(more)
+          end)
+          Table.insert(offered, Row(name, add))
+        end
+      end
+      if #offered > 0 then
+        Table.insert(out, Group("Apps", offered))
+      end
+    end
+    Table.insert(out, Said.note("These apps open when you log in."))
+    return out
   end
 
   -- `typed` as the window manager will keep it: letters, digits and

@@ -10,7 +10,7 @@
 
 from shine import Timer
 from uikit import *
-from "wmapi" import WmApp
+from "wmapi" import WmApp, SystemLook
 from ClockLook import ClockLook
 from ClockFace import ClockFace
 from Segments import Segments
@@ -48,7 +48,7 @@ export class Pill extends View
     local label = Text(self.label).font(14.0).foregroundStyle(ink)
     local face = label.centered().frame(width: 104.0, height: 36.0).background(
       fill,
-      18.0
+      SystemLook.corner(18.0)
     )
     if not self.enabled then
       return face
@@ -209,7 +209,7 @@ export class ClockWindow extends View
         took.foregroundStyle(ClockLook.text)
       end.padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 5.0)).background(
         fill,
-        5.0
+        SystemLook.corner(5.0)
       ))
     end
     local laps = ScrollView(
@@ -257,7 +257,7 @@ export class ClockWindow extends View
         Table.insert(
           choices,
           GestureArea(
-            child: label.padding(insets: inset).background(fill, 6.0),
+            child: label.padding(insets: inset).background(fill, SystemLook.corner(6.0)),
             onTap: fn()
               countdown.set(minutes * 60)
               refresh()
@@ -274,7 +274,7 @@ export class ClockWindow extends View
         local label = Text(sign).font(12.0).foregroundStyle(ClockLook.text)
         local inset = EdgeInsets.symmetric(horizontal: 9.0, vertical: 5.0)
         return GestureArea(
-          child: label.padding(insets: inset).background(ClockLook.button, 6.0),
+          child: label.padding(insets: inset).background(ClockLook.button, SystemLook.corner(6.0)),
           onTap: fn()
             countdown.set(Math.max(countdown.length + by, 60))
             refresh()

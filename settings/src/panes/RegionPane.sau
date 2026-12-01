@@ -1,0 +1,46 @@
+-- How dates are written, and the day a week starts on: in the menu bar,
+-- on the lock screen, in the Calendar and wherever an app picks a date.
+
+from uikit import *
+from model import SystemSettings
+from views import Group, PaneTitle, Row, Said, Segmented
+
+export class RegionPane extends View
+  settings: SystemSettings
+  changed: Action
+
+  fn init(settings: SystemSettings, changed: Action, key: string? = nil)
+    self.super(key)
+    self.settings = settings
+    self.changed = changed
+  end
+
+  fn body(context: BuildContext) -> View
+    local options = self.settings.options
+    local changed = self.changed
+
+    local format = Segmented(
+      {"dmy", "mdy", "ymd"},
+      {"4 Nov 2026", "Nov 4, 2026", "2026-11-04"},
+      options.dateFormat,
+      fn(choice: string)
+        options.dateFormat = choice
+        changed()
+      end
+    )
+    local first = Segmented(
+      {"monday", "sunday"},
+      {"Monday", "Sunday"},
+      options.firstWeekday,
+      fn(choice: string)
+        options.firstWeekday = choice
+        changed()
+      end
+    )
+    return Said.pane({
+      PaneTitle("Language & Region"),
+      Group("Region", {Row("Date format", format), Row("First day of week", first)}),
+      Said.note("The menu bar shows the new format at once. Apps opened after the change use it."),
+    })
+  end
+end

@@ -7,6 +7,7 @@
 
 import shine
 from uikit import *
+from "wmapi" import SystemLook
 
 export class StorageBar extends View
   -- Each stretch's bytes and colour, in order, and the volume's size.
@@ -37,7 +38,7 @@ export class StorageBar extends View
   fn paint(el: Element, x: float, y: float) -> nil
     local w = el.size.width
     local h = el.size.height
-    local r = Math.min(h * 0.3, 6.0)
+    local r = SystemLook.corner(Math.min(h * 0.3, 6.0))
     StorageBar.track.apply()
     Graphics.rectangle("fill", x, y, w, h, r)
     if self.total <= 0 then

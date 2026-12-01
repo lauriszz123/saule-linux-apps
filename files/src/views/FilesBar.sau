@@ -9,7 +9,7 @@ from uikit import *
 from "fileskit" import Places
 from model import Browser
 from Look import Look
-from BarButton import BarButton
+from "wmapi" import BarButton, SystemLook
 
 export class FilesBar extends View
   browser: Browser
@@ -68,7 +68,7 @@ export class FilesBar extends View
       border: Look.edge,
       focusBorder: Look.accent,
       padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-      radius: 6.0,
+      radius: SystemLook.corner(6.0),
       width: 140.0,
       node: FilesBar.node,
       onChanged: fn(text: string)

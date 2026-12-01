@@ -3,6 +3,7 @@
 
 from uikit import *
 from theme import Style
+from "wmapi" import SystemLook
 
 export class Field extends View
   value: string
@@ -40,7 +41,7 @@ export class Field extends View
       border: Style.hairline,
       focusBorder: Theme.of(context).primary,
       padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0),
-      radius: 6.0,
+      radius: SystemLook.corner(6.0),
       width: self.wide,
       obscure: self.hidden,
       onChanged: self.onChanged,

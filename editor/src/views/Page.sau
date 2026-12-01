@@ -78,6 +78,9 @@ export class Page extends View
   fn tick(el: Element, dt: float) -> nil
     local bag: table = el.data.scratch
     local caret = (bag.caret as integer?) ?? 0
+    -- Kept with the document, for when its tab is shown again.
+    self.document.caret = caret
+    self.document.anchor = (bag.anchor as integer?) ?? caret
     local length = String.len((bag.text as string?) ?? "")
     local seen = (bag.followed as string?) ?? ""
     local now = caret .. ":" .. length .. ":" .. self.size .. tostring(self.fixed)
@@ -111,13 +114,24 @@ export class Page extends View
 
     -- The text is the page's own while it is typed in, and the
     -- document's when the document is replaced whole: a file opened.
+    -- Shown again from its tab, it is where it was left.
     if scratch.text == nil or scratch.revision != document.revision then
+      local length = String.len(document.text)
       scratch.text = document.text
-      scratch.caret = 0
-      scratch.anchor = 0
+      scratch.caret = Math.clamp(document.caret, 0, length)
+      scratch.anchor = Math.clamp(document.anchor, 0, length)
       scratch.revision = document.revision
+      scratch.jump = document.jump
       scratch.followed = ""
       Page.scroller.jumpTo(0.0)
+    end
+    -- Asked to choose something (a match found) and bring it into sight.
+    if scratch.jump != document.jump then
+      local length = String.len(document.text)
+      scratch.caret = Math.clamp(document.caret, 0, length)
+      scratch.anchor = Math.clamp(document.anchor, 0, length)
+      scratch.jump = document.jump
+      scratch.followed = ""
     end
 
     local onChanged = self.onChanged

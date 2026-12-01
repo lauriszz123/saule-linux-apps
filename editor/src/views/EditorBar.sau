@@ -8,7 +8,7 @@
 from uikit import *
 from model import Document
 from Look import Look
-from ToolButton import ToolButton
+from "wmapi" import BarButton
 
 export class EditorBar extends View
   document: Document
@@ -23,6 +23,9 @@ export class EditorBar extends View
   -- are left out (both are in the settings), so the rest fit.
   compact: boolean
 
+  -- Find in Files, where the window has it.
+  onFind: Action?
+
   fn init(
     document: Document,
     wrap: boolean,
@@ -33,6 +36,7 @@ export class EditorBar extends View
     onLarger: Action,
     onWrap: Action,
     compact: boolean = false,
+    onFind: Action? = nil,
     key: string? = nil
   )
     self.super(key)
@@ -45,6 +49,7 @@ export class EditorBar extends View
     self.onLarger = onLarger
     self.onWrap = onWrap
     self.compact = compact
+    self.onFind = onFind
   end
 
   fn body(context: BuildContext) -> View
@@ -65,14 +70,17 @@ export class EditorBar extends View
     local centre = StackAlignment.Center
     local fit = StackSize.Fit
     local left = HStack(alignment: centre, sizing: fit, spacing: 6.0) do
-      ToolButton("New", self.onNew)
-      ToolButton("Open…", self.onOpen)
-      ToolButton("Save", self.onSave)
+      BarButton("New", self.onNew)
+      BarButton("Open…", self.onOpen)
+      BarButton("Save", self.onSave)
+      if self.onFind != nil and not self.compact then
+        BarButton("Find…", self.onFind!)
+      end
     end
     local right = HStack(alignment: centre, sizing: fit, spacing: 6.0) do
-      ToolButton("A−", self.onSmaller)
-      ToolButton("A+", self.onLarger)
-      ToolButton("Wrap", self.onWrap, on: self.wrap)
+      BarButton("A−", self.onSmaller)
+      BarButton("A+", self.onLarger)
+      BarButton("Wrap", self.onWrap, on: self.wrap)
     end
 
     -- The name sits in the middle of the room between the buttons, and

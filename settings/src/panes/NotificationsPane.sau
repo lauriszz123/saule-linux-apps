@@ -1,0 +1,42 @@
+-- Notifications: none at all for a while (Do Not Disturb), and how long
+-- one stays on the screen.
+
+from uikit import *
+from model import SystemSettings
+from views import Group, PaneTitle, Row, Said, Segmented
+
+export class NotificationsPane extends View
+  settings: SystemSettings
+  changed: Action
+
+  fn init(settings: SystemSettings, changed: Action, key: string? = nil)
+    self.super(key)
+    self.settings = settings
+    self.changed = changed
+  end
+
+  fn body(context: BuildContext) -> View
+    local options = self.settings.options
+    local changed = self.changed
+
+    local quiet = Toggle(value: options.doNotDisturb, onChanged: fn(on: boolean)
+      options.doNotDisturb = on
+      changed()
+    end)
+    local stay = Segmented(
+      {"3", "5", "10", "20"},
+      {"3 s", "5 s", "10 s", "20 s"},
+      tostring(options.noticeSeconds),
+      fn(choice: string)
+        options.noticeSeconds = (choice as integer?) ?? 5
+        changed()
+      end
+    )
+    return Said.pane({
+      PaneTitle("Notifications"),
+      Group("Focus", {Row("Do Not Disturb", quiet)}),
+      Said.note("While Do Not Disturb is on, notifications are not shown and make no sound."),
+      Group("Notifications", {Row("Show notifications for", stay)}),
+    })
+  end
+end

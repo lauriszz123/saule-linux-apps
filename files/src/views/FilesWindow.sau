@@ -31,9 +31,9 @@ from FilesBar import FilesBar
 from FileList import FileList
 from FileTiles import FileTiles
 from PathBar import PathBar
-from AskSheet import AskSheet
 from Menus import Menus
 from NameField import NameField
+from "wmapi" import Alert, SheetButton
 
 export class FilesWindow extends View
   browser: Browser
@@ -67,10 +67,14 @@ export class FilesWindow extends View
     local browser = self.browser
     local bag: table = el.data.scratch
 
-    local title = Places.title(browser.folder)
-    if title != (bag.title as string?) then
-      bag.title = title
-      Window.setTitle(title)
+    -- The window's title, worked out again only when the folder changed.
+    if browser.folder != (bag.titled as string?) then
+      bag.titled = browser.folder
+      local title = Places.title(browser.folder)
+      if title != (bag.title as string?) then
+        bag.title = title
+        Window.setTitle(title)
+      end
     end
 
     -- How wide the folder is shown, which says what there is room for:
@@ -200,12 +204,11 @@ export class FilesWindow extends View
       refresh()
     end
     if browser.asking == "empty" then
-      return AskSheet(
+      return Alert(
         "Are you sure you want to empty the Trash?",
         "All items in the Trash will be permanently deleted.",
-        "Empty Trash",
-        yes,
-        no
+        {SheetButton.cancel(no), SheetButton("Empty Trash", yes, role: "destructive", width: 130.0)},
+        onCancel: no
       )
     end
     local name = ""
@@ -213,12 +216,11 @@ export class FilesWindow extends View
     if entry != nil then
       name = entry!.name
     end
-    return AskSheet(
+    return Alert(
       "Are you sure you want to delete “" .. name .. "”?",
       "This item will be deleted immediately. This cannot be undone.",
-      "Delete",
-      yes,
-      no
+      {SheetButton.cancel(no), SheetButton("Delete", yes, role: "destructive", width: 130.0)},
+      onCancel: no
     )
   end
 

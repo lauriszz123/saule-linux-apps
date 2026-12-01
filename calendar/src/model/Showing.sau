@@ -1,7 +1,7 @@
 -- What the window shows: a month, the day chosen in it, and the event
 -- being written, if one is.
 
-from uikit import Date
+from uikit import Date, Locale
 from CalendarEvent import CalendarEvent
 
 -- An event being written: a new one, or one being changed.
@@ -75,17 +75,16 @@ export class Showing
     self.height = 0.0
   end
 
-  -- The first day drawn: the Monday on or before the first of the
-  -- month.
+  -- The first day drawn: the first day of the week (Monday, or Sunday
+  -- where the person chose it: uikit's `Locale`) on or before the first
+  -- of the month.
   fn first() -> Date
-    -- `weekday` counts from Sunday; a week here starts on Monday.
-    local into = (self.month.weekday() + 6) % 7
-    return self.month.addDays(-into)
+    return self.month.addDays(-Locale.intoWeek(self.month))
   end
 
   -- How many weeks the month takes: four to six.
   fn weeks() -> integer
-    local into = (self.month.weekday() + 6) % 7
+    local into = Locale.intoWeek(self.month)
     return (into + self.month.daysInMonth() + 6) / 7
   end
 

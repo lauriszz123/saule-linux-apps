@@ -18,3 +18,7 @@ export from DateTimePane import *
 export from UpdatePane import *
 export from PasswordPane import *
 export from TrackpadPane import *
+export from BatteryPane import *
+export from NotificationsPane import *
+export from RegionPane import *
+export from LinuxAppsPane import *

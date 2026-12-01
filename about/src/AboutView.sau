@@ -30,6 +30,7 @@ from uikit import *
 from "wmapi" import SystemInfo
 from SunMark import SunMark
 from SystemWatch import SystemWatch
+from "wmapi" import SystemLook
 
 export class AboutView extends View
   watch: SystemWatch
@@ -217,5 +218,13 @@ export class AboutView extends View
       return "—"
     end
     return value
+  end
+
+  -- The desktop's look (uikit's `SystemLook`): called when the app
+  -- starts and whenever the person changes it.
+  static fn follow() -> nil
+    AboutView.background = SystemLook.window
+    AboutView.text = SystemLook.text
+    AboutView.dimText = SystemLook.dimText
   end
 end

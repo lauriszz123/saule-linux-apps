@@ -23,6 +23,7 @@
 import shine
 from uikit import *
 from "wmapi" import Preset, WallpaperArt
+from "wmapi" import SystemLook
 
 export class WallpaperTile extends View
   preset: Preset
@@ -70,13 +71,17 @@ export class WallpaperTile extends View
     return WallpaperArt.moves(self.preset.name) and Graphics.getRenderer() != ""
   end
 
-  -- Every animated tile ticks: the first one due draws them all again.
+  -- Every animated tile ticks: the first one due moves the time they are
+  -- drawn as on, and each has its own box drawn again for it.
   fn tick(el: Element, dt: float) -> nil
     local now = Timer.getTime()
     if now - WallpaperTile.last >= 1.0 / WallpaperTile.frameRate then
       WallpaperTile.last = now
       WallpaperTile.time = now
-      Repaint.request()
+    end
+    if el.data.scratch.markedAs != WallpaperTile.time then
+      el.data.scratch.markedAs = WallpaperTile.time
+      el.markNeedsPaint()
     end
   end
 
@@ -85,7 +90,7 @@ export class WallpaperTile extends View
     local y = Math.floor(top + 0.5) as float
     local w = el.size.width
     local h = el.size.height
-    local r = 7.0
+    local r = SystemLook.corner(7.0)
     local picture = WallpaperTile.picture(
       self.preset,
       w as integer,
@@ -99,7 +104,7 @@ export class WallpaperTile extends View
       local c = self.preset.colours[1]
       Graphics.setColor(c.r, c.g, c.b, 1.0)
       Graphics.rectangle("fill", x, y, w, h, r)
-      Repaint.request()
+      el.markNeedsPaint()
     end
 
     -- A hairline round it, so a light one stands off the window.

@@ -19,7 +19,7 @@ from uikit import *
 from "wmapi" import KeyAction, KeyActions
 from model import SystemSettings
 from theme import Style
-from views import Field, Group, PaneTitle, Row, RowButton, Said, Segmented
+from views import Field, Group, PaneTitle, Row, RowButton, Said, Segmented, SliderControl
 from views import ShortcutField
 
 export class KeyboardPane extends View
@@ -126,6 +126,32 @@ export class KeyboardPane extends View
     for view in KeyboardPane.layouts(settings, changed, context) do
       Table.insert(groups, view)
     end
+    -- How fast a held key repeats, and how long it is held first: said
+    -- as repeats a second and milliseconds, set as the seconds between.
+    local rate = SliderControl(
+      1.0 / options.keyRepeatInterval,
+      5.0,
+      40.0,
+      1.0,
+      "/s",
+      fn(v: float)
+        options.keyRepeatInterval = 1.0 / Math.max(v, 1.0)
+        changed()
+      end
+    )
+    local delay = SliderControl(
+      options.keyRepeatDelay * 1000.0,
+      150.0,
+      1000.0,
+      50.0,
+      " ms",
+      fn(v: float)
+        options.keyRepeatDelay = v / 1000.0
+        changed()
+      end,
+      said: 56.0
+    )
+    Table.insert(groups, Group("Key Repeat", {Row("Key repeat rate", rate), Row("Delay until repeat", delay)}))
     local keyboards = Said.devices(settings.machine, "keyboard", "keyboard")
     if #keyboards > 0 then
       Table.insert(groups, Group("Keyboards", keyboards))

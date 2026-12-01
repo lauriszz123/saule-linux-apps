@@ -5,7 +5,7 @@
 from uikit import *
 from model import Document, Kind
 from Look import Look
-from BarButton import BarButton
+from "wmapi" import BarButton
 
 export class PreviewBar extends View
   document: Document

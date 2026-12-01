@@ -5,8 +5,8 @@
 from uikit import *
 from model import Listing, Monitor, Tab
 from Look import Look
-from BarButton import BarButton
 from Segments import Segments
+from "wmapi" import BarButton, SystemLook
 
 export class TaskBar extends View
   monitor: Monitor
@@ -92,7 +92,7 @@ export class TaskBar extends View
       border: Look.edge,
       focusBorder: Look.accent,
       padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-      radius: 6.0,
+      radius: SystemLook.corner(6.0),
       width: 130.0,
       node: TaskBar.node,
       onChanged: fn(text: string)

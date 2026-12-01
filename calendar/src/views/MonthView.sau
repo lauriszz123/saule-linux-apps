@@ -8,6 +8,7 @@ from shine import Graphics
 from uikit import *
 from model import CalendarEvent, Events, Showing
 from Look import Look
+from "wmapi" import SystemLook
 
 export class MonthView extends View
   events: Events
@@ -97,10 +98,10 @@ export class MonthView extends View
     local dim = TextStyle(Look.dimText, 11.0)
     local lineHeight = Math.floor(line.lineHeight() + 4.0) as float
 
-    -- The days' names, Monday first; shorter where the columns are
-    -- narrow.
+    -- The days' names, the week's first first; shorter where the
+    -- columns are narrow.
     for column = 0, 6 do
-      local name = Look.weekdays[(column + 1) % 7 + 1]
+      local name = Look.weekdays[(column + Locale.firstWeekday()) % 7 + 1]
       if wide < 90.0 then
         name = String.sub(name, 1, 3)
       end
@@ -225,7 +226,7 @@ export class MonthView extends View
     end
     if event.allDay() then
       Look.tint.apply()
-      Graphics.rectangle("fill", x, y + 1.0, width, height - 2.0, 4.0)
+      Graphics.rectangle("fill", x, y + 1.0, width, height - 2.0, SystemLook.corner(4.0))
       style.draw(
         style.truncated(event.title, width - 10.0),
         MonthView.snap(x + 5.0),

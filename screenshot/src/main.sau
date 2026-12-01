@@ -1,0 +1,17 @@
+--[[
+Screenshot, as a Mac's: opening it shows the screenshot toolbar along
+the foot of the screen (the window manager's, as Shift-Super-5 does),
+which takes a picture of the entire screen, a window or a part dragged
+out, now or after a few seconds. It has no window of its own, and is done
+as soon as it has asked.
+
+  saule run .
+]]
+
+from "wmapi" import WmApp
+
+class Main
+  static fn main()
+    WmApp.screenshotTools()
+  end
+end

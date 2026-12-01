@@ -4,7 +4,7 @@
 from uikit import *
 from model import Showing
 from Look import Look
-from BarButton import BarButton
+from "wmapi" import BarButton
 
 export class CalendarBar extends View
   showing: Showing

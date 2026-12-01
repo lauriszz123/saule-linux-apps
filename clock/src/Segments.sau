@@ -3,6 +3,7 @@
 
 from uikit import *
 from ClockLook import ClockLook
+from "wmapi" import SystemLook
 
 export class Segments extends View
   -- What each choice is called, and what it is.
@@ -40,7 +41,7 @@ export class Segments extends View
       local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 4.0)
       local part = label.lineLimit(1).padding(insets: inset).background(
         fill,
-        5.0
+        SystemLook.corner(5.0)
       )
       Table.insert(parts, GestureArea(child: part, onTap: fn()
         choose(value)
@@ -52,6 +53,6 @@ export class Segments extends View
       spacing: 2.0,
       children: parts
     )
-    return row.padding(2.0).background(ClockLook.well, 7.0)
+    return row.padding(2.0).background(ClockLook.well, SystemLook.corner(7.0))
   end
 end

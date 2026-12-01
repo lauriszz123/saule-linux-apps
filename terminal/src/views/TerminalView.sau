@@ -3,7 +3,7 @@
 --   typing                    goes to the shell
 --   Ctrl+Shift+C / V          copy what is marked / paste
 --   Ctrl+Shift+= / -          the text larger / smaller
---   Ctrl+comma                the settings (the text's size)
+--   Ctrl+comma                the settings (the font and its size)
 --   the wheel, Shift+PageUp   back through what has scrolled away
 --   dragging                  marks text
 --
@@ -19,6 +19,7 @@ from model import Keys, Session
 from Selection import Selection
 from Type import Type
 from TerminalCanvas import TerminalCanvas
+from "wmapi" import SystemLook
 
 export class TerminalView extends View
   session: Session
@@ -159,7 +160,7 @@ export class TerminalView extends View
     return false
   end
 
-  -- The settings: the text's size, on a card over the terminal.
+  -- The settings: the font and its size, on a card over the terminal.
   static fn sheet(context: BuildContext) -> View
     local ink = Color(0.95, 0.95, 0.97)
     local dim = Color(1.0, 1.0, 1.0, 0.55)
@@ -172,7 +173,7 @@ export class TerminalView extends View
         context.markNeedsBuild()
       end
       return GestureArea(
-        child: text.padding(insets: inset).background(quiet, 6.0),
+        child: text.padding(insets: inset).background(quiet, SystemLook.corner(6.0)),
         onTap: press
       )
     end
@@ -190,7 +191,36 @@ export class TerminalView extends View
         Type.resize(1.0)
       end))
     end
-    local hint = Text("The size can also be changed with Ctrl+Shift+= and Ctrl+Shift+-.").font(11.0)
+    local families = Type.monospaced()
+    local names: table<string> = {"Default"}
+    local current = "Default"
+    for family in families do
+      Table.insert(names, family.name)
+      if family.path == Type.chosen then
+        current = family.name
+      end
+    end
+    local picker = Picker(
+      value: current,
+      options: names,
+      width: 200.0,
+      onChanged: fn(name: string)
+        local path = ""
+        for family in families do
+          if family.name == name then
+            path = family.path
+          end
+        end
+        Type.choose(path)
+        context.markNeedsBuild()
+      end
+    )
+    local font = HStack(alignment: centre, spacing: 10.0) do
+      Text("Font").font(13.0).foregroundStyle(ink)
+      Spacer()
+      show(picker)
+    end
+    local hint = Text("Only fonts whose characters are all one width are listed. Icons, as in the prompt and in lsd, need a Nerd Font. The size can also be changed with Ctrl+Shift+= and Ctrl+Shift+-.").font(11.0)
     local foot = HStack(alignment: centre) do
       Spacer()
       show(button("Done", fn()
@@ -203,13 +233,14 @@ export class TerminalView extends View
       spacing: 12.0
     ) do
       show(title)
+      show(font)
       show(size)
       hint.foregroundStyle(dim)
       show(foot)
     end
     local card = column.padding(18.0).background(
       Color(0.17, 0.17, 0.19),
-      12.0,
+      SystemLook.corner(12.0),
       border: Color(1.0, 1.0, 1.0, 0.14)
     )
     local nothing = fn()

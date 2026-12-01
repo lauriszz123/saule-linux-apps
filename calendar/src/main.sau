@@ -14,9 +14,16 @@ tabs between.
 ]]
 
 from CalendarApp import CalendarApp
+from "wmapi" import SystemLook
+from views import Look
 
 class Main
   static fn main()
+    -- The desktop's look, now and whenever it changes (uikit's
+    -- `SystemLook`).
+    SystemLook.listen(fn()
+      Look.follow()
+    end)
     CalendarApp().run()
   end
 end

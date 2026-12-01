@@ -18,6 +18,10 @@ export class SliderControl extends View
 
   onChanged: ValueChanged<float>
 
+  -- How wide the number beside it is: room for "100%"; more for a unit
+  -- of more letters.
+  said: float
+
   fn init(
     value: float,
     min: float,
@@ -26,6 +30,7 @@ export class SliderControl extends View
     unit: string,
     onChanged: ValueChanged<float>,
     format: string = "%.0f",
+    said: float = 40.0,
     key: string? = nil
   )
     self.super(key)
@@ -36,6 +41,7 @@ export class SliderControl extends View
     self.unit = unit
     self.onChanged = onChanged
     self.format = format
+    self.said = said
   end
 
   fn body(context: BuildContext) -> View
@@ -55,7 +61,7 @@ export class SliderControl extends View
     local centre = StackAlignment.Center
     return HStack(alignment: centre, spacing: 8.0, sizing: fit) do
       show(slider)
-      shown.frame(width: 40.0)
+      shown.frame(width: self.said)
     end
   end
 end

@@ -18,8 +18,15 @@ export class Place
 end
 
 export class Places
+  -- The home, read once: a program's environment does not change while it
+  -- runs, and the window asks for it every frame.
+  static local homeIs: string? = nil
+
   static fn home() -> string
-    return Os.getenv("HOME") ?? "/"
+    if Places.homeIs == nil then
+      Places.homeIs = Os.getenv("HOME") ?? "/"
+    end
+    return Places.homeIs!
   end
 
   static fn trash() -> string

@@ -25,7 +25,9 @@ export class PreviewApp extends App
       title: "Preview",
       width: 820,
       height: 560,
-      background: Look.window
+      backgroundOf: fn() -> Color
+        return Look.window
+      end
     ) do
       PreviewWindow(self.document)
     end

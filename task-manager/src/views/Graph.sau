@@ -4,6 +4,7 @@
 from shine import Graphics
 from uikit import *
 from Look import Look
+from "wmapi" import SystemLook
 
 export class Graph extends View
   -- The shares, oldest first, each 0 to 1, and how many there is room
@@ -33,7 +34,7 @@ export class Graph extends View
     local colour = self.colour
     local paint = fn(x: float, y: float, width: float, height: float)
       Look.well.apply()
-      Graphics.rectangle("fill", x, y, width, height, 6.0)
+      Graphics.rectangle("fill", x, y, width, height, SystemLook.corner(6.0))
       -- A gap of a point between bars, each a whole number of points
       -- wide, so that every bar is as sharp as the next.
       local inner = width - 8.0

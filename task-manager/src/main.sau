@@ -16,9 +16,21 @@ that program is missing, on another system, the window says so.
 ]]
 
 from TaskManagerApp import TaskManagerApp
+from uikit import AppLoop
+from "wmapi" import SystemLook
+from views import Look
 
 class Main
   static fn main()
+    -- The desktop's look, now and whenever it changes (uikit's
+    -- `SystemLook`).
+    SystemLook.listen(fn()
+      Look.follow()
+    end)
+    -- Each frame paints only what changed in it (uikit's
+    -- `AppLoop.partial`): a scrolled list, not the sidebar, the bars and
+    -- the headings round it as well, every frame of the scroll.
+    AppLoop.partial = true
     TaskManagerApp().run()
   end
 end

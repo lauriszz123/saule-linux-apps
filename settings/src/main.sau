@@ -15,9 +15,16 @@ It changes the window manager through the `saule.wm` service (saule-wm's
 
 from uikit import App
 from SettingsApp import SettingsApp
+from "wmapi" import SystemLook
+from theme import Style
 
 class Main
   static fn main()
+    -- The desktop's look, now and whenever it changes (uikit's
+    -- `SystemLook`).
+    SystemLook.listen(fn()
+      Style.follow()
+    end)
     SettingsApp().run()
   end
 end

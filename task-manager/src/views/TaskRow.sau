@@ -5,6 +5,7 @@ from uikit import *
 from model import Listing, Task
 from Look import Look
 from Said import Said
+from "wmapi" import SystemLook
 
 -- One column of a list of processes: what it is called at its head,
 -- how wide it is (0: what is left), which side its figures keep to,
@@ -96,7 +97,7 @@ export class TaskRow extends View
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
     local shown = row.padding(insets: inset).frame(
       height: Look.rowHeight
-    ).background(fill, 5.0)
+    ).background(fill, SystemLook.corner(5.0))
     return GestureArea(child: shown, onTapDown: self.onChosen)
   end
 

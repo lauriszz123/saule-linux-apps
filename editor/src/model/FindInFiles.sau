@@ -1,0 +1,201 @@
+-- Finding text in every text file in a folder and the folders in it, and
+-- replacing it there: what a programmer's editor calls Find in Files.
+-- An open document is searched as it is in its tab, changes and all, and
+-- replaced there (to be saved as any change is); the rest on disk.
+
+from "fileskit" import Folder
+from Document import Document
+
+-- Where something was found: the file, the line (from 1) and that line's
+-- text, and the characters it is (counted from 0, as the page counts).
+export class Match
+  path: string
+  line: integer
+  text: string
+  start: integer
+  finish: integer
+
+  fn init(path: string, line: integer, text: string, start: integer, finish: integer)
+    self.path = path
+    self.line = line
+    self.text = text
+    self.start = start
+    self.finish = finish
+  end
+end
+
+export class FindInFiles
+  -- How far a search goes: files read, and matches listed.
+  static mostFiles: integer = 1500
+  static mostMatches: integer = 300
+
+  -- Everywhere `wanted` is in the text files under `folder`, in order of
+  -- path; `documents` are searched as they are open.
+  static fn search(folder: string, wanted: string, matchCase: boolean, documents: table<Document>) -> table<Match>
+    local out: table<Match> = {}
+    if wanted == "" then
+      return out
+    end
+    for path in FindInFiles.files(folder) do
+      local text = FindInFiles.textOf(path, documents)
+      if text != nil then
+        FindInFiles.within(path, text!, wanted, matchCase, out)
+      end
+      if #out >= FindInFiles.mostMatches then
+        return out
+      end
+    end
+    return out
+  end
+
+  -- Replace every `wanted` under `folder` with `replacement`: how many
+  -- were, and in how many files.
+  static fn replaceAll(folder: string, wanted: string, replacement: string, matchCase: boolean, documents: table<Document>) -> (integer, integer)
+    if wanted == "" then
+      return 0, 0
+    end
+    local count = 0
+    local files = 0
+    for path in FindInFiles.files(folder) do
+      local text = FindInFiles.textOf(path, documents)
+      if text != nil then
+        local changed, many = FindInFiles.replaced(text!, wanted, replacement, matchCase)
+        if many > 0 then
+          local open = FindInFiles.openAt(path, documents)
+          if open != nil then
+            open!.replaceText(changed)
+          else
+            FindInFiles.write(path, changed)
+          end
+          count += many
+          files += 1
+        end
+      end
+    end
+    return count, files
+  end
+
+  -- `text` with each `wanted` replaced, and how many were.
+  static fn replaced(text: string, wanted: string, replacement: string, matchCase: boolean) -> (string, integer)
+    local hay = text
+    local needle = wanted
+    if not matchCase then
+      hay = String.lower(text)
+      needle = String.lower(wanted)
+    end
+    local parts: table<string> = {}
+    local count = 0
+    local at = 1
+    while true do
+      local found, ends = String.find(hay, needle, at)
+      if found == nil then
+        break
+      end
+      Table.insert(parts, String.sub(text, at, found! - 1))
+      Table.insert(parts, replacement)
+      at = found! + String.len(needle)
+      count += 1
+    end
+    Table.insert(parts, String.sub(text, at))
+    return String.join("", parts), count
+  end
+
+  -- The matches in one file's `text`, added to `out`.
+  static local fn within(path: string, text: string, wanted: string, matchCase: boolean, out: table<Match>) -> nil
+    local hay = text
+    local needle = wanted
+    if not matchCase then
+      hay = String.lower(text)
+      needle = String.lower(wanted)
+    end
+    local lines = String.split(text, "\n")
+    local line = 1
+    local lineStart = 1
+    local at = 1
+    while #out < FindInFiles.mostMatches do
+      local found, ends = String.find(hay, needle, at)
+      if found == nil then
+        return
+      end
+      -- The line it is on: counted on from the last one found.
+      while true do
+        local next, nextEnds = String.find(text, "\n", lineStart)
+        if next == nil or next! >= found! then
+          break
+        end
+        line += 1
+        lineStart = next! + 1
+      end
+      local shown = String.trim(lines[line] ?? "")
+      Table.insert(out, Match(path, line, shown, found! - 1, found! - 1 + String.len(needle)))
+      at = found! + String.len(needle)
+    end
+  end
+
+  -- The text files under `folder`, nearest first, leaving out hidden
+  -- ones and what is too large to be a document.
+  static fn files(folder: string) -> table<string>
+    local out: table<string> = {}
+    local queue: table<string> = {folder}
+    local at = 1
+    while at <= #queue and #out < FindInFiles.mostFiles do
+      local here = queue[at]!
+      at += 1
+      for entry in Folder.list(here, false, true) ?? {} do
+        if entry.folder then
+          Table.insert(queue, entry.path)
+        elseif entry.size <= Document.largest and entry.text() then
+          Table.insert(out, entry.path)
+        end
+      end
+    end
+    return out
+  end
+
+  static local fn openAt(path: string, documents: table<Document>) -> Document?
+    for document in documents do
+      if document.path == path then
+        return document
+      end
+    end
+    return nil
+  end
+
+  -- The text of the file at `path`: as it is open, or as it is on disk;
+  -- nil for what is not text.
+  static local fn textOf(path: string, documents: table<Document>) -> string?
+    local open = FindInFiles.openAt(path, documents)
+    if open != nil then
+      return open!.text
+    end
+    local file = Io.open(path, IoMode.Read)
+    if file == nil then
+      return nil
+    end
+    local read: string? = nil
+    try
+      read = file!.read("a")
+    catch e: string
+      read = nil
+    end
+    file!.close()
+    if read == nil or String.contains(read!, String.char(0)) then
+      return nil
+    end
+    return String.replace(read!, "\r\n", "\n")
+  end
+
+  -- Written beside and renamed over, as a document is saved.
+  static local fn write(path: string, text: string) -> nil
+    local part = path .. ".part"
+    local file = Io.open(part, IoMode.Write)
+    if file == nil then
+      return
+    end
+    file!.write(text)
+    file!.close()
+    if not Os.rename(part, path) then
+      Os.remove(part)
+    end
+  end
+end

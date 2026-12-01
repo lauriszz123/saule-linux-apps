@@ -1,0 +1,155 @@
+-- What the system says there is, from its `volumes` file (see
+-- saule-linux's `system/src/disks.rs`): each disk, the partitions on it
+-- ("volumes", as a Mac calls them), and a drive being erased.
+
+from "fileskit" import Drives
+
+export class Volume
+  device: string
+  disk: string
+  bytes: integer
+  kind: string
+  label: string
+  -- Where it is mounted, "" when it is not; how much is free there, -1
+  -- when that isn't known.
+  at: string
+  free: integer
+
+  fn init(device: string, disk: string, bytes: integer, kind: string, label: string, at: string, free: integer)
+    self.device = device
+    self.disk = disk
+    self.bytes = bytes
+    self.kind = kind
+    self.label = label
+    self.at = at
+    self.free = free
+  end
+
+  -- What it is called: its label, or a name for it.
+  fn name() -> string
+    if self.label != "" then
+      return self.label
+    end
+    if self.at == "/" then
+      return "Saule Linux"
+    end
+    return "Untitled"
+  end
+
+  -- Its file system as a person knows it.
+  fn format() -> string
+    return match self.kind
+      case "vfat" then "MS-DOS (FAT32)"
+      case "exfat" then "ExFAT"
+      case "ntfs3" then "Windows NT File System (NTFS)"
+      case "ntfs" then "Windows NT File System (NTFS)"
+      case "ext4" then "Linux (ext4)"
+      case "ext3" then "Linux (ext3)"
+      case "ext2" then "Linux (ext2)"
+      case "" then "Not formatted"
+      case _ then self.kind
+    end
+  end
+end
+
+export class Disk
+  name: string
+  model: string
+  bytes: integer
+  removable: boolean
+  system: boolean
+  volumes: table<Volume>
+
+  fn init(name: string, model: string, bytes: integer, removable: boolean, system: boolean)
+    self.name = name
+    self.model = model
+    self.bytes = bytes
+    self.removable = removable
+    self.system = system
+    self.volumes = {}
+  end
+
+  fn title() -> string
+    if self.model != "" then
+      return self.model
+    end
+    if self.removable then
+      return "External Drive"
+    end
+    return "Internal Disk"
+  end
+end
+
+export class Volumes
+  disks: table<Disk>
+
+  -- Drives being erased: how it is going ("erasing", "done", "failed")
+  -- and a word on it, by device.
+  jobs: table<string, string>
+  said: table<string, string>
+
+  -- What the file said last, not to read it again unchanged.
+  local text: string
+
+  fn init()
+    self.disks = {}
+    self.jobs = {}
+    self.said = {}
+    self.text = ""
+  end
+
+  -- Read the file again. True when what it says changed.
+  fn read() -> boolean
+    local file = Io.open(Drives.folder() .. "/volumes", IoMode.Read)
+    local text = ""
+    if file != nil then
+      text = file!.read("a") ?? ""
+      file!.close()
+    end
+    if text == self.text then
+      return false
+    end
+    self.text = text
+    self.disks = {}
+    self.jobs = {}
+    self.said = {}
+    for line in String.split(text, "\n") do
+      local f = String.split(line, "\t")
+      if f[1] == "disk" and #f >= 6 then
+        Table.insert(self.disks, Disk(f[2]!, f[3]!, (f[4]! as integer?) ?? 0, f[5] == "1", f[6] == "1"))
+      elseif f[1] == "part" and #f >= 8 then
+        local volume = Volume(f[2]!, f[3]!, (f[4]! as integer?) ?? 0, f[5]!, f[6]!, f[7]!, (f[8]! as integer?) ?? -1)
+        for disk in self.disks do
+          if disk.name == volume.disk then
+            Table.insert(disk.volumes, volume)
+          end
+        end
+      elseif f[1] == "job" and #f >= 3 then
+        self.jobs[f[2]!] = f[3]!
+        self.said[f[2]!] = f[4] ?? ""
+      end
+    end
+    return true
+  end
+
+  -- The volume called `device`, on whichever disk.
+  fn volume(device: string) -> Volume?
+    for disk in self.disks do
+      for volume in disk.volumes do
+        if volume.device == device then
+          return volume
+        end
+      end
+    end
+    return nil
+  end
+
+  fn diskOf(volume: Volume) -> Disk?
+    for disk in self.disks do
+      if disk.name == volume.disk then
+        return disk
+      end
+    end
+    return nil
+  end
+end

@@ -21,7 +21,9 @@ export class CalendarApp extends App
       title: "Calendar",
       width: 860,
       height: 580,
-      background: Look.window
+      backgroundOf: fn() -> Color
+        return Look.window
+      end
     ) do
       CalendarWindow(self.events, self.showing)
     end

@@ -123,6 +123,15 @@ export class Browser
   -- taken out or renamed, and otherwise only every so many looks: the
   -- more there is in it, the fewer.
   fn look() -> boolean
+    -- A search looks through the folders under this one too, which is
+    -- felt if done again and again: it is done again only when this
+    -- folder says something in it changed.
+    if String.trim(self.query) != "" then
+      if self.changedAt() == self.stamp then
+        return false
+      end
+      return self.reload()
+    end
     self.looks = self.looks + 1
     local every = #self.entries / Browser.few + 1
     if self.changedAt() == self.stamp and self.looks < every then
@@ -139,10 +148,10 @@ export class Browser
     self.readable = all != nil
     local wanted = String.lower(String.trim(self.query))
     local shown: table<Entry> = {}
-    for entry in all ?? {} do
-      if wanted == "" or String.contains(entry.folded, wanted) then
-        Table.insert(shown, entry)
-      end
+    if wanted == "" then
+      shown = all ?? {}
+    else
+      shown = Browser.find(all ?? {}, wanted, self.hidden)
     end
     Folder.sort(shown, self.by, self.ascending)
     self.entries = shown
@@ -269,6 +278,37 @@ export class Browser
       self.ascending = by == SortBy.Name or by == SortBy.Kind
     end
     self.reload()
+  end
+
+  -- How far a search looks: folders read, and things found.
+  static searchFolders: integer = 300
+  static searchFound: integer = 200
+
+  -- What holds `wanted` in its name, in `first` (what this folder holds)
+  -- and the folders under it, the nearest first, as far as
+  -- `searchFolders` and `searchFound` go.
+  static fn find(first: table<Entry>, wanted: string, hidden: boolean) -> table<Entry>
+    local found: table<Entry> = {}
+    local queue: table<table<Entry>> = {first}
+    local read = 0
+    local at = 1
+    while at <= #queue and #found < Browser.searchFound do
+      local level = queue[at]!
+      at += 1
+      for entry in level do
+        if #found < Browser.searchFound and String.contains(entry.folded, wanted) then
+          Table.insert(found, entry)
+        end
+        if entry.folder and read < Browser.searchFolders then
+          read += 1
+          local inside = Folder.list(entry.path, hidden, false)
+          if inside != nil then
+            Table.insert(queue, inside!)
+          end
+        end
+      end
+    end
+    return found
   end
 
   fn search(query: string) -> nil

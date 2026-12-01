@@ -23,8 +23,9 @@ export class RowButton extends View
       textSize: 12.0,
       padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0)
     )
-    -- About seven points a letter at this size, and the padding.
-    local width = 24.0 + 7.0 * (String.len(self.label) as float)
+    -- About eight and a half points a letter at this size in the widest
+    -- of the system fonts, and the padding: seven cut "Open" to "Op…".
+    local width = 28.0 + 8.5 * (String.len(self.label) as float)
     return button.frame(width: width)
   end
 end

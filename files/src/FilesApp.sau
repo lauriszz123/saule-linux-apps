@@ -11,11 +11,25 @@ export class FilesApp extends App
 
   fn init()
     self.super()
+    -- A folder to open in; or, from the launcher, "search:" and what to
+    -- look for, from the home folder down. (Not an argument starting with
+    -- "--", which Saule takes to be its own.)
     local start = Os.args()[1] ?? ""
+    local query = ""
+    if String.starts(start, "search:") then
+      query = String.sub(start, 8)
+      start = ""
+    end
     if start == "" or not Os.exists(start) then
       start = Places.home()
     end
+    -- The home folder's own folders made first, if this is a new computer:
+    -- a search made now looks in them too.
+    Places.favourites()
     self.browser = Browser(start)
+    if String.trim(query) != "" then
+      self.browser.search(query)
+    end
     WmApp.describe(
       "Files",
       Project.version,
@@ -28,7 +42,9 @@ export class FilesApp extends App
       title: "Files",
       width: 780,
       height: 470,
-      background: Look.window
+      backgroundOf: fn() -> Color
+        return Look.window
+      end
     ) do
       FilesWindow(self.browser)
     end

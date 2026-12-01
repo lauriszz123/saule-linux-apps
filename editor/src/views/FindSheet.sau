@@ -1,0 +1,197 @@
+-- Find in Files (Ctrl+Shift+F): what to look for, and what to put in its
+-- place, in every text file in the folder the document is in and the
+-- folders in it. Find lists where it is, a line each; clicking one opens
+-- its file in a tab with it chosen. Replace All asks first, and changes
+-- open documents in their tabs (saved as any change is) and the rest on
+-- disk.
+--
+--   Find in Files
+--   Find     [ hello          ]        [ ] Match Case
+--   Replace  [ bye            ]
+--   In Documents
+--   ┌──────────────────────────────────────────────┐
+--   │ notes.txt:3   say hello to everyone          │
+--   │ plan.md:12    hello again                    │
+--   └──────────────────────────────────────────────┘
+--   [ Replace All ]                    [ Done ] [ Find ]
+
+from uikit import *
+from "fileskit" import Folder
+from "wmapi" import Alert, BarButton, Sheet, SheetButton, SystemLook
+from model import FindInFiles, Match, Tabs
+from Look import Look
+
+-- What the sheet holds between one build and the next.
+export class FindState
+  wanted: string = ""
+  replacement: string = ""
+  matchCase: boolean = false
+  found: table<Match> = {}
+  searched: boolean = false
+  asking: boolean = false
+  said: string = ""
+end
+
+export class FindSheet extends View
+  tabs: Tabs
+  folder: string
+  state: FindState
+  changed: Action
+  onDone: Action
+  onOpen: ValueChanged<Match>
+
+  fn init(tabs: Tabs, folder: string, state: FindState, changed: Action, onDone: Action, onOpen: ValueChanged<Match>, key: string? = nil)
+    self.super(key)
+    self.tabs = tabs
+    self.folder = folder
+    self.state = state
+    self.changed = changed
+    self.onDone = onDone
+    self.onOpen = onOpen
+  end
+
+  fn body(context: BuildContext) -> View
+    local tabs = self.tabs
+    local folder = self.folder
+    local state = self.state
+    local changed = self.changed
+    local onOpen = self.onOpen
+
+    local find = fn()
+      state.found = FindInFiles.search(folder, state.wanted, state.matchCase, tabs.documents)
+      state.searched = true
+      state.said = ""
+      changed()
+    end
+    local wanted = TextField(
+      value: state.wanted,
+      placeholder: "Find",
+      autofocus: true,
+      onChanged: fn(text: string)
+        state.wanted = text
+      end,
+      onSubmitted: fn(text: string)
+        state.wanted = text
+        find()
+      end
+    )
+    local replacement = TextField(
+      value: state.replacement,
+      placeholder: "Replace",
+      onChanged: fn(text: string)
+        state.replacement = text
+      end
+    )
+    local caseToggle = Toggle(value: state.matchCase, onChanged: fn(on: boolean)
+      state.matchCase = on
+      changed()
+    end)
+
+    local rows: table<View> = {}
+    for hit in state.found do
+      Table.insert(rows, FindSheet.row(hit, folder, onOpen))
+    end
+    local listed: View = Spacer().frame(height: 1.0)
+    if #rows > 0 then
+      local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 1.0, children: rows)
+      listed = ScrollView(child: list).frame(height: 200.0).background(Look.page, SystemLook.corner(6.0), border: Look.edge)
+    end
+    local note = state.said
+    if note == "" and state.searched then
+      local files: table<string, boolean> = {}
+      local count = 0
+      for hit in state.found do
+        if files[hit.path] != true then
+          files[hit.path] = true
+          count += 1
+        end
+      end
+      if #state.found == 0 then
+        note = "Not found."
+      else
+        note = tostring(#state.found) .. " found in " .. tostring(count) .. " files."
+      end
+    end
+
+    local replaceAll = fn()
+      if state.wanted != "" then
+        state.asking = true
+        changed()
+      end
+    end
+    local onDone = self.onDone
+    local foot = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      BarButton("Replace All", replaceAll, enabled: state.wanted != "")
+      Spacer()
+      BarButton("Done", onDone)
+      BarButton("Find", find, on: true)
+    end
+    local label = fn(text: string) -> View
+      return Text(text).font(12.0).foregroundStyle(Look.dimText).frame(width: 60.0)
+    end
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 10.0) do
+      Text("Find in Files").font(15.0).foregroundStyle(Look.text)
+      HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+        show(label("Find"))
+        wanted.expanded()
+        Text("Match Case").font(12.0).foregroundStyle(Look.dimText)
+        show(caseToggle)
+      end
+      HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+        show(label("Replace"))
+        replacement.expanded()
+      end
+      Text("In " .. Folder.nameOf(folder)).font(12.0).foregroundStyle(Look.dimText).lineLimit(1)
+      show(listed)
+      if note != "" then
+        Text(note).font(12.0).foregroundStyle(Look.dimText)
+      end
+      show(foot)
+    end
+    -- As wide as it reads well, or as the window allows.
+    local room = context.size().width
+    local wide = 520.0
+    if room > 0.0 then
+      wide = Math.max(Math.min(wide, room - 24.0), 280.0)
+    end
+    local layers: table<View> = {Sheet(column, onDone, width: wide)}
+    if state.asking then
+      local go = fn()
+        state.asking = false
+        local count, files = FindInFiles.replaceAll(folder, state.wanted, state.replacement, state.matchCase, tabs.documents)
+        state.found = {}
+        state.searched = false
+        state.said = "Replaced " .. tostring(count) .. " in " .. tostring(files) .. " files."
+        changed()
+      end
+      local stop = fn()
+        state.asking = false
+        changed()
+      end
+      Table.insert(layers, Alert(
+        "Replace “" .. state.wanted .. "” with “" .. state.replacement .. "” in every file in " .. Folder.nameOf(folder) .. "?",
+        "Files that are not open are changed on disk at once. This can't be undone.",
+        {SheetButton.cancel(stop), SheetButton("Replace All", go, role: "destructive", width: 110.0)},
+        onCancel: stop
+      ))
+    end
+    return ZStack(children: layers)
+  end
+
+  -- One place found: its file (from the folder searched) and line, and
+  -- the line, clicked to go there.
+  static fn row(hit: Match, folder: string, onOpen: ValueChanged<Match>) -> View
+    local where = hit.path
+    if String.starts(where, folder .. "/") then
+      where = String.sub(where, String.len(folder) + 2)
+    end
+    local line = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      Text(where .. ":" .. tostring(hit.line)).font(12.0).foregroundStyle(Look.accent).lineLimit(1).frame(width: 170.0)
+      Text(hit.text).font(12.0).foregroundStyle(Look.text).lineLimit(1).expanded()
+    end
+    local shown = line.padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0))
+    return GestureArea(child: shown, onTap: fn()
+      onOpen(hit)
+    end)
+  end
+end

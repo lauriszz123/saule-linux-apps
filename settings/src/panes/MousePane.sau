@@ -65,6 +65,21 @@ export class MousePane extends View
       Table.insert(pointerRows, Row("Pointer acceleration", acceleration))
     end
     Table.insert(pointerRows, Row("Primary button", primary))
+    -- The longest two clicks can be apart and be a double click: every
+    -- app's, and the trackpad's taps too.
+    local double = SliderControl(
+      options.doubleClickTime * 1000.0,
+      200.0,
+      1200.0,
+      50.0,
+      " ms",
+      fn(v: float)
+        options.doubleClickTime = v / 1000.0
+        changed()
+      end,
+      said: 56.0
+    )
+    Table.insert(pointerRows, Row("Double-click speed", double))
     local host = MousePane.hostName(settings.info.host)
     if host != "" then
       local said = "Pointer speed is controlled by " .. host .. " while running in a window."

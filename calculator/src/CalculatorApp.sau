@@ -19,7 +19,9 @@ export class CalculatorApp extends App
       title: "Calculator",
       width: 280,
       height: 420,
-      background: CalculatorView.window
+      backgroundOf: fn() -> Color
+        return CalculatorView.window
+      end
     ) do
       CalculatorView(self.calculator)
     end

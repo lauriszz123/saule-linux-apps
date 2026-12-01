@@ -12,9 +12,16 @@ manager, whether or not the window is in front.
 ]]
 
 from ClockApp import ClockApp
+from "wmapi" import SystemLook
+from ClockLook import ClockLook
 
 class Main
   static fn main()
+    -- The desktop's look, now and whenever it changes (uikit's
+    -- `SystemLook`).
+    SystemLook.listen(fn()
+      ClockLook.follow()
+    end)
     ClockApp().run()
   end
 end

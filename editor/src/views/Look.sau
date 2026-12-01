@@ -1,6 +1,7 @@
 -- The editor's colours and sizes: dark, as the system is.
 
 from uikit import Color, TextStyle, ThemeData
+from "wmapi" import SystemLook
 
 export class Look
   static page: Color = Color(0.13, 0.13, 0.15)
@@ -35,5 +36,23 @@ export class Look
       primary: Look.accent,
       body: TextStyle(Look.text, 13.0)
     )
+  end
+
+  -- The desktop's look (uikit's `SystemLook`): called when the app
+  -- starts and whenever the person changes it.
+  static fn follow() -> nil
+    Look.page = SystemLook.page
+    Look.bar = SystemLook.bar
+    Look.hairline = SystemLook.hairline
+    Look.text = SystemLook.text
+    Look.dimText = SystemLook.dimText
+    Look.warning = SystemLook.warning
+    Look.accent = SystemLook.accent
+    Look.selection = SystemLook.accent.withAlpha(0.45)
+    Look.button = SystemLook.button
+    Look.buttonOn = SystemLook.buttonOn
+    Look.card = SystemLook.sheet
+    Look.edge = SystemLook.edge
+    Look.screen = SystemLook.screen
   end
 end

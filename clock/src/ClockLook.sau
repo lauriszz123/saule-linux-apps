@@ -1,6 +1,7 @@
 -- Clock's colours: dark, as the system is.
 
 from uikit import Color, TextStyle, ThemeData
+from "wmapi" import SystemLook
 
 export class ClockLook
   static window: Color = Color(0.13, 0.13, 0.15)
@@ -46,5 +47,23 @@ export class ClockLook
       return "0" .. n
     end
     return tostring(n)
+  end
+
+  -- The desktop's look (uikit's `SystemLook`): called when the app
+  -- starts and whenever the person changes it.
+  static fn follow() -> nil
+    ClockLook.window = SystemLook.window
+    ClockLook.bar = SystemLook.bar
+    ClockLook.hairline = SystemLook.hairline
+    ClockLook.text = SystemLook.text
+    ClockLook.dimText = SystemLook.dimText
+    ClockLook.faint = SystemLook.faintText
+    ClockLook.button = SystemLook.button
+    ClockLook.buttonOn = SystemLook.buttonOn
+    ClockLook.well = SystemLook.well
+    ClockLook.stripe = SystemLook.stripe
+    -- The second hand and what is lit, in the theme's accent.
+    local a = SystemLook.accent
+    ClockLook.accent = Color(a.r, a.g, a.b)
   end
 end

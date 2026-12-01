@@ -1,0 +1,25 @@
+-- Disk Utility as a uikit app: one window.
+
+from uikit import *
+from "wmapi" import SystemLook, WmApp
+from DiskWindow import DiskWindow
+
+export class DiskApp extends App
+  fn init()
+    self.super()
+    WmApp.describe("Disk Utility", Project.version, "Look at disks, and erase and eject drives.")
+  end
+
+  fn body() -> Scene
+    return WindowGroup(
+      title: "Disk Utility",
+      width: 720,
+      height: 460,
+      backgroundOf: fn() -> Color
+        return SystemLook.window
+      end
+    ) do
+      DiskWindow()
+    end
+  end
+end

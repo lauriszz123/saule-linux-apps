@@ -26,7 +26,9 @@ export class TaskManagerApp extends App
       title: "Task Manager",
       width: 760,
       height: 480,
-      background: Look.window
+      backgroundOf: fn() -> Color
+        return Look.window
+      end
     ) do
       TaskWindow(self.monitor, self.listing)
     end

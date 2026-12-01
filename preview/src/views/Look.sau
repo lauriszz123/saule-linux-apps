@@ -2,6 +2,7 @@
 -- looked at on a desk a little darker than the bar.
 
 from uikit import Color, TextStyle, ThemeData
+from "wmapi" import SystemLook
 
 export class Look
   static window: Color = Color(0.15, 0.15, 0.17)
@@ -66,5 +67,25 @@ export class Look
       primary: Look.accent,
       body: TextStyle(Look.text, 13.0)
     )
+  end
+
+  -- The desktop's look (uikit's `SystemLook`): called when the app
+  -- starts and whenever the person changes it.
+  static fn follow() -> nil
+    Look.window = SystemLook.window
+    Look.desk = SystemLook.sidebar
+    Look.bar = SystemLook.bar
+    Look.hairline = SystemLook.hairline
+    Look.rule = SystemLook.rule
+    Look.text = SystemLook.text
+    Look.dimText = SystemLook.dimText
+    Look.warning = SystemLook.warning
+    Look.accent = SystemLook.accent
+    Look.link = SystemLook.link
+    Look.button = SystemLook.button
+    Look.buttonOn = SystemLook.buttonOn
+    Look.well = SystemLook.well
+    Look.card = SystemLook.sheet
+    Look.edge = SystemLook.edge
   end
 end

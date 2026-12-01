@@ -6,7 +6,7 @@
 from uikit import *
 from model import Settings
 from Look import Look
-from ToolButton import ToolButton
+from "wmapi" import BarButton, Sheet, SystemLook
 
 export class SettingsSheet extends View
   settings: Settings
@@ -35,20 +35,20 @@ export class SettingsSheet extends View
     local centre = StackAlignment.Center
     local fit = StackSize.Fit
     local face = HStack(alignment: centre, sizing: fit, spacing: 6.0) do
-      ToolButton("System", set(fn()
+      BarButton("System", set(fn()
         settings.fixed = false
       end), on: not settings.fixed)
-      ToolButton("Fixed-width", set(fn()
+      BarButton("Fixed-width", set(fn()
         settings.fixed = true
       end), on: settings.fixed)
     end
     local points = Text(String.format("%.0f pt", settings.size)).font(12.0)
     local size = HStack(alignment: centre, sizing: fit, spacing: 8.0) do
-      ToolButton("A−", set(fn()
+      BarButton("A−", set(fn()
         settings.resize(-1.0)
       end))
       points.foregroundStyle(Look.text).frame(width: 40.0)
-      ToolButton("A+", set(fn()
+      BarButton("A+", set(fn()
         settings.resize(1.0)
       end))
     end
@@ -83,32 +83,8 @@ export class SettingsSheet extends View
       Spacer().frame(height: 2.0)
       show(foot)
     end
-    local card = column.padding(18.0).background(
-      Look.card,
-      12.0,
-      border: Look.edge
-    )
-
-    local nothing = fn()
-    end
-    local held = GestureArea(child: card.frame(width: 380.0), onTap: nothing)
-    local over = held.centered().background(Look.screen)
-    local keys = fn(e: KeyEvent) -> boolean
-      if e.key == "escape" or e.key == "return" then
-        onDone()
-        return true
-      end
-      return false
-    end
-    local behind = GestureArea(
-      child: over,
-      onTap: onDone,
-      onSecondaryTap: nothing,
-      onScroll: fn(dx: float, dy: float) -> boolean
-        return true
-      end
-    )
-    return Focus(child: behind, modal: true, onKeyDown: keys)
+    -- Done, however it is closed: what was changed is kept.
+    return Sheet(column, onDone, width: 380.0, onReturn: onDone, cancelOutside: true)
   end
 
   -- A name at the left, what sets it at the right.

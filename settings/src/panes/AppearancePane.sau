@@ -1,14 +1,27 @@
--- The accent colour, and how round windows' corners are.
+-- How the desktop looks: the accent colour; the font; windows' corners and
+-- shadows; the frosted glass of the menu bar, the Dock and menus; and
+-- how things move.
 
 from uikit import *
-from "wmapi" import Presets
+from "wmapi" import FontFamily, Fonts, Presets
 from model import SystemSettings
 from theme import Style
-from views import Group, PaneTitle, Row, SliderControl, Swatch
+from views import Group, PaneTitle, Row, Said, Segmented, SliderControl, Swatch
 
 export class AppearancePane extends View
   settings: SystemSettings
   changed: Action
+
+  -- The fonts there are to choose from, found once (the pane is built
+  -- again at every change).
+  static local families: table<FontFamily>? = nil
+
+  static local fn fonts() -> table<FontFamily>
+    if AppearancePane.families == nil then
+      AppearancePane.families = Fonts.available(nil)
+    end
+    return AppearancePane.families!
+  end
 
   fn init(settings: SystemSettings, changed: Action, key: string? = nil)
     self.super(key)
@@ -45,14 +58,124 @@ export class AppearancePane extends View
       end
     )
 
-    return VStack(alignment: StackAlignment.Fill, spacing: 18.0) do
-      PaneTitle("Appearance")
+    local shadows = Toggle(value: options.windowShadows, onChanged: fn(on: boolean)
+      options.windowShadows = on
+      changed()
+    end)
+    local shadowSize = Segmented(
+      {"small", "medium", "large"},
+      {"Small", "Medium", "Large"},
+      options.shadowSize,
+      fn(choice: string)
+        options.shadowSize = choice
+        changed()
+      end
+    )
+    local windowRows: table<View> = {Row("Corner roundness", corners), Row("Shadows", shadows)}
+    if options.windowShadows then
+      Table.insert(windowRows, Row("Shadow size", shadowSize))
+    end
+
+    local glass = Toggle(value: options.reduceTransparency, onChanged: fn(on: boolean)
+      options.reduceTransparency = on
+      changed()
+    end)
+    local blur = SliderControl(options.glassBlur, 0.0, 40.0, 2.0, " px", fn(v: float)
+      options.glassBlur = v
+      changed()
+    end)
+    local tint = SliderControl(options.glassTint * 100.0, 20.0, 90.0, 5.0, "%", fn(v: float)
+      options.glassTint = v / 100.0
+      changed()
+    end)
+    local lock = Toggle(value: options.lockBlur, onChanged: fn(on: boolean)
+      options.lockBlur = on
+      changed()
+    end)
+    local glassRows: table<View> = {Row("Reduce transparency", glass)}
+    if not options.reduceTransparency then
+      Table.insert(glassRows, Row("Blur", blur))
+      Table.insert(glassRows, Row("Tint", tint))
+      Table.insert(glassRows, Row("Soften the lock screen wallpaper", lock))
+    end
+
+    local motion = Toggle(value: options.reduceMotion, onChanged: fn(on: boolean)
+      options.reduceMotion = on
+      changed()
+    end)
+    local speed = Segmented(
+      {"slower", "normal", "faster"},
+      {"Slower", "Normal", "Faster"},
+      options.animationSpeed,
+      fn(choice: string)
+        options.animationSpeed = choice
+        changed()
+      end
+    )
+    local motionRows: table<View> = {Row("Reduce motion", motion)}
+    if not options.reduceMotion then
+      Table.insert(motionRows, Row("Animation speed", speed))
+    end
+
+    local families = AppearancePane.fonts()
+    local fontNames: table<string> = {"Default"}
+    local fontChosen = "Default"
+    for family in families do
+      Table.insert(fontNames, family.name)
+      if family.path == options.font then
+        fontChosen = family.name
+      end
+    end
+    local font = Picker(
+      value: fontChosen,
+      options: fontNames,
+      width: 200.0,
+      onChanged: fn(name: string)
+        options.font = ""
+        for family in families do
+          if family.name == name then
+            options.font = family.path
+          end
+        end
+        changed()
+      end
+    )
+
+    local theme = Segmented(
+      {"modern", "aqua", "retro"},
+      {"Modern", "Aqua", "Retro"},
+      options.theme,
+      fn(choice: string)
+        options.theme = choice
+        changed()
+      end
+    )
+
+    local mode = Segmented(
+      {"light", "dark"},
+      {"Light", "Dark"},
+      options.appearance,
+      fn(choice: string)
+        options.appearance = choice
+        changed()
+      end
+    )
+
+    return Said.pane({
+      PaneTitle("Appearance"),
+      Group("Theme", {Row("Appearance", mode), Row("Theme", theme)}),
+      Said.note("Modern has frosted glass and soft corners. Aqua is glossy, with fine stripes. Retro is square and plain, with nothing see-through. Every app follows the theme, light or dark."),
       Group(
         "Accent colour",
         {Row(current.title, HStack(spacing: 4.0, children: swatches))}
-      )
-      Group("Windows", {Row("Corner roundness", corners)})
-      Spacer()
-    end
+      ),
+      Group("Text", {Row("Font", font)}),
+      Said.note("Menus, windows and apps use this font. Terminal has its own, in Terminal's settings."),
+      Group("Windows", windowRows),
+      Group("Menu Bar, Dock and Menus", glassRows),
+      Said.note("The menu bar, the Dock and menus are frosted glass: what is behind them is blurred and tinted. Reduce transparency makes them solid, which is also faster on slower computers."),
+      Group("Motion", motionRows),
+      Said.note("Reduce motion opens, closes and moves windows and menus without animating."),
+    })
   end
 end

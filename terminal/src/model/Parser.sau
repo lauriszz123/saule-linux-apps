@@ -178,8 +178,17 @@ export class Parser
     local screen = self.screen
     local text = self.parameters
     local private = String.starts(text, "?")
-    if private or String.starts(text, ">") or String.starts(text, "=") then
+    -- `>`: the second set of questions about the terminal (what version).
+    local secondary = String.starts(text, ">")
+    local tertiary = String.starts(text, "=")
+    if private or secondary or tertiary then
       text = String.sub(text, 2)
+    end
+    -- Of those marked `>` or `=`, only the question is answered: the
+    -- others set ways of reporting keys and the like that this has not
+    -- (`>4;1m` is not underlined bold).
+    if (secondary or tertiary) and final != "c" then
+      return
     end
     -- A space or the like before the final letter: a cursor's shape and
     -- such, none of which is acted on.
@@ -260,8 +269,13 @@ export class Parser
         ) .. "R"
       end
     elseif final == "c" then
-      -- What kind of terminal: a VT102, which is what this is nearest.
-      if first == 0 and not private then
+      -- What kind of terminal: a VT102, which is what this is nearest;
+      -- asked with `>`, its type and version, as a VT220's. The same
+      -- answer to both would be one the program asking does not read,
+      -- and it would reach the shell as if typed (tmux asks both).
+      if first == 0 and secondary then
+        self.reply = self.reply .. "\x1b[>1;10;0c"
+      elseif first == 0 and not private and not tertiary then
         self.reply = self.reply .. "\x1b[?6c"
       end
     end

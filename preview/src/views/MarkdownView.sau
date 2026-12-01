@@ -6,6 +6,7 @@ from uikit import *
 from model import Block, BlockKind, Document, Markdown, Run
 from Look import Look
 from RichText import RichText
+from "wmapi" import SystemLook
 
 -- A quote: what is said, set in from a bar down its left side.
 export class Quoted extends SingleChildView
@@ -145,7 +146,7 @@ export class MarkdownView extends View
     if block.kind == BlockKind.Code then
       local style = TextStyle(Look.text, 12.0, TextStyle.fixedFace())
       local code = Text(block.text, style)
-      return code.padding(12.0).background(Look.well, 6.0)
+      return code.padding(12.0).background(Look.well, SystemLook.corner(6.0))
     end
     if block.kind == BlockKind.Item then
       local mark = Text(block.marker).font(14.0).foregroundStyle(Look.dimText)
@@ -202,7 +203,7 @@ export class MarkdownView extends View
       sizing: StackSize.Fit,
       children: rows
     )
-    return grid.background(nil, 6.0, border: Look.rule)
+    return grid.background(nil, SystemLook.corner(6.0), border: Look.rule)
   end
 
   -- A picture named in the document: shown where it can be read, and

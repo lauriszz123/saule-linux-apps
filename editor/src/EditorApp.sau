@@ -1,19 +1,19 @@
--- Editor as a uikit app: one window, one document.
+-- Editor as a uikit app: one window, a document to a tab.
 
 from uikit import *
 from "wmapi" import WmApp
-from model import Document
+from model import Tabs
 from views import EditorWindow, Look
 
 export class EditorApp extends App
-  document: Document
+  tabs: Tabs
 
   fn init()
     self.super()
-    self.document = Document()
+    self.tabs = Tabs()
     local path = Os.args()[1] ?? ""
     if path != "" then
-      self.document.open(path)
+      self.tabs.open(path)
     end
     WmApp.describe(
       "Editor",
@@ -23,18 +23,13 @@ export class EditorApp extends App
     )
 
     -- Asked to close with changes not saved: the window stays, and asks
-    -- whether to save them; its answer closes it.
-    local document = self.document
+    -- about each tab with them in turn; the last answer closes it.
+    local tabs = self.tabs
     App.onCloseRequest(fn() -> boolean
-      if not document.edited() then
+      if #tabs.edited() == 0 then
         return true
       end
-      local state = EditorWindow.state
-      state.settingsShown = false
-      state.panel.close()
-      state.asking = true
-      state.next = "close"
-      state.stale = true
+      EditorWindow.quitNext(tabs)
       return false
     end)
   end
@@ -44,9 +39,11 @@ export class EditorApp extends App
       title: "Editor",
       width: 640,
       height: 460,
-      background: Look.page
+      backgroundOf: fn() -> Color
+        return Look.page
+      end
     ) do
-      EditorWindow(self.document)
+      EditorWindow(self.tabs)
     end
   end
 end

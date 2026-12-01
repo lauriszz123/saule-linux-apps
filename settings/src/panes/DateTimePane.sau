@@ -1,6 +1,9 @@
 -- The time zone the clock goes by. A zone is named after its largest
 -- city, so finding one is typing a city: "vil" finds Vilnius. Clicking a
 -- city moves the clock there at once.
+--
+-- And the clock itself: 24-hour or 12-hour in the menu bar, and set by
+-- hand on a computer with no network to ask a time server.
 
 from uikit import *
 from "wmapi" import WmSettings
@@ -11,14 +14,16 @@ from views import Field, Group, PaneTitle, Row, RowButton, Said
 export class DateTimePane extends View
   settings: SystemSettings
   refresh: Action
+  changed: Action
 
   -- How many cities a search lists.
   static rows: integer = 8
 
-  fn init(settings: SystemSettings, refresh: Action, key: string? = nil)
+  fn init(settings: SystemSettings, refresh: Action, changed: Action, key: string? = nil)
     self.super(key)
     self.settings = settings
     self.refresh = refresh
+    self.changed = changed
   end
 
   fn body(context: BuildContext) -> View
@@ -45,14 +50,24 @@ export class DateTimePane extends View
       end)
       refresh()
     end)
+    local options = settings.options
+    local changed = self.changed
+    local hours = Toggle(value: options.clock24, onChanged: fn(on: boolean)
+      options.clock24 = on
+      changed()
+    end)
     local items: table<View> = {
       PaneTitle("Date & Time"),
       Group("Clock", {
+        Row("24-hour time", hours),
         Row("Last synchronized", Said(synced)),
         Row("Synchronize with a time server", again),
       }),
-      Group("Time Zone", {Row("Time zone", Said(now)), Row("Change", search)}),
     }
+    for view in DateTimePane.byHand(settings, refresh, context) do
+      Table.insert(items, view)
+    end
+    Table.insert(items, Group("Time Zone", {Row("Time zone", Said(now)), Row("Change", search)}))
 
     local wanted = String.lower(String.trim(query.text("")))
     if wanted != "" then
@@ -81,6 +96,54 @@ export class DateTimePane extends View
       end
     end
     return Said.pane(items)
+  end
+
+  -- The date and the time to set the clock to, and the button that does:
+  -- in the computer's time zone, as the menu bar shows it.
+  static fn byHand(settings: SystemSettings, refresh: Action, context: BuildContext) -> table<View>
+    local today = Date.today()
+    local year = context.state("year", today.year)
+    local month = context.state("month", today.month)
+    local day = context.state("day", today.day)
+    local typedTime = context.state("time", "")
+    local said = context.state("said", "")
+
+    local picked = Date(year.int(today.year), month.int(today.month), day.int(today.day))
+    local date = DateField(value: picked, onChanged: fn(chosen: Date)
+      year.set(chosen.year)
+      month.set(chosen.month)
+      day.set(chosen.day)
+    end, width: 200.0)
+    local typing = fn(text: string)
+      typedTime.set(text)
+      said.set("")
+    end
+    local clock = Field(typedTime.text(""), "14:05", typing)
+    local set = RowButton("Set", fn()
+      local parts = String.split(String.trim(typedTime.text("")), ":")
+      local hour = (parts[1] ?? "") as integer?
+      local minute = (parts[2] ?? "") as integer?
+      if #parts != 2 or hour == nil or minute == nil or hour! < 0 or hour! > 23 or minute! < 0 or minute! > 59 then
+        said.set("wrong")
+        return
+      end
+      settings.tell(fn(wm: WmSettings)
+        wm.setDateTime(year.int(today.year), month.int(today.month), day.int(today.day), hour!, minute!)
+      end)
+      said.set("done")
+      refresh()
+    end)
+    local out: table<View> = {
+      Group("Set Date and Time", {Row("Date", date), Row("Time", clock), Row("", set)}),
+    }
+    if said.text("") == "wrong" then
+      Table.insert(out, Said.note("Type the time as hours and minutes, such as 14:05.", warning: true))
+    elseif said.text("") == "done" then
+      Table.insert(out, Said.note("The clock was set."))
+    else
+      Table.insert(out, Said.note("Set the clock by hand when there is no network to synchronize with."))
+    end
+    return out
   end
 
   -- How long ago, said roughly.

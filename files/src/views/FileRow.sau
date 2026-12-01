@@ -8,6 +8,7 @@ from model import Browser
 from Look import Look
 from Menus import Menus
 from NameField import NameField
+from "wmapi" import SystemLook
 
 export class FileRow extends View
   browser: Browser
@@ -80,7 +81,7 @@ export class FileRow extends View
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
     local shown = row.padding(insets: inset).frame(
       height: Look.rowHeight
-    ).background(fill, 5.0)
+    ).background(fill, SystemLook.corner(5.0))
 
     return GestureArea(
       child: shown,

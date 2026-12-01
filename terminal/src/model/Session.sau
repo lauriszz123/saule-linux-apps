@@ -52,6 +52,8 @@ export class Session
       Os.chdir(home)
     end
 
+    -- The person's shell (zsh, once it is installed: the system says so
+    -- in SHELL), else the system's own.
     local wanted = Os.getenv("SHELL") ?? "sh"
     local parts = String.split(wanted, "/")
     self.shell = parts[#parts]

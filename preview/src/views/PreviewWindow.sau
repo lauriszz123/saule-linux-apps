@@ -104,8 +104,9 @@ export class PreviewWindow extends View
     if pages!.poll() then
       el.markNeedsBuild()
     elseif pages!.busy() or stood < PreviewWindow.settle then
-      -- Something is on its way: the loop keeps going round for it.
-      Repaint.request()
+      -- Something is on its way: the loop keeps going round for it,
+      -- with nothing on the screen changed yet.
+      Repaint.requestMarked()
     end
   end
 

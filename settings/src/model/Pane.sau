@@ -10,6 +10,8 @@ export enum Pane
   Bluetooth,
   Network,
   Sound,
+  Notifications,
+  Battery,
   General,
   Displays,
   Appearance,
@@ -22,7 +24,9 @@ export enum Pane
   About,
   Storage,
   DateTime,
-  Update
+  Update,
+  Region,
+  LinuxApps
 
   fn title() -> string
     return match self
@@ -30,6 +34,9 @@ export enum Pane
       case Pane.Bluetooth then "Bluetooth"
       case Pane.Network then "Network"
       case Pane.Sound then "Sound"
+      case Pane.Battery then "Battery"
+      case Pane.Notifications then "Notifications"
+      case Pane.Region then "Language & Region"
       case Pane.General then "General"
       case Pane.Displays then "Displays"
       case Pane.Appearance then "Appearance"
@@ -43,6 +50,7 @@ export enum Pane
       case Pane.Storage then "Storage"
       case Pane.DateTime then "Date & Time"
       case Pane.Update then "Software Update"
+      case Pane.LinuxApps then "Linux Apps"
     end
   end
 
@@ -57,6 +65,8 @@ export enum Pane
       case Pane.DateTime then
         return Pane.General
       case Pane.Update then
+        return Pane.General
+      case Pane.Region then
         return Pane.General
       case _ then
         return nil

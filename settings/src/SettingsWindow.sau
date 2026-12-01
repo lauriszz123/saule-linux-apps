@@ -23,8 +23,9 @@ from panes import WallpaperPane
 from panes import WindowsPane
 from panes import DateTimePane, DisplaysPane, GeneralPane, NetworkPane
 from panes import BluetoothPane, PasswordPane, SoundPane, TrackpadPane
-from panes import UpdatePane
-from panes import WifiPane
+from panes import BatteryPane, NotificationsPane, RegionPane, UpdatePane
+from panes import WifiPane, LinuxAppsPane
+from "wmapi" import SystemLook
 
 export class SettingsWindow extends View
   settings: SystemSettings
@@ -150,7 +151,7 @@ export class SettingsWindow extends View
       pane.padding(padding).expanded()
     end
     return Theme(
-      data: Style.theme(Style.colour(accent.colours[1])),
+      data: Style.theme(SystemLook.accent),
       child: layout.background(Style.window)
     )
   end
@@ -188,9 +189,15 @@ export class SettingsWindow extends View
       case Pane.Network then
         pane = NetworkPane(settings)
       case Pane.Sound then
-        pane = SoundPane(settings, refresh)
+        pane = SoundPane(settings, refresh, changed)
+      case Pane.Battery then
+        pane = BatteryPane(settings, changed)
+      case Pane.Notifications then
+        pane = NotificationsPane(settings, changed)
+      case Pane.Region then
+        pane = RegionPane(settings, changed)
       case Pane.General then
-        pane = GeneralPane(settings, refresh, openPane)
+        pane = GeneralPane(settings, refresh, changed, openPane)
       case Pane.Displays then
         pane = DisplaysPane(settings, refresh, changed)
       case Pane.Appearance then
@@ -210,9 +217,11 @@ export class SettingsWindow extends View
       case Pane.Storage then
         pane = StoragePane(settings)
       case Pane.DateTime then
-        pane = DateTimePane(settings, refresh)
+        pane = DateTimePane(settings, refresh, changed)
       case Pane.Update then
         pane = UpdatePane(settings, refresh)
+      case Pane.LinuxApps then
+        pane = LinuxAppsPane(settings, changed)
       case Pane.About then nil
     end
     return pane

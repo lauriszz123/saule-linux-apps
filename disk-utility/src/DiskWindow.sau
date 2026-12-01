@@ -1,0 +1,309 @@
+-- Disk Utility's window: at the left the disks, the computer's own
+-- (Internal) and those plugged in (External), each with its volumes
+-- under it; at the right the one chosen: what it is called, its format
+-- and size, how full it is, and what can be done with it.
+--
+--   Internal                │  [Unmount] [Eject] [Erase…]
+--     ▭ ST320LT007          │
+--        Saule Linux        │  STICK
+--   External                │  MS-DOS (FAT32) · 16 GB
+--     ▭ SanDisk Cruzer      │  ████████░░░░░░░░  4.1 GB used, 11.9 GB free
+--        STICK              │  Mount Point   /run/media/STICK
+--                           │  ...
+--
+-- Only an external drive's volumes are mounted, unmounted, ejected and
+-- erased here; the system says no to the rest anyway.
+
+import shine
+from uikit import *
+from "fileskit" import Drives, Said
+from "wmapi" import BarButton, SystemLook
+from Volumes import Disk, Volume, Volumes
+from EraseSheet import EraseSheet
+
+export class DiskWindow extends View
+  static volumes: Volumes = Volumes()
+
+  fn init(key: string? = nil)
+    self.super(key)
+  end
+
+  -- It has a tick to run: the system's list read again each second.
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag = el.data.scratch
+    local waited = ((bag.waited as float?) ?? 1.0) + dt
+    if waited < 1.0 then
+      bag.waited = waited
+      return
+    end
+    bag.waited = 0.0
+    if DiskWindow.volumes.read() then
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local volumes = DiskWindow.volumes
+    if #volumes.disks == 0 then
+      volumes.read()
+    end
+    local chosen = context.state("chosen", "")
+    local erasing = context.state("erasing", false)
+    local refresh = fn()
+      context.markNeedsBuild()
+    end
+
+    -- The first volume chosen when none is, or the one chosen went.
+    local device = chosen.text()
+    if volumes.volume(device) == nil then
+      device = ""
+      for disk in volumes.disks do
+        if device == "" and #disk.volumes > 0 then
+          device = disk.volumes[1]!.device
+        end
+      end
+    end
+    local pick = fn(name: string)
+      chosen.set(name)
+    end
+
+    local side = DiskWindow.sidebar(volumes, device, pick)
+    local main: View = DiskWindow.empty()
+    local volume = volumes.volume(device)
+    if volume != nil then
+      main = DiskWindow.details(volumes, volume!, fn()
+        erasing.set(true)
+      end, refresh)
+    end
+    local line = Spacer().frame(width: 1.0).background(SystemLook.hairline)
+    local row = HStack(alignment: StackAlignment.Fill) do
+      side.frame(width: 230.0)
+      show(line)
+      main.expanded()
+    end
+    local layers: table<View> = {row}
+    if erasing.flag(false) and volume != nil then
+      Table.insert(layers, EraseSheet(volume!, fn()
+        erasing.set(false)
+        DiskWindow.volumes.read()
+        refresh()
+      end))
+    end
+    return ZStack(children: layers)
+  end
+
+  -- The disks, Internal then External, each with its volumes under it.
+  static fn sidebar(volumes: Volumes, chosen: string, pick: ValueChanged<string>) -> View
+    local rows: table<View> = {}
+    for external in {false, true} do
+      local heading = "Internal"
+      if external then
+        heading = "External"
+      end
+      local any = false
+      for disk in volumes.disks do
+        if disk.removable == external then
+          if not any then
+            any = true
+            Table.insert(rows, Text(heading).font(11.0).foregroundStyle(SystemLook.dimText).padding(insets: EdgeInsets.only(left: 10.0, top: 10.0, bottom: 2.0)))
+          end
+          Table.insert(rows, DiskWindow.diskRow(disk))
+          for volume in disk.volumes do
+            Table.insert(rows, DiskWindow.volumeRow(volume, volume.device == chosen, external, pick))
+          end
+        end
+      end
+    end
+    local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 2.0, children: rows)
+    return ScrollView(child: list.padding(6.0)).background(SystemLook.sidebar)
+  end
+
+  static fn diskRow(disk: Disk) -> View
+    local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      DriveGlyph(disk.removable).frame(width: 18.0, height: 14.0)
+      Text(disk.title()).font(13.0).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
+    end
+    return row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0))
+  end
+
+  static fn volumeRow(volume: Volume, lit: boolean, external: boolean, pick: ValueChanged<string>) -> View
+    local fill: Color? = nil
+    local ink = SystemLook.text
+    if lit then
+      fill = SystemLook.chosen
+    end
+    local name = Text(volume.name()).font(13.0).foregroundStyle(ink).lineLimit(1)
+    local row = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+      name.expanded()
+      if volume.at == "" then
+        Text("Not mounted").font(10.0).foregroundStyle(SystemLook.faintText)
+      end
+    end
+    local shown = row.padding(insets: EdgeInsets.only(left: 34.0, right: 8.0, top: 4.0, bottom: 4.0)).background(fill, SystemLook.corner(6.0))
+    local device = volume.device
+    return GestureArea(child: shown, onTap: fn()
+      pick(device)
+    end, key: "volume:" .. device)
+  end
+
+  static fn empty() -> View
+    local said = Text("No disks found.").font(15.0).foregroundStyle(SystemLook.dimText)
+    return said.centered()
+  end
+
+  -- The volume chosen: what can be done with it, then what it is.
+  static fn details(volumes: Volumes, volume: Volume, erase: Action, refresh: Action) -> View
+    local disk = volumes.diskOf(volume)
+    local external = disk != nil and disk!.removable
+    local mounted = volume.at != ""
+    local device = volume.device
+    local job = volumes.jobs[device] ?? ""
+    local busy = job == "erasing"
+
+    local mount = fn()
+      Drives.ask("mount " .. device)
+      refresh()
+    end
+    local unmount = fn()
+      Drives.ask("eject " .. device)
+      refresh()
+    end
+    -- Ejected: every volume of the disk let go of, to be pulled out.
+    local eject = fn()
+      if disk != nil then
+        for each in disk!.volumes do
+          if each.at != "" then
+            Drives.ask("eject " .. each.device)
+          end
+        end
+      end
+      refresh()
+    end
+    local bar = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 6.0) do
+      if mounted then
+        BarButton("Unmount", unmount, enabled: external and not busy)
+      else
+        BarButton("Mount", mount, enabled: external and not busy and volume.kind != "")
+      end
+      BarButton("Eject", eject, enabled: external and not busy)
+      BarButton("Erase…", erase, enabled: external and not busy)
+    end
+
+    local size = Said.size(volume.bytes)
+    local title = Text(volume.name()).font(22.0).foregroundStyle(SystemLook.text).lineLimit(1)
+    local kind = Text(volume.format() .. " · " .. size).font(13.0).foregroundStyle(SystemLook.dimText)
+    local rows: table<View> = {
+      bar.aligned(Alignment.centerLeft()),
+      Spacer().frame(height: 8.0),
+      title,
+      kind,
+      Spacer().frame(height: 10.0),
+    }
+    if busy then
+      Table.insert(rows, Text("Erasing…").font(13.0).foregroundStyle(SystemLook.text))
+    elseif job == "failed" then
+      local why = volumes.said[device] ?? ""
+      Table.insert(rows, Text("The drive could not be erased. " .. why).font(13.0).foregroundStyle(SystemLook.danger).lineLimit(2))
+    elseif job == "done" then
+      Table.insert(rows, Text("The drive was erased.").font(13.0).foregroundStyle(SystemLook.dimText))
+    end
+    if mounted and volume.free >= 0 and volume.bytes > 0 then
+      local used = Math.max(volume.bytes - volume.free, 0)
+      Table.insert(rows, UsageBar((used as float) / (volume.bytes as float)).frame(height: 14.0))
+      Table.insert(rows, Text(Said.size(used) .. " used, " .. Said.size(volume.free) .. " available").font(12.0).foregroundStyle(SystemLook.dimText))
+    end
+    Table.insert(rows, Spacer().frame(height: 10.0))
+    local where = volume.at
+    if where == "" then
+      where = "Not mounted"
+    end
+    local placed = "Internal"
+    if external then
+      placed = "External"
+    end
+    local model = ""
+    if disk != nil then
+      model = disk!.title()
+    end
+    for pair in {
+      {"Mount Point", where},
+      {"Capacity", size},
+      {"Format", volume.format()},
+      {"Device", "/dev/" .. device},
+      {"Type", placed},
+      {"Disk", model},
+    } do
+      Table.insert(rows, DiskWindow.fact(pair[1]!, pair[2]!))
+    end
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 6.0, children: rows)
+    return ScrollView(child: column.padding(18.0))
+  end
+
+  static fn fact(name: string, value: string) -> View
+    return HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      Text(name).font(12.0).foregroundStyle(SystemLook.dimText).frame(width: 110.0)
+      Text(value).font(12.0).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
+    end
+  end
+end
+
+-- How full a volume is: the share used in the accent, the rest a well.
+class UsageBar extends View
+  share: float
+
+  fn init(share: float, key: string? = nil)
+    self.super(key)
+    self.share = Math.clamp(share, 0.0, 1.0)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local w = el.size.width
+    local h = el.size.height
+    local r = SystemLook.corner(h / 2.0)
+    SystemLook.well.apply()
+    Graphics.rectangle("fill", x, y, w, h, r)
+    if self.share > 0.0 then
+      SystemLook.accent.apply()
+      Graphics.rectangle("fill", x, y, Math.max(w * self.share, h), h, r)
+    end
+    SystemLook.edge.apply()
+    Graphics.setLineWidth(1.0)
+    Graphics.rectangle("line", x + 0.5, y + 0.5, w - 1.0, h - 1.0, r)
+  end
+end
+
+-- A drive, small: a box with a light at its end, grey for the computer's
+-- own, orange for one plugged in.
+class DriveGlyph extends View
+  external: boolean
+
+  fn init(external: boolean, key: string? = nil)
+    self.super(key)
+    self.external = external
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local w = el.size.width
+    local h = el.size.height
+    if self.external then
+      Graphics.setColor(0.96, 0.62, 0.20)
+    else
+      Graphics.setColor(0.62, 0.64, 0.68)
+    end
+    Graphics.rectangle("fill", x, y + h * 0.2, w, h * 0.6, 2.0)
+    Graphics.setColor(1.0, 1.0, 1.0, 0.85)
+    Graphics.circle("fill", x + w - 4.0, y + h / 2.0, 1.5)
+  end
+end

@@ -7,6 +7,7 @@ from model import Browser
 from Look import Look
 from Menus import Menus
 from NameField import NameField
+from "wmapi" import SystemLook
 
 export class FileTile extends View
   browser: Browser
@@ -39,12 +40,12 @@ export class FileTile extends View
     local size = Look.tileIcon
     local icon = FileIcon(kind).frame(width: size, height: size).padding(
       4.0
-    ).background(iconFill, 8.0)
+    ).background(iconFill, SystemLook.corner(8.0))
 
     local text = Text(entry.name).font(12.0).foregroundStyle(Look.text)
     local centred = text.lineLimit(2).multilineTextAlignment(TextAlign.Center)
     local inset = EdgeInsets.symmetric(horizontal: 5.0, vertical: 1.0)
-    local name: View = centred.padding(insets: inset).background(nameFill, 4.0)
+    local name: View = centred.padding(insets: inset).background(nameFill, SystemLook.corner(4.0))
     if browser.renaming == entry.path then
       name = NameField(browser, refresh, size: 12.0)
     end

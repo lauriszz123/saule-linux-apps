@@ -5,11 +5,19 @@
 
 import shine
 from uikit import Display
+from "wmapi" import FontFamily, Fonts
 
 export class Type
-  -- In points: 13 unless another was chosen, which is kept in
-  -- `~/.config/saule/terminal.conf`.
+  -- In points: 13 unless another was chosen. The size and the font
+  -- chosen are kept in `~/.config/saule/terminal.conf`.
   static size: float = 13.0
+
+  -- The font chosen in the settings, a file's path; "" for the one the
+  -- terminal starts with: the Nerd Font in the person's own fonts (their
+  -- prompt and editor draw icons with it), else the system's fixed-width
+  -- one.
+  static chosen: string = ""
+  static local loadedFace: string = "-"
   static smallest: float = 9.0
   static largest: float = 26.0
 
@@ -31,9 +39,17 @@ export class Type
     file!.close()
     for line in String.split(text, "\n") do
       local at = String.indexOf(line, "=")
-      if at != nil and String.trim(String.sub(line, 1, at! - 1)) == "size" then
-        local size = (String.trim(String.sub(line, at! + 1)) as float?) ?? Type.size
+      local name = ""
+      local value = ""
+      if at != nil then
+        name = String.trim(String.sub(line, 1, at! - 1))
+        value = String.trim(String.sub(line, at! + 1))
+      end
+      if name == "size" then
+        local size = (value as float?) ?? Type.size
         Type.size = Math.clamp(size, Type.smallest, Type.largest)
+      elseif name == "font" then
+        Type.chosen = value
       end
     end
   end
@@ -41,14 +57,31 @@ export class Type
   -- Make the text larger or smaller by `by` points, and keep it.
   static fn resize(by: float) -> nil
     Type.size = Math.clamp(Type.size + by, Type.smallest, Type.largest)
+    Type.save()
+  end
+
+  -- Use the font at `path` ("" for the one the terminal starts with), and
+  -- keep it.
+  static fn choose(path: string) -> nil
+    Type.chosen = path
+    Type.save()
+  end
+
+  static local fn save() -> nil
     local path = Type.settingsPath()
     local parts = String.split(path, "/")
     Table.remove(parts)
     Os.mkdir(String.join("/", parts), true)
-    local file = Io.open(path, IoMode.Write)
+    -- Written beside it, then put in its place: a power cut leaves the
+    -- old settings or the new, never half of either.
+    local file = Io.open(path .. ".part", IoMode.Write)
     if file != nil then
       file!.write("size = " .. tostring(Type.size) .. "\n")
+      if Type.chosen != "" then
+        file!.write("font = " .. Type.chosen .. "\n")
+      end
       file!.close()
+      Os.rename(path .. ".part", path)
     end
   end
 
@@ -77,12 +110,25 @@ export class Type
   -- The face, at the screen's density as it is now.
   static fn face() -> Font
     local scale = Display.scale()
-    if Type.font != nil and Type.loadedFor == scale and Type.loadedSize == Type.size then
+    if Type.font != nil and Type.loadedFor == scale and Type.loadedSize == Type.size and Type.loadedFace == Type.chosen then
       return Type.font!
     end
     local physical = Type.size * scale
     local loaded: Font? = nil
+    -- First the Nerd Font in the person's own fonts, whose icons their
+    -- prompt and editor draw with; then the system's.
+    local faces: table<string> = {}
+    if Type.chosen != "" then
+      Table.insert(faces, Type.chosen)
+    end
+    local home = Os.getenv("HOME")
+    if home != nil then
+      Table.insert(faces, home! .. "/.local/share/fonts/FiraCode/FiraCodeNerdFontMono-Regular.ttf")
+    end
     for path in Type.faces do
+      Table.insert(faces, path)
+    end
+    for path in faces do
       if loaded == nil and Os.exists(path) then
         try
           loaded = Graphics.newFont(physical, path)
@@ -97,8 +143,32 @@ export class Type
     Type.font = loaded
     Type.loadedFor = scale
     Type.loadedSize = Type.size
+    Type.loadedFace = Type.chosen
     Type.cellWidth = Math.max(loaded!.getWidth("M"), 1.0)
     Type.cellHeight = Math.max(loaded!.getHeight(), 1.0)
     return loaded!
+  end
+
+  -- The fonts whose characters are all one width, which a terminal can
+  -- use: the system's and the person's own. Each is measured, not judged
+  -- by its name; found once.
+  static local fixed: table<FontFamily>? = nil
+
+  static fn monospaced() -> table<FontFamily>
+    if Type.fixed != nil then
+      return Type.fixed!
+    end
+    local found: table<FontFamily> = {}
+    for family in Fonts.available(Os.getenv("HOME")) do
+      try
+        local probe = Graphics.newFont(12.0, family.path)
+        if Math.abs(probe.getWidth("i") - probe.getWidth("M")) < 0.01 then
+          Table.insert(found, family)
+        end
+      catch e: string
+      end
+    end
+    Type.fixed = found
+    return found
   end
 end

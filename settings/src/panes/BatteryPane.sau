@@ -1,0 +1,151 @@
+-- The battery: how full it is and how long it lasts, the screen a little
+-- dimmer while on it, the processor slowed to make it last, and what the
+-- lid and the power button do.
+
+from uikit import *
+from "wmapi" import MachineInfo
+from model import SystemSettings
+from theme import Style
+from views import Group, PaneTitle, Row, Said, Segmented
+
+export class BatteryPane extends View
+  settings: SystemSettings
+  changed: Action
+
+  fn init(settings: SystemSettings, changed: Action, key: string? = nil)
+    self.super(key)
+    self.settings = settings
+    self.changed = changed
+  end
+
+  fn body(context: BuildContext) -> View
+    local machine = self.settings.machine
+    local options = self.settings.options
+    local changed = self.changed
+
+    local state = Group("Battery", {
+      BatteryPane.level(machine),
+      Row("Power source", Said(BatteryPane.source(machine))),
+      Row(BatteryPane.leftLabel(machine), Said(BatteryPane.left(machine))),
+    })
+
+    local dim = Toggle(value: options.dimOnBattery, onChanged: fn(on: boolean)
+      options.dimOnBattery = on
+      changed()
+    end)
+    local energy: table<View> = {Row("Slightly dim the display on battery", dim)}
+    if machine.powerSaving then
+      local saving = Segmented(
+        {"never", "battery", "always"},
+        {"Never", "On Battery", "Always"},
+        options.powerSaving,
+        fn(choice: string)
+          options.powerSaving = choice
+          changed()
+        end
+      )
+      Table.insert(energy, Row("Low power mode", saving))
+    end
+
+    local buttons: table<View> = {}
+    if machine.lid then
+      local lid = Segmented(
+        {"sleep", "lock", "nothing"},
+        {"Sleep", "Lock Screen", "Do Nothing"},
+        options.lidAction,
+        fn(choice: string)
+          options.lidAction = choice
+          changed()
+        end
+      )
+      Table.insert(buttons, Row("When the lid is closed", lid))
+    end
+    local power = Segmented(
+      {"ask", "sleep", "shutdown", "nothing"},
+      {"Ask", "Sleep", "Shut Down", "Nothing"},
+      options.powerButton,
+      fn(choice: string)
+        options.powerButton = choice
+        changed()
+      end
+    )
+    Table.insert(buttons, Row("Power button", power))
+
+    local items: table<View> = {
+      PaneTitle("Battery"),
+      state,
+      Group("Energy", energy),
+    }
+    if machine.powerSaving then
+      Table.insert(
+        items,
+        Said.note("Low power mode keeps the processor at its slowest speed, so the battery lasts longer.")
+      )
+    end
+    Table.insert(items, Group("Buttons", buttons))
+    return Said.pane(items)
+  end
+
+  -- How full, large, with what it is doing beside it, and a bar filled
+  -- as far: green, amber when low, red when nearly empty.
+  static fn level(machine: MachineInfo) -> View
+    local charge = Math.clamp(machine.charge, 0, 100)
+    local doing = "On battery"
+    if machine.charging and charge >= 100 then
+      doing = "Fully charged"
+    elseif machine.charging then
+      doing = "Charging"
+    end
+    local colour = Color(0.30, 0.78, 0.40)
+    if not machine.charging and charge <= 10 then
+      colour = Color(0.95, 0.33, 0.30)
+    elseif not machine.charging and charge <= 20 then
+      colour = Color(0.98, 0.70, 0.25)
+    end
+    local amount = Text(tostring(charge) .. "%").font(22.0).foregroundStyle(Style.text)
+    local said = Text(doing).font(12.0).foregroundStyle(Style.dimText)
+    local head = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      show(amount)
+      show(said)
+      Spacer()
+    end
+    local bar = ProgressTrack(value: (charge as float) / 100.0, height: 8.0, color: colour, track: Style.track)
+    local both = VStack(alignment: StackAlignment.Fill, spacing: 8.0) do
+      show(head)
+      show(bar)
+    end
+    return both.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 12.0))
+  end
+
+  static fn source(machine: MachineInfo) -> string
+    if machine.charging then
+      return "Power Adapter"
+    end
+    return "Battery"
+  end
+
+  static fn leftLabel(machine: MachineInfo) -> string
+    if machine.charging then
+      return "Time until full"
+    end
+    return "Time remaining"
+  end
+
+  -- "2 hr 15 min", "45 min"; "Charged" when full on the adapter, and
+  -- "Calculating…" until the battery has said how fast it is going.
+  static fn left(machine: MachineInfo) -> string
+    if machine.charging and machine.charge >= 100 then
+      return "Charged"
+    end
+    local minutes = machine.minutesLeft
+    if minutes < 0 then
+      return "Calculating…"
+    end
+    local hours = minutes / 60
+    local rest = minutes % 60
+    if hours == 0 then
+      return tostring(rest) .. " min"
+    end
+    return tostring(hours) .. " hr " .. tostring(rest) .. " min"
+  end
+end

@@ -1,0 +1,72 @@
+-- The tabs, one to a document, along the top of the page when there is
+-- more than one: each its document's name, a dot while it has changes
+-- not saved, and a cross to close it (shown on the one in front); the
+-- one shown lit. Clicking one shows it; "+" opens a new one.
+--
+--   [ notes.txt × ] [ todo.md • ] [ Untitled ]   +
+
+from uikit import *
+from model import Tabs
+from Look import Look
+from "wmapi" import SystemLook
+
+export class DocumentTabs extends View
+  tabs: Tabs
+  onShow: ValueChanged<integer>
+  onClose: ValueChanged<integer>
+  onAdd: Action
+
+  fn init(tabs: Tabs, onShow: ValueChanged<integer>, onClose: ValueChanged<integer>, onAdd: Action, key: string? = nil)
+    self.super(key)
+    self.tabs = tabs
+    self.onShow = onShow
+    self.onClose = onClose
+    self.onAdd = onAdd
+  end
+
+  fn body(context: BuildContext) -> View
+    local items: table<View> = {}
+    local tabs = self.tabs
+    for i = 1, #tabs.documents do
+      Table.insert(items, self.tab(i).expanded())
+    end
+    local add = Text("+").font(15.0).foregroundStyle(Look.dimText).centered().frame(width: 28.0)
+    local onAdd = self.onAdd
+    Table.insert(items, GestureArea(child: add, onTap: onAdd))
+    local row = HStack(alignment: StackAlignment.Fill, spacing: 4.0, children: items)
+    local inset = EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0)
+    return row.padding(insets: inset).frame(height: 32.0).background(Look.bar)
+  end
+
+  local fn tab(index: integer) -> View
+    local document = self.tabs.documents[index]!
+    local front = index == self.tabs.shown
+    local fill: Color? = nil
+    local ink = Look.dimText
+    if front then
+      fill = Look.page
+      ink = Look.text
+    end
+    local onShow = self.onShow
+    local onClose = self.onClose
+    local name = Text(document.title()).font(12.0).foregroundStyle(ink).lineLimit(1)
+    local mark: View = Spacer().frame(width: 14.0)
+    if document.edited() then
+      mark = Text("•").font(13.0).foregroundStyle(ink).centered().frame(width: 14.0)
+    end
+    if front then
+      local cross = Text("×").font(13.0).foregroundStyle(ink).centered().frame(width: 14.0)
+      mark = GestureArea(child: cross, onTap: fn()
+        onClose(index)
+      end)
+    end
+    local row = HStack(alignment: StackAlignment.Center, spacing: 4.0) do
+      show(mark)
+      name.expanded()
+    end
+    local shown = row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0)).background(fill, SystemLook.corner(6.0))
+    return GestureArea(child: shown, onTap: fn()
+      onShow(index)
+    end, key: "tab:" .. tostring(document.id))
+  end
+end

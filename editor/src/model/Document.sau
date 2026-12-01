@@ -30,7 +30,23 @@ export class Document
   -- What could not be done, for the window to say; "" when nothing.
   problem: string
 
+  -- Which document it is, counted from the first: what its tab and its
+  -- page are known by.
+  id: integer
+  static local made: integer = 0
+
+  -- Where the caret was, and the other end of what was chosen, when the
+  -- page last showed this document: kept while another tab is shown.
+  caret: integer = 0
+  anchor: integer = 0
+
+  -- Counts each time something outside the page asks it to choose
+  -- `anchor` to `caret` and bring it into sight (a match found in it).
+  jump: integer = 0
+
   fn init()
+    Document.made += 1
+    self.id = Document.made
     self.text = ""
     self.saved = ""
     self.path = ""
@@ -61,6 +77,30 @@ export class Document
       return documents
     end
     return Places.home()
+  end
+
+  -- Whether this is a new document nothing has been done with: what a
+  -- file opened goes into, rather than a tab of its own.
+  fn untouched() -> boolean
+    return self.path == "" and self.text == ""
+  end
+
+  -- Choose the characters from `from` to `to` (counted from 0, as the
+  -- page counts them) and bring them into sight.
+  fn choose(start: integer, finish: integer) -> nil
+    self.anchor = start
+    self.caret = finish
+    self.jump += 1
+  end
+
+  -- The text replaced by another program's doing (a replace across
+  -- files): changed, as typed is, not saved.
+  fn replaceText(text: string) -> nil
+    self.text = text
+    -- What was chosen is not there any more: the caret stays, alone.
+    self.caret = Math.min(self.caret, String.len(text))
+    self.anchor = self.caret
+    self.revision += 1
   end
 
   -- Give up what was typed since the last save.

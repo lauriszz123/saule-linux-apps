@@ -20,7 +20,9 @@ export class ClockApp extends App
       title: "Clock",
       width: 380,
       height: 460,
-      background: ClockLook.window
+      backgroundOf: fn() -> Color
+        return ClockLook.window
+      end
     ) do
       ClockWindow()
     end

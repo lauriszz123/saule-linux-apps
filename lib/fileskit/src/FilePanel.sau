@@ -21,6 +21,7 @@ from Places import Place, Places
 from Said import Said
 from FileOps import FileOps
 from FileIcon import FileIcon
+from "wmapi" import SystemLook
 
 export class PanelState
   -- Whether the panel is up, and whether it asks where to save rather
@@ -203,7 +204,7 @@ export class FilePanel extends View
     )
     local card = column.padding(16.0).background(
       FilePanel.card,
-      12.0,
+      SystemLook.corner(12.0),
       border: FilePanel.edge
     )
     local keys = fn(e: KeyEvent) -> boolean
@@ -245,7 +246,7 @@ export class FilePanel extends View
       border: FilePanel.edge,
       focusBorder: FilePanel.chosen,
       padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0),
-      radius: 6.0,
+      radius: SystemLook.corner(6.0),
       autofocus: true,
       onChanged: fn(text: string)
         state.name = text
@@ -325,7 +326,7 @@ export class FilePanel extends View
     end
     return well.frame(height: FilePanel.listHeight).background(
       FilePanel.well,
-      8.0
+      SystemLook.corner(8.0)
     )
   end
 
@@ -361,7 +362,7 @@ export class FilePanel extends View
       refresh()
     end
     return GestureArea(
-      child: row.padding(insets: inset).background(fill, 5.0),
+      child: row.padding(insets: inset).background(fill, SystemLook.corner(5.0)),
       onTapDown: choose,
       onDoubleTapAt: fn(x: float, y: float)
         state.chosen = entry.path
@@ -398,5 +399,19 @@ export class FilePanel extends View
       back.frame(width: 90.0)
       onward.frame(width: 90.0)
     end
+  end
+
+  -- The desktop's look (uikit's `SystemLook`): called when the app
+  -- starts and whenever the person changes it.
+  static fn follow() -> nil
+    FilePanel.card = SystemLook.sheet
+    FilePanel.edge = SystemLook.edge
+    FilePanel.well = SystemLook.well
+    FilePanel.chosen = SystemLook.chosen
+    FilePanel.text = SystemLook.text
+    FilePanel.dim = SystemLook.dimText
+    FilePanel.warning = SystemLook.warning
+    FilePanel.quiet = SystemLook.button
+    FilePanel.screen = SystemLook.screen
   end
 end

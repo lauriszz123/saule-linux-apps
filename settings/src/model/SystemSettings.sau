@@ -29,6 +29,7 @@ export class SystemSettings
   -- for once, when first wanted.
   local layoutList: table<string>?
   local zoneList: table<string>?
+  local appList: table<string>?
 
   -- Every shortcut as the window manager has it now, by action, and
   -- "mod" (see `WmSettings.keys`).
@@ -49,6 +50,7 @@ export class SystemSettings
     self.machine = MachineInfo()
     self.layoutList = nil
     self.zoneList = nil
+    self.appList = nil
     self.keys = {}
     self.recording = false
     self.problem = ""
@@ -177,6 +179,9 @@ export class SystemSettings
       tostring(machine.battery),
       tostring(machine.charge),
       tostring(machine.charging),
+      tostring(machine.minutesLeft),
+      tostring(machine.lid),
+      tostring(machine.powerSaving),
       machine.name,
       machine.timeZone,
       machine.person,
@@ -270,6 +275,16 @@ export class SystemSettings
       end
     end
     return out
+  end
+
+  -- The apps there are to open, by name: asked once.
+  fn appNames() -> table<string>
+    if self.appList == nil then
+      self.appList = self.asked(fn(wm: WmSettings) -> table<string>
+        return wm.appNames()
+      end)
+    end
+    return self.appList!
   end
 
   local fn asked(ask: fn(WmSettings) -> table<string>) -> table<string>

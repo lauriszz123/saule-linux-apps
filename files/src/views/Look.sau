@@ -2,6 +2,7 @@
 -- sidebar a little darker than the folder beside it.
 
 from uikit import Color, TextStyle, ThemeData
+from "wmapi" import SystemLook
 
 export class Look
   static window: Color = Color(0.15, 0.15, 0.17)
@@ -76,5 +77,28 @@ export class Look
       primary: Look.accent,
       body: TextStyle(Look.text, 13.0)
     )
+  end
+
+  -- The desktop's look (uikit's `SystemLook`): called when the app
+  -- starts and whenever the person changes it.
+  static fn follow() -> nil
+    Look.window = SystemLook.window
+    Look.sidebar = SystemLook.sidebar
+    Look.bar = SystemLook.bar
+    Look.hairline = SystemLook.hairline
+    Look.stripe = SystemLook.stripe
+    Look.text = SystemLook.text
+    Look.dimText = SystemLook.dimText
+    Look.warning = SystemLook.warning
+    Look.accent = SystemLook.accent
+    Look.chosen = SystemLook.chosen
+    Look.place = SystemLook.buttonOn
+    Look.button = SystemLook.button
+    Look.buttonOn = SystemLook.buttonOn
+    Look.well = SystemLook.well
+    Look.card = SystemLook.sheet
+    Look.edge = SystemLook.edge
+    Look.screen = SystemLook.screen
+    Look.glyph = SystemLook.link
   end
 end

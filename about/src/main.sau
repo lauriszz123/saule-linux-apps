@@ -7,9 +7,16 @@ It asks the window manager (the `saule.wm` service, saule-wm's `wmapi`).
 
 from uikit import App
 from AboutApp import AboutApp
+from "wmapi" import SystemLook
+from AboutView import AboutView
 
 class Main
   static fn main()
+    -- The desktop's look, now and whenever it changes (uikit's
+    -- `SystemLook`).
+    SystemLook.listen(fn()
+      AboutView.follow()
+    end)
     AboutApp().run()
   end
 end

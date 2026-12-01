@@ -1,5 +1,7 @@
--- How windows are tiled: the gaps between them, how they resize, and
--- where a new one goes.
+-- How windows are arranged, and the settings of that arrangement only:
+-- tiled, the gaps and how windows resize and where a new one goes;
+-- windowed, what a title bar does and where windows may go. Then what
+-- holds either way, and the Dock.
 
 from uikit import *
 from model import SystemSettings
@@ -67,24 +69,105 @@ export class WindowsPane extends View
       options.dock = on
       changed()
     end)
+    local dockSize = Segmented(
+      {"small", "medium", "large"},
+      {"Small", "Medium", "Large"},
+      options.dockSize,
+      fn(choice: string)
+        options.dockSize = choice
+        changed()
+      end
+    )
+    local hide = Toggle(value: options.dockAutohide, onChanged: fn(on: boolean)
+      options.dockAutohide = on
+      changed()
+    end)
+    local intoApp = Toggle(value: options.minimiseIntoApp, onChanged: fn(on: boolean)
+      options.minimiseIntoApp = on
+      changed()
+    end)
+    local dockRows: table<View> = {Row("Show Dock", dock)}
+    if options.dock then
+      Table.insert(dockRows, Row("Size", dockSize))
+      Table.insert(dockRows, Row("Automatically hide and show the Dock", hide))
+      Table.insert(dockRows, Row("Minimise windows into application icon", intoApp))
+    end
+
     local keys = self.settings.shortcut("windowed")
     local hint = "Tiled windows share the screen without overlapping. Windowed mode lets windows be moved, resized and overlapped."
     if #keys > 0 then
       hint = hint .. " Press " .. String.upper(String.join("+", keys)) .. " to switch."
     end
 
-    -- In a pane that scrolls: taller than a netbook's screen leaves it.
-    return Said.pane({
+    local edges = Toggle(value: options.outerGaps, onChanged: fn(on: boolean)
+      options.outerGaps = on
+      changed()
+    end)
+    local alone = Toggle(value: options.smartGaps, onChanged: fn(on: boolean)
+      options.smartGaps = on
+      changed()
+    end)
+    local twice = Segmented(
+      {"zoom", "minimise", "nothing"},
+      {"Zoom", "Minimise", "Do Nothing"},
+      options.titleDoubleClick,
+      fn(choice: string)
+        options.titleDoubleClick = choice
+        changed()
+      end
+    )
+    local cascade = Toggle(value: options.cascadeWindows, onChanged: fn(on: boolean)
+      options.cascadeWindows = on
+      changed()
+    end)
+    local offscreen = Toggle(value: options.keepOnScreen, onChanged: fn(on: boolean)
+      options.keepOnScreen = on
+      changed()
+    end)
+    local snap = Toggle(value: options.snapWindows, onChanged: fn(on: boolean)
+      options.snapWindows = on
+      changed()
+    end)
+    local title = Toggle(value: options.menuBarTitle, onChanged: fn(on: boolean)
+      options.menuBarTitle = on
+      changed()
+    end)
+    local follows = Toggle(value: options.focusFollowsPointer, onChanged: fn(on: boolean)
+      options.focusFollowsPointer = on
+      changed()
+    end)
+
+    local items: table<View> = {
       PaneTitle("Desktop & Windows"),
-      Group("Windows", {Row("Window arrangement", arrange), Row("Show Dock", dock)}),
+      Group("Windows", {Row("Window arrangement", arrange)}),
       WindowsPane.note(hint),
-      Group("Tiling", {
+    }
+    if options.windowed then
+      Table.insert(items, Group("Windowed", {
+        Row("Double-click a title bar to", twice),
+        Row("Open new windows in a cascade", cascade),
+        Row("Keep windows inside the screen", offscreen),
+        Row("Drag windows to screen edges to tile", snap),
+      }))
+      Table.insert(items, WindowsPane.note("Zoom makes a window fill the screen; double-click its title bar again to put it back. A cascade opens each new window a step down and to the right of the one before. Drag a window to the left or right edge to fill that half, or to the top to fill the screen. Control, the modifier key and an arrow do the same."))
+    else
+      Table.insert(items, Group("Tiling", {
         Row("Window gap", gap),
+        Row("Gaps at the screen edges", edges),
+        Row("No gaps around a single window", alone),
         Row("Resize handle width", grab),
         Row("Resize step", resize),
-      }),
-      Group("New Windows", {Row("Placement", where)}),
-    })
+      }))
+      Table.insert(items, Group("New Windows", {Row("Placement", where)}))
+    end
+    Table.insert(items, Group("Behaviour", {
+      Row("Show the window's title in the menu bar", title),
+      Row("Focus follows pointer", follows),
+    }))
+    Table.insert(items, Group("Dock", dockRows))
+
+    -- In a pane that scrolls: taller than a netbook's screen leaves it.
+    return Said.pane(items)
   end
 
   -- Words under a group.

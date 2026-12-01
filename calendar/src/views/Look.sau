@@ -2,6 +2,7 @@
 -- red a calendar marks today in.
 
 from uikit import Color, Date, TextStyle, ThemeData
+from "wmapi" import SystemLook
 
 export class Look
   static window: Color = Color(0.15, 0.15, 0.17)
@@ -57,5 +58,27 @@ export class Look
       primary: Look.accent,
       body: TextStyle(Look.text, 13.0)
     )
+  end
+
+  -- The desktop's look (uikit's `SystemLook`): called when the app
+  -- starts and whenever the person changes it.
+  static fn follow() -> nil
+    Look.window = SystemLook.window
+    Look.accent = SystemLook.accent
+    Look.bar = SystemLook.bar
+    Look.side = SystemLook.sheet
+    Look.hairline = SystemLook.hairline
+    Look.rule = SystemLook.rule
+    Look.text = SystemLook.text
+    Look.dimText = SystemLook.dimText
+    Look.faintText = SystemLook.faintText
+    Look.warning = SystemLook.warning
+    Look.chosen = SystemLook.button
+    Look.button = SystemLook.button
+    Look.buttonOn = SystemLook.buttonOn
+    Look.well = SystemLook.well
+    Look.card = SystemLook.sheet
+    Look.edge = SystemLook.edge
+    Look.screen = SystemLook.screen
   end
 end

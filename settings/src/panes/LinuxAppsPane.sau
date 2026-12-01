@@ -1,0 +1,137 @@
+-- Linux apps: apps made for Linux desktops (GTK, Qt) in windows of their
+-- own, through the Wayland bridge, which runs while this is on; and the
+-- one the system comes with, GNOME Web (the "Web" app), to open from here.
+-- Others installed are found in Spotlight.
+--
+-- What is installed is asked of the bridge (`LinuxApps`, `saule.wayland`)
+-- every two seconds while the pane is open: it is not there for a moment
+-- after Linux apps are turned on, and apps are installed from a terminal
+-- meanwhile.
+
+from uikit import *
+from "wmapi" import LinuxApps, LinuxAppsService
+from model import SystemSettings
+from views import Group, PaneTitle, Row, RowButton, Said
+
+export class LinuxAppsPane extends View
+  settings: SystemSettings
+  changed: Action
+
+  -- What the bridge said last: its apps, "ID<tab>Name" each; nil while it
+  -- has not answered.
+  static local listed: table<string>? = nil
+
+  -- GNOME Web's desktop entry: the web browser the system comes with.
+  static browser: string = "org.gnome.Epiphany"
+  static local since: float = 10.0
+  static local bridge: LinuxApps? = nil
+
+  fn init(settings: SystemSettings, changed: Action, key: string? = nil)
+    self.super(key)
+    self.settings = settings
+    self.changed = changed
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    LinuxAppsPane.since += dt
+    if LinuxAppsPane.since < 2.0 then
+      return
+    end
+    LinuxAppsPane.since = 0.0
+    local before = LinuxAppsPane.listed
+    local now = LinuxAppsPane.ask(self.settings.options.linuxApps)
+    if LinuxAppsPane.differ(before, now) then
+      LinuxAppsPane.listed = now
+      el.markNeedsBuild()
+    end
+  end
+
+  -- The bridge's apps, or nil where it is off or not there yet.
+  static local fn ask(on: boolean) -> table<string>?
+    if not on then
+      LinuxAppsPane.bridge = nil
+      return nil
+    end
+    try
+      if LinuxAppsPane.bridge == nil then
+        LinuxAppsPane.bridge = LinuxApps.connect(LinuxAppsService.name)
+      end
+      return LinuxAppsPane.bridge!.apps()
+    catch e: string
+      LinuxAppsPane.bridge = nil
+      return nil
+    end
+  end
+
+  static local fn differ(a: table<string>?, b: table<string>?) -> boolean
+    if a == nil or b == nil then
+      return (a == nil) != (b == nil)
+    end
+    if #a! != #b! then
+      return true
+    end
+    for i = 1, #a! do
+      if a![i] != b![i] then
+        return true
+      end
+    end
+    return false
+  end
+
+  static local fn open(id: string) -> nil
+    try
+      if LinuxAppsPane.bridge != nil then
+        LinuxAppsPane.bridge!.open(id)
+      end
+    catch e: string
+      LinuxAppsPane.bridge = nil
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local options = self.settings.options
+    local changed = self.changed
+
+    local on = Toggle(value: options.linuxApps, onChanged: fn(wanted: boolean)
+      options.linuxApps = wanted
+      LinuxAppsPane.listed = nil
+      LinuxAppsPane.since = 10.0
+      changed()
+    end)
+
+    local page: table<View> = {
+      PaneTitle("Linux Apps"),
+      Group("Linux Apps", {Row("Open Linux apps", on)}),
+      Said.note("Apps made for Linux desktops open in windows of their own. Those installed with pkg are found in Spotlight."),
+    }
+
+    if options.linuxApps then
+      local listed = LinuxAppsPane.listed
+      if listed == nil then
+        Table.insert(page, Said.note("Starting…"))
+      else
+        local web = ""
+        for line in listed! do
+          local id = String.split(line, "\t")[1] ?? ""
+          if id == LinuxAppsPane.browser then
+            web = id
+          end
+        end
+        if web != "" then
+          Table.insert(page, Group("Web Browser", {Row("GNOME Web", RowButton("Open", fn()
+            LinuxAppsPane.open(web)
+          end))}))
+        else
+          Table.insert(page, Group("Web Browser", {Row("GNOME Web is being installed.", Spacer())}))
+          Table.insert(page, Said.note("It comes with the command-line tools, and opens as Web once they are in."))
+        end
+      end
+    end
+
+    return Said.pane(page)
+  end
+end

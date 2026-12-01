@@ -15,9 +15,23 @@ editor's open and save panel.
 ]]
 
 from FilesApp import FilesApp
+from uikit import AppLoop
+from "wmapi" import SystemLook
+from views import Look
+from "fileskit" import FilePanel
 
 class Main
   static fn main()
+    -- The desktop's look, now and whenever it changes (uikit's
+    -- `SystemLook`).
+    SystemLook.listen(fn()
+      Look.follow()
+      FilePanel.follow()
+    end)
+    -- Each frame paints only what changed in it (uikit's
+    -- `AppLoop.partial`): a scrolled list, not the sidebar, the bars and
+    -- the headings round it as well, every frame of the scroll.
+    AppLoop.partial = true
     FilesApp().run()
   end
 end

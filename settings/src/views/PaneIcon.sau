@@ -36,12 +36,16 @@ export class PaneIcon extends View
       case Pane.Bluetooth then PaneIcon.bluetooth(x, y, s)
       case Pane.Network then PaneIcon.network(x, y, s)
       case Pane.Sound then PaneIcon.sound(x, y, s)
+      case Pane.Battery then PaneIcon.battery(x, y, s)
+      case Pane.Notifications then PaneIcon.notifications(x, y, s)
+      case Pane.Region then PaneIcon.network(x, y, s)
       case Pane.General then PaneIcon.general(x, y, s)
       case Pane.Displays then PaneIcon.displays(x, y, s)
       case Pane.Password then PaneIcon.password(x, y, s)
       case Pane.Trackpad then PaneIcon.trackpad(x, y, s)
       case Pane.DateTime then PaneIcon.dateTime(x, y, s)
       case Pane.Update then PaneIcon.update(x, y, s)
+      case Pane.LinuxApps then PaneIcon.linuxApps(x, y, s)
     end
   end
 
@@ -58,12 +62,16 @@ export class PaneIcon extends View
       case Pane.Bluetooth then Color(0.20, 0.52, 0.96)
       case Pane.Network then Color(0.20, 0.52, 0.96)
       case Pane.Sound then Color(0.93, 0.30, 0.42)
+      case Pane.Battery then Color(0.24, 0.72, 0.36)
+      case Pane.Notifications then Color(0.93, 0.30, 0.30)
+      case Pane.Region then Color(0.22, 0.56, 0.95)
       case Pane.General then Color(0.52, 0.53, 0.58)
       case Pane.Displays then Color(0.22, 0.56, 0.95)
       case Pane.Password then Color(0.90, 0.36, 0.34)
       case Pane.Trackpad then Color(0.52, 0.53, 0.58)
       case Pane.DateTime then Color(0.22, 0.56, 0.95)
       case Pane.Update then Color(0.52, 0.53, 0.58)
+      case Pane.LinuxApps then Color(0.93, 0.55, 0.20)
     end
   end
 
@@ -177,6 +185,25 @@ export class PaneIcon extends View
     )
   end
 
+  -- A battery on its side, mostly full: its case, the nub at its end,
+  -- and what it holds.
+  static fn battery(x: float, y: float, s: float) -> nil
+    Graphics.setLineWidth(Math.max(s * 0.06, 1.0))
+    Graphics.rectangle("line", x + s * 0.18, y + s * 0.34, s * 0.56, s * 0.32, s * 0.07)
+    Graphics.rectangle("fill", x + s * 0.76, y + s * 0.44, s * 0.06, s * 0.12, s * 0.02)
+    Graphics.rectangle("fill", x + s * 0.24, y + s * 0.4, s * 0.36, s * 0.2, s * 0.03)
+  end
+
+  -- A notification: a card with its lines, and the dot that says it is
+  -- new.
+  static fn notifications(x: float, y: float, s: float) -> nil
+    Graphics.setLineWidth(Math.max(s * 0.06, 1.0))
+    Graphics.rectangle("line", x + s * 0.2, y + s * 0.26, s * 0.6, s * 0.48, s * 0.1)
+    Graphics.rectangle("fill", x + s * 0.3, y + s * 0.42, s * 0.34, s * 0.06, s * 0.03)
+    Graphics.rectangle("fill", x + s * 0.3, y + s * 0.54, s * 0.24, s * 0.06, s * 0.03)
+    Graphics.circle("fill", x + s * 0.76, y + s * 0.28, s * 0.1)
+  end
+
   -- A padlock.
   static fn password(x: float, y: float, s: float) -> nil
     Graphics.setLineWidth(Math.max(s * 0.08, 1.2))
@@ -236,6 +263,16 @@ export class PaneIcon extends View
     local top = y + s * 0.25
     Graphics.rectangle("fill", x + s * 0.2, top, w, h, s * 0.05)
     Graphics.rectangle("fill", x + s * 0.53, top, w, h, s * 0.05)
+  end
+
+  -- A window with a prompt in it: apps from elsewhere, in windows here.
+  static fn linuxApps(x: float, y: float, s: float) -> nil
+    Graphics.setLineWidth(Math.max(s * 0.07, 1.0))
+    Graphics.rectangle("line", x + s * 0.2, y + s * 0.24, s * 0.6, s * 0.52, s * 0.06)
+    Graphics.line(x + s * 0.2, y + s * 0.38, x + s * 0.8, y + s * 0.38)
+    Graphics.line(x + s * 0.32, y + s * 0.5, x + s * 0.42, y + s * 0.57)
+    Graphics.line(x + s * 0.42, y + s * 0.57, x + s * 0.32, y + s * 0.64)
+    Graphics.line(x + s * 0.48, y + s * 0.66, x + s * 0.64, y + s * 0.66)
   end
 
   -- A circle, half light and half dark.

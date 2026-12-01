@@ -1,0 +1,28 @@
+--[[
+Disk Utility, as a Mac's: the disks there are, the computer's own and the
+drives plugged in, and what is on each; a drive's volume mounted,
+unmounted or ejected, and a drive erased as FAT32 (for any computer) or
+ext4 (for Linux).
+
+  saule run .
+
+    Volumes     what the system says there is (saule-system's `volumes`)
+    DiskWindow  the list at the left, the one chosen at the right
+    EraseSheet  "Erase “STICK”?": a name and a format
+
+The system does the work, as root: this asks it, a file at a time in
+its `requests` folder, and it never erases a disk the system is on.
+]]
+
+from uikit import *
+from "wmapi" import SystemLook
+from DiskApp import DiskApp
+
+class Main
+  static fn main()
+    -- The desktop's look, now and whenever it changes.
+    SystemLook.listen(fn()
+    end)
+    DiskApp().run()
+  end
+end

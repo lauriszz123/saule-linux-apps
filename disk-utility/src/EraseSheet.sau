@@ -1,0 +1,66 @@
+-- "Erase “STICK”?": what the drive is to be called once it is empty, and
+-- how it is formatted: MS-DOS (FAT32), which every computer reads, or
+-- Linux (ext4). Erase asks the system to; what it says comes back in the
+-- window.
+
+from uikit import *
+from "fileskit" import Drives
+from "wmapi" import BarButton, Sheet, SystemLook
+from Volumes import Volume
+
+export class EraseSheet extends View
+  volume: Volume
+  onDone: Action
+
+  fn init(volume: Volume, onDone: Action, key: string? = nil)
+    self.super(key)
+    self.volume = volume
+    self.onDone = onDone
+  end
+
+  fn body(context: BuildContext) -> View
+    local volume = self.volume
+    local onDone = self.onDone
+    local name = context.state("name", volume.name())
+    local format = context.state("format", "fat32")
+    local field = TextField(
+      value: name.text(),
+      placeholder: "Name",
+      autofocus: true,
+      onChanged: fn(text: string)
+        name.set(text)
+      end
+    )
+    local fat = fn()
+      format.set("fat32")
+    end
+    local ext = fn()
+      format.set("ext4")
+    end
+    local erase = fn()
+      Drives.ask("erase " .. volume.device .. " " .. format.text() .. " " .. String.trim(name.text()))
+      onDone()
+    end
+    local said = "Erasing “" .. volume.name() .. "” will delete all data stored on it. This can't be undone."
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 10.0) do
+      Text("Erase “" .. volume.name() .. "”?").font(15.0).foregroundStyle(SystemLook.text)
+      Text(said).font(12.0).foregroundStyle(SystemLook.dimText).lineLimit(3)
+      HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+        Text("Name").font(12.0).foregroundStyle(SystemLook.dimText).frame(width: 60.0)
+        field.expanded()
+      end
+      HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+        Text("Format").font(12.0).foregroundStyle(SystemLook.dimText).frame(width: 60.0)
+        BarButton("MS-DOS (FAT32)", fat, on: format.text() == "fat32")
+        BarButton("Linux (ext4)", ext, on: format.text() == "ext4")
+      end
+      Spacer().frame(height: 4.0)
+      HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+        Spacer()
+        BarButton("Cancel", onDone)
+        BarButton("Erase", erase, fill: SystemLook.danger)
+      end
+    end
+    return Sheet(column, onDone, width: 420.0)
+  end
+end

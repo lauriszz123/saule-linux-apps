@@ -5,6 +5,7 @@ from uikit import *
 from model import Pane
 from theme import Style
 from PaneIcon import PaneIcon
+from "wmapi" import SystemLook
 
 export class SidebarRow extends View
   pane: Pane
@@ -43,7 +44,7 @@ export class SidebarRow extends View
     end
 
     local inset = EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0)
-    local shown = row.padding(insets: inset).background(fill, 6.0)
+    local shown = row.padding(insets: inset).background(fill, SystemLook.corner(6.0))
     return GestureArea(child: shown, onTap: self.onOpen)
   end
 end

@@ -1,0 +1,97 @@
+-- The documents open in the window, one to a tab, and which is shown.
+--
+-- A file opened goes into a tab of its own, or into the one shown when
+-- that is a new document nothing has been done with; one already open
+-- is only shown.
+
+from "fileskit" import Folder
+from Document import Document
+
+export class Tabs
+  documents: table<Document>
+
+  -- Which is shown, from 1.
+  shown: integer
+
+  fn init()
+    self.documents = {Document()}
+    self.shown = 1
+  end
+
+  fn document() -> Document
+    return self.documents[self.shown]!
+  end
+
+  -- A new, empty document, in a tab after the one shown, shown.
+  fn add() -> Document
+    local document = Document()
+    Table.insert(self.documents, document, self.shown + 1)
+    self.shown += 1
+    return document
+  end
+
+  fn show(index: integer) -> nil
+    self.shown = Math.clamp(index, 1, #self.documents)
+  end
+
+  -- The next tab (`step` 1) or the one before (-1), round the ends.
+  fn step(by: integer) -> nil
+    local count = #self.documents
+    self.shown = ((self.shown - 1 + by) % count + count) % count + 1
+  end
+
+  -- Take the tab at `index` away; there is always one, if new.
+  fn close(index: integer) -> nil
+    Table.remove(self.documents, index)
+    if #self.documents == 0 then
+      Table.insert(self.documents, Document())
+    end
+    if self.shown > #self.documents then
+      self.shown = #self.documents
+    elseif self.shown > index then
+      self.shown -= 1
+    end
+  end
+
+  -- The tab the file at `path` is open in; 0 when it is in none.
+  fn find(path: string) -> integer
+    for i = 1, #self.documents do
+      if self.documents[i].path == path then
+        return i
+      end
+    end
+    return 0
+  end
+
+  -- Open the file at `path`, as said above. False when it could not be
+  -- (the document shown says why).
+  fn open(path: string) -> boolean
+    local at = self.find(path)
+    if at > 0 then
+      self.shown = at
+      return true
+    end
+    if self.document().untouched() then
+      return self.document().open(path)
+    end
+    local document = Document()
+    if not document.open(path) then
+      self.document().problem = document.problem
+      return false
+    end
+    Table.insert(self.documents, document, self.shown + 1)
+    self.shown += 1
+    return true
+  end
+
+  -- The tabs with changes not saved, from the first.
+  fn edited() -> table<integer>
+    local out: table<integer> = {}
+    for i = 1, #self.documents do
+      if self.documents[i].edited() then
+        Table.insert(out, i)
+      end
+    end
+    return out
+  end
+end

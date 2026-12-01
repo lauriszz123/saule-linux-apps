@@ -40,7 +40,7 @@ export class Sidebar extends View
   -- The panes, grouped, in the order they are listed.
   static groups: table<table<Pane>> = {
     {Pane.Wifi, Pane.Bluetooth, Pane.Network},
-    {Pane.Sound},
+    {Pane.Notifications, Pane.Sound, Pane.Battery},
     {
       Pane.General,
       Pane.Displays,
@@ -50,6 +50,7 @@ export class Sidebar extends View
     },
     {Pane.Password},
     {Pane.Keyboard, Pane.Mouse, Pane.Trackpad},
+    {Pane.LinuxApps},
   }
 
   -- Every pane there is: the sidebar's, then those General opens.
@@ -64,6 +65,7 @@ export class Sidebar extends View
     Table.insert(out, Pane.Storage)
     Table.insert(out, Pane.DateTime)
     Table.insert(out, Pane.Update)
+    Table.insert(out, Pane.Region)
     return out
   end
 
@@ -77,6 +79,7 @@ export class Sidebar extends View
       case Pane.Bluetooth then machine.bluetooth != "none"
       case Pane.Network then machine.wired or machine.radio != "none"
       case Pane.Sound then machine.soundCard
+      case Pane.Battery then machine.battery
       case Pane.Password then machine.managed and machine.kept
       case Pane.Keyboard then not known or machine.has("keyboard")
       case Pane.Mouse then

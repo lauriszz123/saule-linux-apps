@@ -4,6 +4,7 @@
 from uikit import *
 from Look import Look
 from Graph import Graph
+from "wmapi" import SystemLook
 
 export class MeterCard extends View
   title: string
@@ -73,6 +74,6 @@ export class MeterCard extends View
       spacing: 8.0,
       children: parts
     )
-    return column.padding(14.0).background(Look.card, 10.0, border: Look.edge)
+    return column.padding(14.0).background(Look.card, SystemLook.corner(10.0), border: Look.edge)
   end
 end

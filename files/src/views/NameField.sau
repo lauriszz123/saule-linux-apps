@@ -5,6 +5,7 @@ from uikit import *
 from "fileskit" import Folder
 from model import Browser
 from Look import Look
+from "wmapi" import SystemLook
 
 export class NameField extends View
   browser: Browser
@@ -37,7 +38,7 @@ export class NameField extends View
       border: Look.accent,
       focusBorder: Look.accent,
       padding: EdgeInsets.symmetric(horizontal: 4.0, vertical: 1.0),
-      radius: 4.0,
+      radius: SystemLook.corner(4.0),
       autofocus: true,
       node: NameField.node,
       onChanged: fn(text: string)

@@ -13,9 +13,16 @@ answer, % , Backspace to take a digit back, Escape or C to clear.
 ]]
 
 from CalculatorApp import CalculatorApp
+from "wmapi" import SystemLook
+from CalculatorView import CalculatorView
 
 class Main
   static fn main()
+    -- The desktop's look, now and whenever it changes (uikit's
+    -- `SystemLook`).
+    SystemLook.listen(fn()
+      CalculatorView.follow()
+    end)
     CalculatorApp().run()
   end
 end

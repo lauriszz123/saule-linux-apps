@@ -3,6 +3,7 @@
 
 from uikit import *
 from Calculator import Calculator
+from "wmapi" import SystemLook
 
 -- One key: a word or a sign on a rounded ground, darker while pressed.
 export class CalculatorKey extends View
@@ -33,7 +34,7 @@ export class CalculatorKey extends View
       )
     end
     local label = Text(self.label).font(20.0).foregroundStyle(self.ink)
-    local face = label.centered().background(fill, 10.0)
+    local face = label.centered().background(fill, SystemLook.corner(10.0))
     return GestureArea(child: face, onTap: self.onPressed, onTapDown: fn()
       context.markNeedsBuild()
     end, onTapUp: fn()
@@ -53,6 +54,11 @@ export class CalculatorView extends View
   static function: Color = Color(0.42, 0.42, 0.46)
   static operator: Color = Color(0.98, 0.58, 0.12)
   static operatorOn: Color = Color(0.99, 0.80, 0.52)
+
+  -- What is written on the digit and function keys, and on the operator
+  -- keys (white on the accent, whatever the theme).
+  static keyText: Color = Color(0.97, 0.97, 0.98)
+  static operatorText: Color = Color(1.0, 1.0, 1.0)
 
   fn init(calculator: Calculator, key: string? = nil)
     self.super(key)
@@ -138,11 +144,12 @@ export class CalculatorView extends View
     press: ValueChanged<string>
   ) -> View
     local fill = CalculatorView.digit
-    local ink = CalculatorView.text
+    local ink = CalculatorView.keyText
     if label == "AC" or label == "C" or label == "±" or label == "%" then
       fill = CalculatorView.function
     elseif label == "÷" or label == "×" or label == "−" or label == "+" or label == "=" then
       fill = CalculatorView.operator
+      ink = CalculatorView.operatorText
       -- The operation waiting for its second number is lit.
       if label == calculator.operation then
         fill = CalculatorView.operatorOn
@@ -215,6 +222,29 @@ export class CalculatorView extends View
       case "kpdivide" then "÷"
       case "kpperiod" then "."
       case _ then ""
+    end
+  end
+
+  -- The desktop's look (uikit's `SystemLook`): called when the app
+  -- starts and whenever the person changes it.
+  -- Light or dark keys as the theme is, and the operators in its accent.
+  static fn follow() -> nil
+    CalculatorView.window = SystemLook.window
+    CalculatorView.text = SystemLook.text
+    CalculatorView.keyText = SystemLook.text
+    local a = SystemLook.accent
+    CalculatorView.operator = Color(a.r, a.g, a.b)
+    CalculatorView.operatorOn = Color(
+      a.r + (1.0 - a.r) * 0.6,
+      a.g + (1.0 - a.g) * 0.6,
+      a.b + (1.0 - a.b) * 0.6
+    )
+    if SystemLook.light then
+      CalculatorView.digit = Color(0.88, 0.88, 0.90)
+      CalculatorView.function = Color(0.76, 0.76, 0.79)
+    else
+      CalculatorView.digit = Color(0.25, 0.25, 0.28)
+      CalculatorView.function = Color(0.42, 0.42, 0.46)
     end
   end
 end

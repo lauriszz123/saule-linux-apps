@@ -5,6 +5,7 @@
 from uikit import *
 from model import CalendarEvent, Draft
 from Look import Look
+from "wmapi" import Sheet, SystemLook
 
 export class EventSheet extends View
   draft: Draft
@@ -34,7 +35,7 @@ export class EventSheet extends View
     local text = Text(label).font(13.0).foregroundStyle(Look.text)
     local face = text.centered().frame(width: 26.0, height: 24.0).background(
       Look.button,
-      6.0
+      SystemLook.corner(6.0)
     )
     return GestureArea(child: face, onTap: onPressed, key: label)
   end
@@ -62,7 +63,7 @@ export class EventSheet extends View
       border: Look.edge,
       focusBorder: Look.accent,
       padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 6.0),
-      radius: 6.0,
+      radius: SystemLook.corner(6.0),
       autofocus: true,
       onChanged: fn(text: string)
         local was = draft.ready()
@@ -160,30 +161,7 @@ export class EventSheet extends View
       Spacer().frame(height: 4.0)
       show(buttons)
     end
-    local card = column.padding(18.0).background(
-      Look.card,
-      12.0,
-      border: Look.edge
-    )
-    local nothing = fn()
-    end
-    local held = GestureArea(child: card.frame(width: 360.0), onTap: nothing)
-    local over = held.centered().background(Look.screen)
-    local keys = fn(e: KeyEvent) -> boolean
-      if e.key == "escape" then
-        onCancel()
-      end
-      -- The window's own keys are not for now.
-      return true
-    end
-    local behind = GestureArea(
-      child: over,
-      onTap: nothing,
-      onSecondaryTap: nothing,
-      onScroll: fn(dx: float, dy: float) -> boolean
-        return true
-      end
-    )
-    return Focus(child: behind, modal: true, onKeyDown: keys)
+    -- The window's own keys are not for now.
+    return Sheet(column, onCancel, width: 360.0, holdKeys: true)
   end
 end

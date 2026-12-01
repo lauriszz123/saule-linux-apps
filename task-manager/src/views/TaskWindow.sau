@@ -18,7 +18,7 @@ from Said import Said
 from TaskBar import TaskBar
 from OverviewPane import OverviewPane
 from TaskList import TaskList
-from QuitSheet import QuitSheet
+from "wmapi" import Alert, SheetButton
 
 export class TaskWindow extends View
   monitor: Monitor
@@ -26,6 +26,11 @@ export class TaskWindow extends View
 
   -- How long something that went wrong stays said, in seconds.
   static noticeTime: float = 6.0
+
+  -- A new sample waits until nothing was pressed, moved or scrolled for
+  -- `stillFor` seconds, and for `holdMost` at the most.
+  static stillFor: float = 0.8
+  static holdMost: float = 6.0
   static local notice: string = ""
   static local noticeAt: float = 0.0
 
@@ -42,8 +47,16 @@ export class TaskWindow extends View
 
   fn tick(el: Element, dt: float) -> nil
     local bag: table = el.data.scratch
-    -- A new sample is a new window.
-    if self.monitor.poll() then
+    -- A new sample is a new window: every row whose numbers changed or
+    -- that moved in the order is built again, on a netbook a tenth of a
+    -- second or more. Not while the list is being scrolled or pointed at,
+    -- where that tenth was the list standing still and then jumping: once
+    -- it has been left alone a moment, or at the latest after `holdMost`.
+    local now = Os.clock()
+    local still = Activity.idle() >= TaskWindow.stillFor
+    local held = now - ((bag.shownAt as float?) ?? 0.0) < TaskWindow.holdMost
+    if (still or not held) and self.monitor.poll() then
+      bag.shownAt = now
       el.markNeedsBuild()
     end
 
@@ -253,18 +266,25 @@ export class TaskWindow extends View
       listing.chosen = 0
       refresh()
     end
-    return QuitSheet(
-      name,
-      fn()
-        finish(false)
-      end,
-      fn()
-        finish(true)
-      end,
-      fn()
-        listing.asking = 0
-        refresh()
-      end
+    local cancel = fn()
+      listing.asking = 0
+      refresh()
+    end
+    local quit = fn()
+      finish(false)
+    end
+    local force = fn()
+      finish(true)
+    end
+    return Alert(
+      "Are you sure you want to quit “" .. name .. "”?",
+      "Quit lets it close normally. Force Quit ends it immediately, and unsaved changes are lost.",
+      {
+        SheetButton.cancel(cancel),
+        SheetButton("Force Quit", force, width: 104.0),
+        SheetButton("Quit", quit, role: "destructive"),
+      },
+      onCancel: cancel
     )
   end
 

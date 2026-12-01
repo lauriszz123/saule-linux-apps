@@ -1,6 +1,7 @@
 -- The sound card's volume, and silence. The same volume the keys with a
 -- loudspeaker on them turn, and the bar's panel: whichever changes it,
--- the others show it.
+-- the others show it. And the system's own sounds: how loud, and whether
+-- the volume keys play one.
 
 from uikit import *
 from "wmapi" import WmSettings
@@ -11,11 +12,13 @@ from views import Group, PaneTitle, Row, RowButton, Said, SliderControl
 export class SoundPane extends View
   settings: SystemSettings
   refresh: Action
+  changed: Action
 
-  fn init(settings: SystemSettings, refresh: Action, key: string? = nil)
+  fn init(settings: SystemSettings, refresh: Action, changed: Action, key: string? = nil)
     self.super(key)
     self.settings = settings
     self.refresh = refresh
+    self.changed = changed
   end
 
   fn body(context: BuildContext) -> View
@@ -49,12 +52,34 @@ export class SoundPane extends View
     elseif machine.headphones == "out" then
       Table.insert(outputRows, Row("Device", Said("Speakers")))
     end
+    local options = settings.options
+    local changed = self.changed
+    local alerts = SliderControl(
+      options.alertVolume as float,
+      0.0,
+      100.0,
+      1.0,
+      "%",
+      fn(v: float)
+        options.alertVolume = v as integer
+        changed()
+      end
+    )
+    local feedback = Toggle(value: options.volumeFeedback, onChanged: fn(on: boolean)
+      options.volumeFeedback = on
+      changed()
+    end)
     local items: table<View> = {
       PaneTitle("Sound"),
       Group("Output", outputRows),
       Said.note(
         "Volume can also be adjusted with the keyboard's volume keys."
       ),
+      Group("Sound Effects", {
+        Row("Alert volume", alerts),
+        Row("Play feedback when volume is changed", feedback),
+      }),
+      Said.note("Alerts play when a notification appears. Set the alert volume to 0% for none."),
     }
 
     -- More than one card to play through: which.

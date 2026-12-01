@@ -1,7 +1,8 @@
 -- Wi-Fi: the radio, the network the computer is on, and the networks in
 -- range. Clicking one joins it; one that wants a password not yet kept
 -- opens a field for it under its name. A network joined before is
--- joined again by itself, and can be forgotten here.
+-- joined again by itself, and can be forgotten here. A network that does
+-- not say its name is joined by typing it ("Other Network…").
 
 from uikit import *
 from "wmapi" import WifiNetwork, WmSettings
@@ -118,11 +119,43 @@ export class WifiPane extends View
       end)
       refresh()
     end)
-    local foot = HStack(alignment: StackAlignment.Center) do
+    local other = context.state("other", 0)
+    local otherName = context.state("otherName", "")
+    local otherWord = context.state("otherPassword", "")
+    local more = Button(label: "Other Network…", onPressed: fn()
+      other.set(1 - other.int(0))
+    end)
+    local foot = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
       Spacer()
+      show(more)
       show(again)
     end
     Table.insert(items, foot)
+    if other.int(0) == 1 then
+      local named = fn(text: string)
+        otherName.set(text)
+      end
+      local worded = fn(text: string)
+        otherWord.set(text)
+      end
+      local joinOther = fn()
+        local name = String.trim(otherName.text(""))
+        if name != "" then
+          join(name, otherWord.text(""))
+          other.set(0)
+          otherName.set("")
+          otherWord.set("")
+        end
+      end
+      local nameField = Field(otherName.text(""), "Network name", named, wide: 180.0)
+      local wordField = Field(otherWord.text(""), "Password", worded, hidden: true, wide: 180.0)
+      Table.insert(items, Group("Other Network", {
+        Row("Network name", nameField),
+        Row("Password", wordField),
+        Row("", RowButton("Join", joinOther)),
+      }))
+      Table.insert(items, Said.note("Join a hidden network by its name. Leave the password empty for a network without one."))
+    end
     return Said.pane(items)
   end
 

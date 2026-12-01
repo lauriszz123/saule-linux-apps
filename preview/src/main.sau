@@ -17,9 +17,18 @@ a PDF cannot be shown and the window says so.
 ]]
 
 from PreviewApp import PreviewApp
+from "wmapi" import SystemLook
+from views import Look
+from "fileskit" import FilePanel
 
 class Main
   static fn main()
+    -- The desktop's look, now and whenever it changes (uikit's
+    -- `SystemLook`).
+    SystemLook.listen(fn()
+      Look.follow()
+      FilePanel.follow()
+    end)
     PreviewApp().run()
   end
 end

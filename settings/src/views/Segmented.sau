@@ -3,6 +3,7 @@
 
 from uikit import *
 from theme import Style
+from "wmapi" import SystemLook
 
 export class Segmented extends View
   choices: table<string>
@@ -34,7 +35,7 @@ export class Segmented extends View
       end
       local title = Text(self.titles[i]).font(12.0).foregroundStyle(Style.text)
       local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 3.0)
-      local shown = title.padding(insets: inset).background(fill, 5.0)
+      local shown = title.padding(insets: inset).background(fill, SystemLook.corner(5.0))
       local pick = fn()
         self.onChanged(choice)
       end
@@ -45,6 +46,6 @@ export class Segmented extends View
     -- them reads as empty choices.
     local fit = StackSize.Fit
     local row = HStack(spacing: 2.0, sizing: fit, children: segments)
-    return row.padding(2.0).background(Style.track, 7.0)
+    return row.padding(2.0).background(Style.track, SystemLook.corner(7.0))
   end
 end
