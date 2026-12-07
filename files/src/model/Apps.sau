@@ -18,7 +18,7 @@ export class Apps
         Apps.wm = WmSettings.connect(WmService.name)
       end
       return Apps.wm!.launch(name, {argument})
-    catch e: string
+    catch e: Error
       Apps.log.warn("could not ask for an app", {app: name, reason: e})
       Apps.wm = nil
       return false

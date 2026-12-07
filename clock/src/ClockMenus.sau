@@ -1,0 +1,59 @@
+-- Clock's menus in the bar, after its name. Every item does what its
+-- keys do (`WmApp.pressKeys`).
+--
+--   View      Clock, Stopwatch, Timer (the one shown ticked)
+--   Controls  on the stopwatch: Start or Stop, Lap, Reset
+--             on the timer: Start or Pause, Reset
+
+from shine import Timer
+from "wmapi" import BarMenu, BarMenuItem, WmApp
+from Stopwatch import Stopwatch
+from Countdown import Countdown
+
+export class ClockMenus
+  static local said: string = ""
+
+  -- Given again only when what they would say has changed: the tab shown,
+  -- and whether the one on it runs or has run.
+  static fn give(tab: string, stopwatch: Stopwatch, countdown: Countdown) -> nil
+    local timed = stopwatch.running or stopwatch.elapsed(Timer.getTime()) > 0.0
+    local now = tab .. " " .. tostring(stopwatch.running) .. " " .. tostring(timed)
+      .. " " .. tostring(countdown.running) .. " " .. tostring(countdown.begun())
+      .. " " .. tostring(countdown.finished)
+    if now == ClockMenus.said then
+      return
+    end
+    ClockMenus.said = now
+
+    local menus: table<BarMenu> = {
+      BarMenu.of("View", {
+        BarMenuItem.of("clock", "Clock", "ctrl+1", checked: tab == "clock"),
+        BarMenuItem.of("stopwatch", "Stopwatch", "ctrl+2", checked: tab == "stopwatch"),
+        BarMenuItem.of("timer", "Timer", "ctrl+3", checked: tab == "timer"),
+      }),
+    }
+    if tab == "stopwatch" then
+      local go = "Start"
+      if stopwatch.running then
+        go = "Stop"
+      end
+      Table.insert(menus, BarMenu.of("Controls", {
+        BarMenuItem.of("go", go, "space"),
+        BarMenuItem.of("lap", "Lap", "l", enabled: stopwatch.running),
+        BarMenuItem.of("reset", "Reset", "r", enabled: timed and not stopwatch.running),
+      }))
+    elseif tab == "timer" then
+      local go = "Start"
+      if countdown.running then
+        go = "Pause"
+      end
+      Table.insert(menus, BarMenu.of("Controls", {
+        BarMenuItem.of("go", go, "space", enabled: not countdown.finished),
+        BarMenuItem.of("reset", "Reset", "r", enabled: countdown.begun()),
+      }))
+    end
+    WmApp.menus(menus, fn(id: string)
+      WmApp.pressKeys(menus, id)
+    end)
+  end
+end

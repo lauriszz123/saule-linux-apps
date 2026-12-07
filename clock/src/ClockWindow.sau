@@ -16,6 +16,7 @@ from ClockFace import ClockFace
 from Segments import Segments
 from Stopwatch import Stopwatch
 from Countdown import Countdown
+from ClockMenus import ClockMenus
 
 -- A round-ended button with a word on it.
 export class Pill extends View
@@ -62,6 +63,8 @@ export class ClockWindow extends View
   static tab: string = "clock"
   static stopwatch: Stopwatch = Stopwatch()
   static countdown: Countdown = Countdown(300)
+  -- The timer's banner was answered since the window was last drawn.
+  static answered: boolean = false
 
   fn init(key: string? = nil)
     self.super(key)
@@ -75,10 +78,25 @@ export class ClockWindow extends View
   fn tick(el: Element, dt: float) -> nil
     local bag: table = el.data.scratch
     local now = Timer.getTime()
+    ClockMenus.give(ClockWindow.tab, ClockWindow.stopwatch, ClockWindow.countdown)
 
-    -- A timer that has run out says so, wherever the window is.
+    -- A timer that has run out says so, wherever the window is. Its
+    -- banner sets it back to its length, as a Mac's does: Stop leaves it
+    -- there to be started, Repeat starts it again.
     if ClockWindow.countdown.check(now) then
-      WmApp.notify("Timer", "The timer has finished.")
+      WmApp.ask("Timer", "The timer has finished.", {"Stop", "Repeat"}, "", fn(action: string, reply: string)
+        if action == "Stop" or action == "Repeat" then
+          ClockWindow.countdown.reset()
+        end
+        if action == "Repeat" then
+          ClockWindow.countdown.start(Timer.getTime())
+        end
+        ClockWindow.answered = true
+      end)
+      el.markNeedsBuild()
+    end
+    if ClockWindow.answered then
+      ClockWindow.answered = false
       el.markNeedsBuild()
     end
 

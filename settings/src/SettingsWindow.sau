@@ -26,6 +26,7 @@ from panes import BluetoothPane, PasswordPane, SoundPane, TrackpadPane
 from panes import BatteryPane, NotificationsPane, RegionPane, UpdatePane
 from panes import WifiPane, LinuxAppsPane
 from "wmapi" import SystemLook
+from SettingsMenus import SettingsMenus
 
 export class SettingsWindow extends View
   settings: SystemSettings
@@ -97,7 +98,7 @@ export class SettingsWindow extends View
     -- the first the sidebar lists.
     local groups = Sidebar.shown(machine)
     local open = groups[1][1]
-    local asked = panes[opened.int(self.first)]
+    local asked: Pane? = panes[opened.int(self.first)]
     if asked != nil and Sidebar.has(asked!, machine) then
       open = asked!
     end
@@ -126,6 +127,7 @@ export class SettingsWindow extends View
       end
     end
 
+    SettingsMenus.give(groups, open, openPane)
     local pane = self.pane(open, changed, refresh, openPane)
     local parent = open.parent()
     if parent != nil then

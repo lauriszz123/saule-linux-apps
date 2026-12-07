@@ -1,0 +1,48 @@
+-- The calendar's menus in the bar, after its name, as a Mac's Calendar
+-- has them. Most items do what their keys do (`WmApp.pressKeys`).
+--
+--   File   New Event
+--   Edit   Edit Event…, Delete Event
+--   View   Today, Previous Month, Next Month
+
+from "wmapi" import BarMenu, BarMenuItem, WmApp
+from model import Showing
+
+export class CalendarMenus
+  static local said: string = ""
+
+  static fn give(showing: Showing, changed: fn() -> nil) -> nil
+    local chosen = showing.event != nil
+    local now = tostring(chosen)
+    if now == CalendarMenus.said then
+      return
+    end
+    CalendarMenus.said = now
+    local menus: table<BarMenu> = {
+      BarMenu.of("File", {
+        BarMenuItem.of("new", "New Event", "ctrl+n"),
+      }),
+      BarMenu.of("Edit", {
+        BarMenuItem.of("edit", "Edit Event…", enabled: chosen),
+        BarMenuItem.of("delete", "Delete Event", "delete", enabled: chosen),
+      }),
+      BarMenu.of("View", {
+        BarMenuItem.of("today", "Today", "ctrl+t"),
+        BarMenuItem.separator(),
+        BarMenuItem.of("previous", "Previous Month", "pageup"),
+        BarMenuItem.of("next", "Next Month", "pagedown"),
+      }),
+    }
+    WmApp.menus(menus, fn(id: string)
+      if id == "edit" then
+        local event = showing.event
+        if event != nil then
+          showing.edit(event!)
+          changed()
+        end
+      else
+        WmApp.pressKeys(menus, id)
+      end
+    end)
+  end
+end

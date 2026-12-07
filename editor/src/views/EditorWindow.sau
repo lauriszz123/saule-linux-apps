@@ -26,6 +26,7 @@ from EditorBar import EditorBar
 from SettingsSheet import SettingsSheet
 from DocumentTabs import DocumentTabs
 from FindSheet import FindSheet, FindState
+from EditorMenus import EditorMenus
 from "wmapi" import Alert, SheetButton
 
 -- What the window is in the middle of, beyond the documents.
@@ -80,6 +81,13 @@ export class EditorWindow extends View
       EditorWindow.state.stale = false
       el.markNeedsBuild()
     end
+    -- The menus in the bar, given again when what they show changes.
+    local state = EditorWindow.state
+    EditorMenus.give(state.settings.wrap, #self.tabs.documents, fn()
+      state.settings.wrap = not state.settings.wrap
+      state.settings.save()
+      state.stale = true
+    end)
     local title = self.tabs.document().title()
     if title != (bag.title as string?) then
       bag.title = title

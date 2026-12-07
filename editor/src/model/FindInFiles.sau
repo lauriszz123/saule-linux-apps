@@ -175,7 +175,7 @@ export class FindInFiles
     local read: string? = nil
     try
       read = file!.read("a")
-    catch e: string
+    catch e: Error
       read = nil
     end
     file!.close()

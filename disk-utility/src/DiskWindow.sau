@@ -13,6 +13,8 @@
 --
 -- Only an external drive's volumes are mounted, unmounted, ejected and
 -- erased here; the system says no to the rest anyway.
+--
+-- The keys: Ctrl+E ejects the disk chosen, Ctrl+Shift+E erases it.
 
 import shine
 from uikit import *
@@ -20,9 +22,16 @@ from "fileskit" import Drives, Said
 from "wmapi" import BarButton, SystemLook
 from Volumes import Disk, Volume, Volumes
 from EraseSheet import EraseSheet
+from DiskMenus import DiskMenus
 
 export class DiskWindow extends View
   static volumes: Volumes = Volumes()
+
+  -- The window can be tiled into a strip of the screen at any moment:
+  -- below `narrowBelow` points wide the sidebar is narrower, and below
+  -- `bareBelow` it gives all its room to the volume chosen.
+  static narrowBelow: float = 520.0
+  static bareBelow: float = 360.0
 
   fn init(key: string? = nil)
     self.super(key)
@@ -35,6 +44,14 @@ export class DiskWindow extends View
 
   fn tick(el: Element, dt: float) -> nil
     local bag = el.data.scratch
+    local width = el.size.width
+    if width > 0.0 and width != ((bag.width as float?) ?? 0.0) then
+      local was = DiskWindow.sideWidth((bag.width as float?) ?? 0.0)
+      bag.width = width
+      if DiskWindow.sideWidth(width) != was then
+        el.markNeedsBuild()
+      end
+    end
     local waited = ((bag.waited as float?) ?? 1.0) + dt
     if waited < 1.0 then
       bag.waited = waited
@@ -80,12 +97,42 @@ export class DiskWindow extends View
       end, refresh)
     end
     local line = Spacer().frame(width: 1.0).background(SystemLook.hairline)
-    local row = HStack(alignment: StackAlignment.Fill) do
-      side.frame(width: 230.0)
-      show(line)
-      main.expanded()
+    local sideWidth = DiskWindow.sideWidth((context.data().scratch.width as float?) ?? 0.0)
+    local row: View = main
+    if sideWidth > 0.0 then
+      row = HStack(alignment: StackAlignment.Fill) do
+        side.frame(width: sideWidth)
+        show(line)
+        main.expanded()
+      end
     end
-    local layers: table<View> = {row}
+    -- The menus in the bar, and their keys: Ctrl+E ejects, Ctrl+Shift+E
+    -- erases, as on a Mac.
+    local erase = fn()
+      if volume != nil and volumes.usable(volume!) then
+        erasing.set(true)
+      end
+    end
+    local act = fn(what: string)
+      if volume != nil then
+        DiskWindow.act(volumes, volume!, what)
+        refresh()
+      end
+    end
+    DiskMenus.give(volumes, volume, act, erase)
+    local keys = fn(e: KeyEvent) -> boolean
+      if not e.command() or e.alt or e.key != "e" then
+        return false
+      end
+      if e.shift then
+        erase()
+      else
+        act("eject")
+      end
+      return true
+    end
+
+    local layers: table<View> = {KeyboardListener(onKeyDown: keys, child: row)}
     if erasing.flag(false) and volume != nil then
       Table.insert(layers, EraseSheet(volume!, fn()
         erasing.set(false)
@@ -94,6 +141,45 @@ export class DiskWindow extends View
       end))
     end
     return ZStack(children: layers)
+  end
+
+  -- `volume` mounted, unmounted, or ejected: every volume of its disk let
+  -- go of, to be pulled out. What the buttons, the menus and the keys do.
+  static fn act(volumes: Volumes, volume: Volume, what: string) -> nil
+    if not volumes.usable(volume) then
+      return
+    end
+    match what
+      case "mount" then
+        if volume.at == "" and volume.kind != "" then
+          Drives.ask("mount " .. volume.device)
+        end
+      case "unmount" then
+        if volume.at != "" then
+          Drives.ask("eject " .. volume.device)
+        end
+      case "eject" then
+        local disk = volumes.diskOf(volume)
+        if disk != nil then
+          for each in disk!.volumes do
+            if each.at != "" then
+              Drives.ask("eject " .. each.device)
+            end
+          end
+        end
+      case _ then nil
+    end
+  end
+
+  -- How wide the sidebar is in a window `width` wide; 0 for none.
+  static fn sideWidth(width: float) -> float
+    if width > 0.0 and width < DiskWindow.bareBelow then
+      return 0.0
+    end
+    if width > 0.0 and width < DiskWindow.narrowBelow then
+      return 150.0
+    end
+    return 230.0
   end
 
   -- The disks, Internal then External, each with its volumes under it.
@@ -165,22 +251,15 @@ export class DiskWindow extends View
     local busy = job == "erasing"
 
     local mount = fn()
-      Drives.ask("mount " .. device)
+      DiskWindow.act(volumes, volume, "mount")
       refresh()
     end
     local unmount = fn()
-      Drives.ask("eject " .. device)
+      DiskWindow.act(volumes, volume, "unmount")
       refresh()
     end
-    -- Ejected: every volume of the disk let go of, to be pulled out.
     local eject = fn()
-      if disk != nil then
-        for each in disk!.volumes do
-          if each.at != "" then
-            Drives.ask("eject " .. each.device)
-          end
-        end
-      end
+      DiskWindow.act(volumes, volume, "eject")
       refresh()
     end
     local bar = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 6.0) do

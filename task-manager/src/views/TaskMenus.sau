@@ -1,0 +1,70 @@
+-- Task Manager's menus in the bar, after its name, as a Mac's Activity
+-- Monitor has them. The items with keys do what their keys do
+-- (`WmApp.pressKeys`); sorting is the menu's own.
+--
+--   File   Quit Process…
+--   Edit   Find
+--   View   Overview, Apps, Processes, Startup (the one shown ticked);
+--          sorted by Name, CPU or Memory (in a list)
+
+from "wmapi" import BarMenu, BarMenuItem, WmApp
+from model import Listing, Monitor, SortBy, Tab
+
+export class TaskMenus
+  static local said: string = ""
+
+  -- A sort chosen since the window was last drawn.
+  static changed: boolean = false
+
+  -- Given again only when what they would say has changed: the tab, the
+  -- order, and whether the one chosen may be quit.
+  static fn give(monitor: Monitor, listing: Listing) -> nil
+    local quits = false
+    local chosen = monitor.task(listing.chosen)
+    if chosen != nil then
+      quits = monitor.mayEnd(chosen!)
+    end
+    local listed = listing.tab == Tab.Apps or listing.tab == Tab.Processes
+    local now: string = tostring(listing.tab) .. " " .. tostring(listing.by) .. " " .. tostring(quits)
+    if now == TaskMenus.said then
+      return
+    end
+    TaskMenus.said = now
+
+    local menus: table<BarMenu> = {
+      BarMenu.of("File", {
+        BarMenuItem.of("quit", "Quit Process…", "ctrl+backspace", enabled: quits),
+      }),
+      BarMenu.of("Edit", {
+        BarMenuItem.of("find", "Find", "ctrl+f", enabled: listing.tab != Tab.Overview),
+      }),
+      BarMenu.of("View", {
+        BarMenuItem.of("overview", "Overview", "ctrl+1", checked: listing.tab == Tab.Overview),
+        BarMenuItem.of("apps", "Apps", "ctrl+2", checked: listing.tab == Tab.Apps),
+        BarMenuItem.of("processes", "Processes", "ctrl+3", checked: listing.tab == Tab.Processes),
+        BarMenuItem.of("startup", "Startup", "ctrl+4", checked: listing.tab == Tab.Startup),
+        BarMenuItem.separator(),
+        BarMenuItem.of("name", "Sort by Name", enabled: listed, checked: listed and listing.by == SortBy.Name),
+        BarMenuItem.of("cpu", "Sort by CPU", enabled: listed, checked: listed and listing.by == SortBy.Cpu),
+        BarMenuItem.of("memory", "Sort by Memory", enabled: listed, checked: listed and listing.by == SortBy.Memory),
+      }),
+    }
+    WmApp.menus(menus, fn(id: string)
+      local by: SortBy? = nil
+      match id
+        case "name" then by = SortBy.Name
+        case "cpu" then by = SortBy.Cpu
+        case "memory" then by = SortBy.Memory
+        case _ then nil
+      end
+      if by == nil then
+        WmApp.pressKeys(menus, id)
+        return
+      end
+      if by! != listing.by then
+        listing.sort(by!)
+        TaskMenus.changed = true
+      end
+    end)
+  end
+end

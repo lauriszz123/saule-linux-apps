@@ -73,8 +73,8 @@ export class SystemSettings
       self.wm = wm
       self.problem = ""
       SystemSettings.log.debug("connected", {service: WmService.name})
-    catch e: string
-      self.lose(e)
+    catch e: Error
+      self.lose(e.message)
     end
   end
 
@@ -90,8 +90,8 @@ export class SystemSettings
       self.options = wm!.options()
       self.keys = wm!.keys()
       SystemSettings.log.debug("applied")
-    catch e: string
-      self.lose(e)
+    catch e: Error
+      self.lose(e.message)
     end
   end
 
@@ -111,8 +111,8 @@ export class SystemSettings
     self.recording = on
     try
       wm!.recordKeys(on)
-    catch e: string
-      self.lose(e)
+    catch e: Error
+      self.lose(e.message)
     end
   end
 
@@ -124,8 +124,8 @@ export class SystemSettings
     end
     try
       self.info = wm!.about()
-    catch e: string
-      self.lose(e)
+    catch e: Error
+      self.lose(e.message)
     end
   end
 
@@ -137,8 +137,8 @@ export class SystemSettings
     end
     try
       self.storage = wm!.storage()
-    catch e: string
-      self.lose(e)
+    catch e: Error
+      self.lose(e.message)
     end
   end
 
@@ -153,8 +153,8 @@ export class SystemSettings
       local before = SystemSettings.said(self.machine)
       self.machine = wm!.machine()
       return SystemSettings.said(self.machine) != before
-    catch e: string
-      self.lose(e)
+    catch e: Error
+      self.lose(e.message)
       return true
     end
   end
@@ -294,8 +294,8 @@ export class SystemSettings
     end
     try
       return ask(wm!)
-    catch e: string
-      self.lose(e)
+    catch e: Error
+      self.lose(e.message)
       return {}
     end
   end
@@ -310,8 +310,8 @@ export class SystemSettings
     try
       what(wm!)
       self.machine = wm!.machine()
-    catch e: string
-      self.lose(e)
+    catch e: Error
+      self.lose(e.message)
     end
   end
 

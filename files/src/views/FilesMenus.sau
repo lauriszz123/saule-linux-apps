@@ -1,0 +1,84 @@
+-- The file browser's menus in the bar, after its name, as a Mac's Finder
+-- has them. Most items do what their keys do (`WmApp.pressKeys`); the
+-- rest are done here. Given again when what they show changes: whether
+-- something is chosen, how the folder is shown, where there is to go.
+--
+--   File   New Folder, Open, Duplicate, Rename, Move to Trash,
+--          Open in Terminal
+--   Edit   Cut, Copy, Paste
+--   View   as Icons, as List, Show Hidden Files, Refresh
+--   Go     Back, Forward, Enclosing Folder, Home, Documents,
+--          Downloads, Desktop
+
+from "wmapi" import BarMenu, BarMenuItem, WmApp
+from "fileskit" import Places
+from model import Browser
+
+export class FilesMenus
+  static local said: string = ""
+
+  static fn give(browser: Browser, changed: fn() -> nil) -> nil
+    local chosen = browser.chosen != "" and browser.renaming == ""
+    local now = tostring(chosen) .. browser.layout .. tostring(browser.hidden)
+      .. tostring(browser.canGoBack()) .. tostring(browser.canGoForward())
+      .. tostring(browser.carried != "") .. tostring(browser.inTrash())
+    if now == FilesMenus.said then
+      return
+    end
+    FilesMenus.said = now
+
+    local places: table<BarMenuItem> = {}
+    for place in Places.favourites() do
+      Table.insert(places, BarMenuItem.of("go:" .. place.path, place.title))
+    end
+    local go: table<BarMenuItem> = {
+      BarMenuItem.of("back", "Back", "ctrl+[", enabled: browser.canGoBack()),
+      BarMenuItem.of("forward", "Forward", "ctrl+]", enabled: browser.canGoForward()),
+      BarMenuItem.of("up", "Enclosing Folder", "ctrl+up"),
+      BarMenuItem.separator(),
+    }
+    for item in places do
+      Table.insert(go, item)
+    end
+    Table.insert(go, BarMenuItem.of("go:" .. Places.trash(), "Trash"))
+
+    local menus: table<BarMenu> = {
+      BarMenu.of("File", {
+        BarMenuItem.of("newFolder", "New Folder", "ctrl+shift+n", enabled: not browser.inTrash()),
+        BarMenuItem.of("open", "Open", "ctrl+o", enabled: chosen),
+        BarMenuItem.separator(),
+        BarMenuItem.of("duplicate", "Duplicate", "ctrl+d", enabled: chosen),
+        BarMenuItem.of("rename", "Rename", enabled: chosen),
+        BarMenuItem.of("trash", "Move to Trash", "ctrl+backspace", enabled: chosen and not browser.inTrash()),
+        BarMenuItem.separator(),
+        BarMenuItem.of("terminal", "Open in Terminal"),
+      }),
+      BarMenu.of("Edit", {
+        BarMenuItem.of("cut", "Cut", "ctrl+x", enabled: chosen),
+        BarMenuItem.of("copy", "Copy", "ctrl+c", enabled: chosen),
+        BarMenuItem.of("paste", "Paste", "ctrl+v", enabled: browser.carried != ""),
+      }),
+      BarMenu.of("View", {
+        BarMenuItem.of("icons", "as Icons", "ctrl+1", checked: browser.layout == "icons"),
+        BarMenuItem.of("list", "as List", "ctrl+2", checked: browser.layout == "list"),
+        BarMenuItem.separator(),
+        BarMenuItem.of("hidden", "Show Hidden Files", "ctrl+shift+.", checked: browser.hidden),
+        BarMenuItem.of("reload", "Refresh", "ctrl+r"),
+      }),
+      BarMenu.of("Go", go),
+    }
+    WmApp.menus(menus, fn(id: string)
+      if String.sub(id, 1, 3) == "go:" then
+        browser.go(String.sub(id, 4))
+      elseif id == "rename" then
+        browser.startRenaming()
+      elseif id == "terminal" then
+        browser.openTerminal()
+      else
+        WmApp.pressKeys(menus, id)
+        return
+      end
+      changed()
+    end)
+  end
+end

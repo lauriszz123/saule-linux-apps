@@ -1,0 +1,69 @@
+-- Settings' menus in the bar, after its name, as a Mac's System
+-- Settings has them: Edit for the text fields (what their keys do,
+-- `WmApp.pressKeys`), and View to go to any pane the sidebar shows.
+--
+--   Edit   Cut, Copy, Paste, Select All
+--   View   Back (in a pane another opened), then the sidebar's panes,
+--          the one open ticked
+
+from "wmapi" import BarMenu, BarMenuItem, WmApp
+from model import Pane
+
+export class SettingsMenus
+  static local said: string = ""
+
+  -- `groups` as the sidebar shows them; `current` the pane open. Given
+  -- again only when either has changed.
+  static fn give(groups: table<table<Pane>>, current: Pane, openPane: fn(Pane) -> nil) -> nil
+    local listed: table<Pane> = {}
+    local now: string = "" .. tostring(current)
+    for group in groups do
+      for pane in group do
+        Table.insert(listed, pane)
+        now = now .. "|" .. pane.title()
+      end
+    end
+    if now == SettingsMenus.said then
+      return
+    end
+    SettingsMenus.said = now
+
+    local parent = current.parent()
+    local view: table<BarMenuItem> = {}
+    if parent != nil then
+      Table.insert(view, BarMenuItem.of("back", "Back to " .. parent!.title()))
+      Table.insert(view, BarMenuItem.separator())
+    end
+    for i = 1, #groups do
+      if i > 1 then
+        Table.insert(view, BarMenuItem.separator())
+      end
+      for pane in groups[i] do
+        Table.insert(view, BarMenuItem.of("pane:" .. pane.title(), pane.title(), checked: pane == current))
+      end
+    end
+    local menus: table<BarMenu> = {
+      BarMenu.of("Edit", {
+        BarMenuItem.of("cut", "Cut", "ctrl+x"),
+        BarMenuItem.of("copy", "Copy", "ctrl+c"),
+        BarMenuItem.of("paste", "Paste", "ctrl+v"),
+        BarMenuItem.separator(),
+        BarMenuItem.of("all", "Select All", "ctrl+a"),
+      }),
+      BarMenu.of("View", view),
+    }
+    WmApp.menus(menus, fn(id: string)
+      if id == "back" and parent != nil then
+        openPane(parent!)
+        return
+      end
+      for pane in listed do
+        if id == "pane:" .. pane.title() then
+          openPane(pane)
+          return
+        end
+      end
+      WmApp.pressKeys(menus, id)
+    end)
+  end
+end

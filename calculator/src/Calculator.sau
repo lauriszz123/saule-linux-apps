@@ -214,6 +214,24 @@ export class Calculator
     end
   end
 
+  -- A number pasted (`text`, as copied from anywhere: spaces and the
+  -- commas between thousands left out) shown as an answer is: what an
+  -- operation waiting for its second number takes. False, and nothing
+  -- changed, when it is not a number.
+  fn paste(text: string) -> boolean
+    local plain = String.replace(String.replace(String.trim(text), ",", ""), " ", "")
+    plain = String.replace(plain, "−", "-")
+    local value = plain as float?
+    if plain == "" or value == nil then
+      return false
+    end
+    if self.failed then
+      self.clear()
+    end
+    self.show(value!)
+    return true
+  end
+
   -- Clear the entry while one is being typed; else everything.
   fn clear() -> nil
     if self.entering() and not self.failed then

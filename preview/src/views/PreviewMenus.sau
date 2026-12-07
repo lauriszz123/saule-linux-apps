@@ -1,0 +1,57 @@
+-- Preview's menus in the bar, after its name, as a Mac's Preview has
+-- them. Every item does what its keys do (`WmApp.pressKeys`).
+--
+--   File   Open…, Edit in Editor (Markdown)
+--   View   Zoom In, Zoom Out, Zoom to Fit
+--   Go     Previous Page, Next Page, First Page, Last Page (a PDF)
+
+from "wmapi" import BarMenu, BarMenuItem, WmApp
+from model import Document, Kind
+
+export class PreviewMenus
+  static local said: string = ""
+
+  -- Given again only when what they would say has changed: whether a
+  -- document is open and what kind, and the page shown of how many.
+  static fn give(document: Document) -> nil
+    local open = document.kind != Kind.None
+    local markdown = document.kind == Kind.Markdown
+    local pages = document.pages
+    local page = 0
+    local count = 0
+    if pages != nil then
+      page = pages!.page
+      count = pages!.count
+    end
+    local now = tostring(open) .. " " .. tostring(markdown) .. " " .. page .. "/" .. count
+    if now == PreviewMenus.said then
+      return
+    end
+    PreviewMenus.said = now
+
+    local menus: table<BarMenu> = {
+      BarMenu.of("File", {
+        BarMenuItem.of("open", "Open…", "ctrl+o"),
+        BarMenuItem.separator(),
+        BarMenuItem.of("edit", "Edit in Editor", "ctrl+e", enabled: markdown),
+      }),
+      BarMenu.of("View", {
+        BarMenuItem.of("bigger", "Zoom In", "ctrl+=", enabled: open),
+        BarMenuItem.of("smaller", "Zoom Out", "ctrl+-", enabled: open),
+        BarMenuItem.of("fit", "Zoom to Fit", "ctrl+0", enabled: open),
+      }),
+    }
+    if pages != nil then
+      Table.insert(menus, BarMenu.of("Go", {
+        BarMenuItem.of("previous", "Previous Page", "pageup", enabled: page > 1),
+        BarMenuItem.of("next", "Next Page", "pagedown", enabled: page < count),
+        BarMenuItem.separator(),
+        BarMenuItem.of("first", "First Page", "home", enabled: page > 1),
+        BarMenuItem.of("last", "Last Page", "end", enabled: page < count),
+      }))
+    end
+    WmApp.menus(menus, fn(id: string)
+      WmApp.pressKeys(menus, id)
+    end)
+  end
+end

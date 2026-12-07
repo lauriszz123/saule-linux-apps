@@ -37,7 +37,7 @@ export class Events
     local days: table<string, table<CalendarEvent>> = {}
     for event in self.all do
       local day = event.date.toString()
-      local those = days[day]
+      local those: table<CalendarEvent>? = days[day]
       if those == nil then
         days[day] = {event}
       else

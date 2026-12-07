@@ -1,0 +1,27 @@
+-- About's menu in the bar, after its name: Edit, whose Copy puts every
+-- fact the window shows on the clipboard as text, as a Mac's System
+-- Information copies them. It does what its keys do (`WmApp.pressKeys`).
+--
+--   Edit   Copy
+
+from "wmapi" import BarMenu, BarMenuItem, WmApp
+
+export class AboutMenus
+  static local given: boolean = false
+
+  -- Given once: nothing in it changes.
+  static fn give() -> nil
+    if AboutMenus.given then
+      return
+    end
+    AboutMenus.given = true
+    local menus: table<BarMenu> = {
+      BarMenu.of("Edit", {
+        BarMenuItem.of("copy", "Copy", "ctrl+c"),
+      }),
+    }
+    WmApp.menus(menus, fn(id: string)
+      WmApp.pressKeys(menus, id)
+    end)
+  end
+end

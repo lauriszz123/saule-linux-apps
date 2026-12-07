@@ -132,7 +132,7 @@ export class Type
       if loaded == nil and Os.exists(path) then
         try
           loaded = Graphics.newFont(physical, path)
-        catch e: string
+        catch e: Error
           loaded = nil
         end
       end
@@ -165,7 +165,7 @@ export class Type
         if Math.abs(probe.getWidth("i") - probe.getWidth("M")) < 0.01 then
           Table.insert(found, family)
         end
-      catch e: string
+      catch e: Error
       end
     end
     Type.fixed = found

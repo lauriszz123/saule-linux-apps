@@ -3,7 +3,7 @@
 -- Terminal").
 
 from uikit import *
-from "wmapi" import WmApp
+from "wmapi" import BarMenu, BarMenuItem, WmApp
 from model import Colours, Session
 from views import TerminalView, Type
 
@@ -20,6 +20,32 @@ export class TerminalApp extends App
       "Access the command line.",
       settings: true
     )
+    TerminalApp.menus(self.session)
+  end
+
+  -- Its menus in the bar, after its name, as a Mac's Terminal has them:
+  -- a new window, copying and pasting, the text bigger or smaller.
+  static fn menus(session: Session) -> nil
+    local menus: table<BarMenu> = {
+      BarMenu.of("Shell", {
+        BarMenuItem.of("newWindow", "New Window"),
+      }),
+      BarMenu.of("Edit", {
+        BarMenuItem.of("copy", "Copy", "ctrl+shift+c"),
+        BarMenuItem.of("paste", "Paste", "ctrl+shift+v"),
+      }),
+      BarMenu.of("View", {
+        BarMenuItem.of("bigger", "Make Text Bigger", "ctrl+shift+="),
+        BarMenuItem.of("smaller", "Make Text Smaller", "ctrl+shift+-"),
+      }),
+    }
+    WmApp.menus(menus, fn(id: string)
+      if id == "newWindow" then
+        WmApp.launch("terminal", {})
+      else
+        WmApp.pressKeys(menus, id)
+      end
+    end)
   end
 
   fn body() -> Scene

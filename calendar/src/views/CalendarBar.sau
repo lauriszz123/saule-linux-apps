@@ -9,18 +9,25 @@ from "wmapi" import BarButton
 export class CalendarBar extends View
   showing: Showing
   refresh: Action
+  -- In a narrow window the month is named short ("Dec 2026"), so it fits.
+  narrow: boolean
 
-  fn init(showing: Showing, refresh: Action, key: string? = nil)
+  fn init(showing: Showing, refresh: Action, narrow: boolean = false, key: string? = nil)
     self.super(key)
     self.showing = showing
     self.refresh = refresh
+    self.narrow = narrow
   end
 
   fn body(context: BuildContext) -> View
     local showing = self.showing
     local refresh = self.refresh
     local month = showing.month
-    local said = Date.monthName(month.month) .. " " .. month.year
+    local named = Date.monthName(month.month)
+    if self.narrow then
+      named = String.sub(named, 1, 3)
+    end
+    local said = named .. " " .. month.year
     local name = Text(said).font(15.0).foregroundStyle(Look.text)
 
     local row = HStack(alignment: StackAlignment.Center, spacing: 6.0) do

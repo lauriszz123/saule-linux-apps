@@ -20,7 +20,7 @@ export class Look
 
   static barHeight: float = 38.0
   -- A window narrower than this keeps only the bar's first buttons.
-  static narrowBelow: float = 360.0
+  static narrowBelow: float = 480.0
   static footHeight: float = 22.0
 
   -- The page's margins.

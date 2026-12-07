@@ -16,6 +16,7 @@ from CalendarBar import CalendarBar
 from MonthView import MonthView
 from DayPanel import DayPanel
 from EventSheet import EventSheet
+from CalendarMenus import CalendarMenus
 
 export class CalendarWindow extends View
   events: Events
@@ -34,6 +35,10 @@ export class CalendarWindow extends View
 
   fn tick(el: Element, dt: float) -> nil
     local bag: table = el.data.scratch
+    -- The menus in the bar, given again when what they show changes.
+    CalendarMenus.give(self.showing, fn()
+      el.markNeedsBuild()
+    end)
     -- Midnight moves today's mark.
     local today = Os.date("%d")
     if today != (bag.today as string?) then
@@ -66,7 +71,7 @@ export class CalendarWindow extends View
     local line = Spacer().frame(height: 1.0).background(Look.hairline)
 
     local window = VStack(alignment: StackAlignment.Fill) do
-      CalendarBar(showing, refresh)
+      CalendarBar(showing, refresh, narrow: narrow)
       show(line)
       if narrow then
         month.expanded()

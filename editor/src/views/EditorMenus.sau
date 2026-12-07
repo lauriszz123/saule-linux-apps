@@ -1,0 +1,62 @@
+-- The editor's menus in the bar, after its name, as a Mac's TextEdit has
+-- them. Most items do what their keys do (`WmApp.pressKeys`); Wrap
+-- Lines, which has none, is ticked while it is on.
+--
+--   File   New, Open…, Close Tab, Save, Save As…
+--   Edit   Undo, Redo, Cut, Copy, Paste, Select All, Find in Files…
+--   View   Make Text Bigger, Make Text Smaller, Wrap Lines,
+--          Show Next Tab, Show Previous Tab
+
+from "wmapi" import BarMenu, BarMenuItem, WmApp
+
+export class EditorMenus
+  -- What the menus were last given with, so they are given again only
+  -- when that changes.
+  static local said: string = ""
+
+  static fn give(wrap: boolean, tabs: integer, toggleWrap: fn() -> nil) -> nil
+    local now = tostring(wrap) .. " " .. tostring(tabs > 1)
+    if now == EditorMenus.said then
+      return
+    end
+    EditorMenus.said = now
+    local several = tabs > 1
+    local menus: table<BarMenu> = {
+      BarMenu.of("File", {
+        BarMenuItem.of("new", "New", "ctrl+n"),
+        BarMenuItem.of("open", "Open…", "ctrl+o"),
+        BarMenuItem.separator(),
+        BarMenuItem.of("close", "Close Tab", "ctrl+w"),
+        BarMenuItem.of("save", "Save", "ctrl+s"),
+        BarMenuItem.of("saveAs", "Save As…", "ctrl+shift+s"),
+      }),
+      BarMenu.of("Edit", {
+        BarMenuItem.of("undo", "Undo", "ctrl+z"),
+        BarMenuItem.of("redo", "Redo", "ctrl+shift+z"),
+        BarMenuItem.separator(),
+        BarMenuItem.of("cut", "Cut", "ctrl+x"),
+        BarMenuItem.of("copy", "Copy", "ctrl+c"),
+        BarMenuItem.of("paste", "Paste", "ctrl+v"),
+        BarMenuItem.of("selectAll", "Select All", "ctrl+a"),
+        BarMenuItem.separator(),
+        BarMenuItem.of("find", "Find in Files…", "ctrl+shift+f"),
+      }),
+      BarMenu.of("View", {
+        BarMenuItem.of("bigger", "Make Text Bigger", "ctrl+="),
+        BarMenuItem.of("smaller", "Make Text Smaller", "ctrl+-"),
+        BarMenuItem.separator(),
+        BarMenuItem.of("wrap", "Wrap Lines", checked: wrap),
+        BarMenuItem.separator(),
+        BarMenuItem.of("nextTab", "Show Next Tab", "ctrl+tab", enabled: several),
+        BarMenuItem.of("previousTab", "Show Previous Tab", "ctrl+shift+tab", enabled: several),
+      }),
+    }
+    WmApp.menus(menus, fn(id: string)
+      if id == "wrap" then
+        toggleWrap()
+      else
+        WmApp.pressKeys(menus, id)
+      end
+    end)
+  end
+end

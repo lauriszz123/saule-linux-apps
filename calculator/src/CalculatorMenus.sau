@@ -1,0 +1,30 @@
+-- The calculator's menus in the bar, after its name, as a Mac's
+-- Calculator has them. Every item does what its keys do
+-- (`WmApp.pressKeys`).
+--
+--   Edit   Copy, Paste, Clear
+
+from "wmapi" import BarMenu, BarMenuItem, WmApp
+
+export class CalculatorMenus
+  static local given: boolean = false
+
+  -- Given once: nothing in them changes.
+  static fn give() -> nil
+    if CalculatorMenus.given then
+      return
+    end
+    CalculatorMenus.given = true
+    local menus: table<BarMenu> = {
+      BarMenu.of("Edit", {
+        BarMenuItem.of("copy", "Copy", "ctrl+c"),
+        BarMenuItem.of("paste", "Paste", "ctrl+v"),
+        BarMenuItem.separator(),
+        BarMenuItem.of("clear", "Clear", "escape"),
+      }),
+    }
+    WmApp.menus(menus, fn(id: string)
+      WmApp.pressKeys(menus, id)
+    end)
+  end
+end

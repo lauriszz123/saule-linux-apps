@@ -39,7 +39,7 @@ export class Colours
   -- The colour numbered `index`, 0 to 255: the sixteen named ones, a
   -- cube of six shades of each of red, green and blue, and 24 greys.
   static fn at(index: integer) -> Color
-    local cached = Colours.made[index]
+    local cached: Color? = Colours.made[index]
     if cached != nil then
       return cached!
     end

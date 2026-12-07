@@ -36,7 +36,7 @@ export class SystemWatch
       end
       self.info = self.wm!.about()
       self.warned = false
-    catch e: string
+    catch e: Error
       self.wm = nil
       -- Said once, not every second.
       if not self.warned then

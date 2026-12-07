@@ -18,6 +18,7 @@ from Said import Said
 from TaskBar import TaskBar
 from OverviewPane import OverviewPane
 from TaskList import TaskList
+from TaskMenus import TaskMenus
 from "wmapi" import Alert, SheetButton
 
 export class TaskWindow extends View
@@ -47,6 +48,11 @@ export class TaskWindow extends View
 
   fn tick(el: Element, dt: float) -> nil
     local bag: table = el.data.scratch
+    TaskMenus.give(self.monitor, self.listing)
+    if TaskMenus.changed then
+      TaskMenus.changed = false
+      el.markNeedsBuild()
+    end
     -- A new sample is a new window: every row whose numbers changed or
     -- that moved in the order is built again, on a netbook a tenth of a
     -- second or more. Not while the list is being scrolled or pointed at,

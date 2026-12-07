@@ -144,6 +144,14 @@ export class Volumes
     return nil
   end
 
+  -- What can be done with `volume` now: only an external drive's, and
+  -- not while it is being erased.
+  fn usable(volume: Volume) -> boolean
+    local disk = self.diskOf(volume)
+    local busy = (self.jobs[volume.device] ?? "") == "erasing"
+    return disk != nil and disk!.removable and not busy
+  end
+
   fn diskOf(volume: Volume) -> Disk?
     for disk in self.disks do
       if disk.name == volume.disk then

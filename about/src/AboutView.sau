@@ -26,8 +26,10 @@
 -- the room on the disk are what they are now, not what they were when the
 -- window opened.
 
+from shine import Clipboard
 from uikit import *
 from "wmapi" import SystemInfo
+from AboutMenus import AboutMenus
 from SunMark import SunMark
 from SystemWatch import SystemWatch
 from "wmapi" import SystemLook
@@ -57,6 +59,7 @@ export class AboutView extends View
   -- again when what it says changed.
   fn tick(el: Element, dt: float) -> nil
     local bag: table = el.data.scratch
+    AboutMenus.give()
     local waited = ((bag.waited as float?) ?? 0.0) + dt
     if waited < SystemWatch.every then
       bag.waited = waited
@@ -79,6 +82,18 @@ export class AboutView extends View
     end
     local top = AboutView.title(info) .. "\n" .. AboutView.version(info)
     return top .. "\n" .. String.join("\n", values)
+  end
+
+  -- Everything the window says of `info` as text to copy: the name and
+  -- version, then a line for each fact.
+  static fn copied(info: SystemInfo) -> string
+    local lines: table<string> = {
+      AboutView.title(info) .. " " .. AboutView.dash(AboutView.version(info)),
+    }
+    for fact in AboutView.facts(info) do
+      Table.insert(lines, fact[1] .. ": " .. AboutView.dash(fact[2]))
+    end
+    return String.join("\n", lines)
   end
 
   -- Hosted: the window manager runs in a window on another system, which
@@ -148,7 +163,15 @@ export class AboutView extends View
       show(facts)
       Spacer()
     end
-    return column.background(AboutView.background)
+    -- Ctrl+C, or Copy in the bar, copies the facts.
+    local keys = fn(e: KeyEvent) -> boolean
+      if e.command() and not e.shift and not e.alt and e.key == "c" then
+        Clipboard.set(AboutView.copied(info))
+        return true
+      end
+      return false
+    end
+    return KeyboardListener(onKeyDown: keys, child: column.background(AboutView.background))
   end
 
   -- One fact: its name right-aligned against the middle, its value from

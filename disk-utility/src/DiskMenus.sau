@@ -1,0 +1,53 @@
+-- Disk Utility's menus in the bar, after its name, as a Mac's has them,
+-- for the volume chosen: what its buttons do (`DiskWindow.act`).
+--
+--   File   Mount or Unmount, Eject
+--   Edit   Erase…
+
+from "wmapi" import BarMenu, BarMenuItem, WmApp
+from Volumes import Volume, Volumes
+
+export class DiskMenus
+  static local said: string = ""
+
+  -- Given again only when what they would say has changed: the volume
+  -- chosen, whether it is mounted, and whether it can be used.
+  static fn give(volumes: Volumes, volume: Volume?, act: fn(string) -> nil, erase: fn() -> nil) -> nil
+    local usable = false
+    local mounted = false
+    local device = ""
+    local formatted = false
+    if volume != nil then
+      usable = volumes.usable(volume!)
+      mounted = volume!.at != ""
+      device = volume!.device
+      formatted = volume!.kind != ""
+    end
+    local now = device .. " " .. tostring(usable) .. " " .. tostring(mounted)
+    if now == DiskMenus.said then
+      return
+    end
+    DiskMenus.said = now
+
+    local first = BarMenuItem.of("mount", "Mount", enabled: usable and formatted)
+    if mounted then
+      first = BarMenuItem.of("unmount", "Unmount", enabled: usable)
+    end
+    local menus: table<BarMenu> = {
+      BarMenu.of("File", {
+        first,
+        BarMenuItem.of("eject", "Eject", "ctrl+e", enabled: usable),
+      }),
+      BarMenu.of("Edit", {
+        BarMenuItem.of("erase", "Erase…", "ctrl+shift+e", enabled: usable),
+      }),
+    }
+    WmApp.menus(menus, fn(id: string)
+      if id == "erase" then
+        erase()
+      else
+        act(id)
+      end
+    end)
+  end
+end

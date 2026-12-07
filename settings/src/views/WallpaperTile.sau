@@ -124,7 +124,7 @@ export class WallpaperTile extends View
   -- drawn and another was first drawn this frame already.
   static fn picture(preset: Preset, w: integer, h: integer) -> Canvas?
     local key = preset.name .. ":" .. tostring(w) .. "x" .. tostring(h)
-    local kept = WallpaperTile.drawn[key]
+    local kept: Canvas? = WallpaperTile.drawn[key]
     local moves = WallpaperArt.moves(preset.name)
     if kept != nil and not moves then
       return kept!
@@ -150,7 +150,7 @@ export class WallpaperTile extends View
       local by = WallpaperTile.shrink as float
       local iw = Math.max(Math.ceil((w as float) / by), 1)
       local ih = Math.max(Math.ceil((h as float) / by), 1)
-      local little = WallpaperTile.small[key]
+      local little: Canvas? = WallpaperTile.small[key]
       if little == nil then
         little = Graphics.newCanvas(iw, ih)
         WallpaperTile.small[key] = little!

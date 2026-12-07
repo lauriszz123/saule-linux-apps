@@ -33,7 +33,7 @@ export class Folder
     local names: table<string> = {}
     try
       names = Os.list(path)
-    catch e: string
+    catch e: Error
       return nil
     end
 

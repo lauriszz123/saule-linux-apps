@@ -79,7 +79,7 @@ export class Pages
           Os.remove(folder)
         end
       end
-    catch e: string
+    catch e: Error
       Pages.log.debug("could not tidy the cache", {reason: e})
     end
   end

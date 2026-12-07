@@ -32,6 +32,7 @@ from FileList import FileList
 from FileTiles import FileTiles
 from PathBar import PathBar
 from Menus import Menus
+from FilesMenus import FilesMenus
 from NameField import NameField
 from "wmapi" import Alert, SheetButton
 
@@ -66,6 +67,11 @@ export class FilesWindow extends View
   fn tick(el: Element, dt: float) -> nil
     local browser = self.browser
     local bag: table = el.data.scratch
+
+    -- The menus in the bar, given again when what they show changes.
+    FilesMenus.give(browser, fn()
+      el.markNeedsBuild()
+    end)
 
     -- The window's title, worked out again only when the folder changed.
     if browser.folder != (bag.titled as string?) then

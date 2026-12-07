@@ -61,7 +61,7 @@ export class LinuxAppsPane extends View
         LinuxAppsPane.bridge = LinuxApps.connect(LinuxAppsService.name)
       end
       return LinuxAppsPane.bridge!.apps()
-    catch e: string
+    catch e: Error
       LinuxAppsPane.bridge = nil
       return nil
     end
@@ -87,7 +87,7 @@ export class LinuxAppsPane extends View
       if LinuxAppsPane.bridge != nil then
         LinuxAppsPane.bridge!.open(id)
       end
-    catch e: string
+    catch e: Error
       LinuxAppsPane.bridge = nil
     end
   end
