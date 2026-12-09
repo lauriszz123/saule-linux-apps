@@ -15,7 +15,7 @@
 --   Ctrl+= - 0        zoom in, out, actual size
 --   Escape            stop typing an address, or stop loading
 
-import shine
+from shine import Graphics, Window, Clipboard
 from uikit import *
 from model import Browser
 from Look import Look
@@ -52,6 +52,7 @@ export class BrowserWindow extends View
     if browser.changes() then
       el.markNeedsBuild()
     end
+    BrowserWindow.step(el, browser, dt)
     local title = browser.tab().title
     if title == "" then
       title = "Web"
@@ -62,25 +63,95 @@ export class BrowserWindow extends View
     end
   end
 
+  -- What comes and goes, each a 0 to 1 of how far it has come, kept with
+  -- the window's element so that a build does not start one again:
+  -- Find on Page rising from the foot, the suggestions under the field,
+  -- and every tab at once, the page zooming down into its card. One
+  -- that has gone all the way out is left out of the next build.
+  static fn step(el: Element, browser: Browser, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local find = motionOn(bag, "find", browser.finding and not browser.fullscreen, 0.25, EasingTypes.OutCubic)
+    local suggest = motionOn(bag, "suggest", browser.editing and String.trim(browser.typed) != "", 0.15, EasingTypes.OutCubic)
+    local overview = motionOn(bag, "overview", browser.overview, 0.36, EasingTypes.OutCubic)
+    if browser.overview != ((bag.overviewOn as boolean?) ?? false) then
+      bag.overviewOn = browser.overview
+      -- The cards are where they are as the grid comes, not sliding
+      -- from where they were the last time.
+      if browser.overview then
+        TabOverview.places = {}
+      end
+    end
+    -- A frame that took long (the grid being built) moves it on by no
+    -- more than a short one would, so that none of it is skipped.
+    local step = Math.min(dt, 0.05)
+    local moving = false
+    for motion in {find, suggest, overview} do
+      if motion.isRunning() then
+        motion.step(step)
+        moving = true
+        if not motion.isRunning() then
+          el.markNeedsBuild()
+        end
+      end
+    end
+    if overview.isRunning() then
+      TabOverview.lifted = browser.tab().id
+      el.markNeedsPaint()
+    else
+      TabOverview.lifted = 0
+    end
+    if moving then
+      Repaint.requestMarked()
+    end
+  end
+
+  -- How far `name` (see `step`) has come, 0 to 1.
+  static fn shown(bag: table, name: string) -> float
+    local motion = bag[name] as AnimationController?
+    if motion == nil then
+      return 0.0
+    end
+    return motion!.value
+  end
+
   fn body(context: BuildContext) -> View
     local browser = self.browser
+    local bag: table = context.element().data.scratch
     local width = context.element().size.width
     if width <= 0.0 then
       width = 1024.0
     end
     BrowserWindow.speak(context, browser)
 
-    if browser.overview then
-      return Focus(child: TabOverview(browser, width), global: true, tabStop: false, onKeyDown: fn(e: KeyEvent) -> boolean
-        if e.key == "escape" then
-          browser.overview = false
-          browser.touch()
-          return true
-        end
-        return BrowserWindow.keys(browser, e)
+    -- The window, and every tab over it as the grid comes and goes; the
+    -- grid alone once it is all there. Keyed, so that each keeps its
+    -- element (and the grid where it was scrolled to) as the other comes
+    -- and goes.
+    local overview = BrowserWindow.shown(bag, "overview")
+    local layers: table<View> = {}
+    if not browser.overview or overview < 1.0 then
+      Table.insert(layers, Positioned(child: BrowserWindow.window(context, browser, width, bag), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, key: "window"))
+    end
+    if browser.overview or overview > 0.0 then
+      local grid = Motion(child: TabOverview(browser, width), opacity: fn() -> float
+        return BrowserWindow.shown(bag, "overview")
       end)
+      Table.insert(layers, Positioned(child: grid, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, key: "overview"))
+      Table.insert(layers, Positioned(child: BrowserWindow.zooming(browser, bag), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, key: "zoom"))
     end
 
+    return Focus(child: ZStack(children: layers), global: true, tabStop: false, onKeyDown: fn(e: KeyEvent) -> boolean
+      if browser.overview and e.key == "escape" then
+        browser.overview = false
+        browser.touch()
+        return true
+      end
+      return BrowserWindow.keys(browser, e)
+    end)
+  end
+
+  -- The bar, the tabs and the page, and what comes over them.
+  static fn window(context: BuildContext, browser: Browser, width: float, bag: table) -> View
     local tab = browser.tab()
     local content: View = StartPage(browser, width, key: "start")
     if not tab.blank() and not browser.waiting and browser.problem == "" then
@@ -90,9 +161,15 @@ export class BrowserWindow extends View
     if tab.crashed != "" and not tab.blank() then
       Table.insert(layers, BrowserWindow.crashed(browser, tab.crashed))
     end
-    if browser.editing and String.trim(browser.typed) != "" then
+    -- The suggestions drop a little as they come, and lift as they go.
+    if (browser.editing and String.trim(browser.typed) != "") or BrowserWindow.shown(bag, "suggest") > 0.0 then
       local fieldWidth = Look.fieldWidth(width)
-      Table.insert(layers, Positioned(child: Suggestions(browser, fieldWidth), top: 6.0, left: (width - fieldWidth) / 2.0))
+      local list = Motion(child: Suggestions(browser, fieldWidth), dy: fn() -> float
+        return -(1.0 - BrowserWindow.shown(bag, "suggest")) * 8.0
+      end, opacity: fn() -> float
+        return BrowserWindow.shown(bag, "suggest")
+      end)
+      Table.insert(layers, Positioned(child: list, top: 6.0, left: (width - fieldWidth) / 2.0, key: "suggestions"))
     end
 
     local column: table<View> = {}
@@ -106,8 +183,13 @@ export class BrowserWindow extends View
       Table.insert(column, Spacer().frame(height: 1.0).background(Look.hairline))
     end
     Table.insert(column, ZStack(children: layers).expanded())
-    if browser.finding and not browser.fullscreen then
-      Table.insert(column, FindBar(browser))
+    -- Find on Page rises into its place at the foot, and sinks out of it.
+    if (browser.finding or BrowserWindow.shown(bag, "find") > 0.0) and not browser.fullscreen then
+      Table.insert(column, Motion(child: FindBar(browser), dy: fn() -> float
+        return (1.0 - BrowserWindow.shown(bag, "find")) * Look.barHeight
+      end, opacity: fn() -> float
+        return BrowserWindow.shown(bag, "find")
+      end, key: "find"))
     end
     local window: View = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fill, spacing: 0.0, children: column)
 
@@ -115,10 +197,61 @@ export class BrowserWindow extends View
     if question != nil then
       window = ZStack(children: {window, QuestionSheet(browser, question!)})
     end
+    return window
+  end
 
-    return Focus(child: window, global: true, tabStop: false, onKeyDown: fn(e: KeyEvent) -> boolean
-      return BrowserWindow.keys(browser, e)
+  -- The shown tab's picture on its way between the page and its card in
+  -- the grid, as Safari's: down into the card as the grid comes, up out
+  -- of it (from where it was drawn, however the grid was scrolled) as
+  -- it goes.
+  static fn zooming(browser: Browser, bag: table) -> View
+    return Canvas(painter: fn(x: float, y: float, w: float, h: float)
+      local v = BrowserWindow.shown(bag, "overview")
+      if v <= 0.0 or v >= 1.0 then
+        return
+      end
+      local tab = browser.tab()
+      local top = BrowserWindow.pageTop(browser)
+      local foot = 0.0
+      if browser.finding and not browser.fullscreen then
+        foot = Look.barHeight
+      end
+      local px = x
+      local py = y + top
+      local pw = w
+      local ph = h - top - foot
+      local cx, cy, cw, ch = TabOverview.pictureBox(browser, browser.current, w)
+      cx += x
+      cy += y
+      local seen: table<float>? = TabOverview.seen[tab.id]
+      if not browser.overview and seen != nil then
+        cx = seen![1]
+        cy = seen![2]
+        cw = seen![3]
+        ch = seen![4]
+      end
+      local rx = px + (cx - px) * v
+      local ry = py + (cy - py) * v
+      local rw = pw + (cw - pw) * v
+      local rh = ph + (ch - ph) * v
+      Graphics.push("all")
+      Graphics.intersectScissor(rx, ry, rw, rh)
+      PageView.paintPicture(tab, rx, ry, rw, rh)
+      Graphics.pop()
     end)
+  end
+
+  -- How far down the window the page starts: under the bar, and the
+  -- tabs when there are two or more.
+  static fn pageTop(browser: Browser) -> float
+    if browser.fullscreen then
+      return 0.0
+    end
+    local top = Look.barHeight + 1.0
+    if #browser.tabs > 1 then
+      top += Look.stripHeight
+    end
+    return top
   end
 
   -- What waits to be said or chosen, put up over the window once: a
@@ -167,14 +300,7 @@ export class BrowserWindow extends View
   -- Where the page's top left is on the screen: under the bars.
   static fn pageOrigin(context: BuildContext, browser: Browser) -> Offset
     local origin = absoluteOf(context.element())
-    local top = 0.0
-    if not browser.fullscreen then
-      top = Look.barHeight + 1.0
-      if #browser.tabs > 1 then
-        top += Look.stripHeight
-      end
-    end
-    return Offset(origin.dx, origin.dy + top)
+    return Offset(origin.dx, origin.dy + BrowserWindow.pageTop(browser))
   end
 
   -- The "aA" menu at the left of the address field.

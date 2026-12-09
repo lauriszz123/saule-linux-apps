@@ -6,6 +6,7 @@
 -- The site alone while it is looked at; tapped, the whole address (or
 -- what was searched for), chosen, to type over, with Cancel beside it.
 
+from shine import Graphics
 from uikit import *
 from model import Address, Browser
 from Look import Look
@@ -26,14 +27,52 @@ export class AddressField extends View
     self.onMenu = onMenu
   end
 
-  fn body(context: BuildContext) -> View
-    if self.browser.editing then
-      return self.typing()
-    end
-    return self.showing()
+  fn ticks() -> boolean
+    return true
   end
 
-  local fn showing() -> View
+  -- The line along the foot: it eases forward as the page loads rather
+  -- than jumping, runs to the end when the page is there, and fades.
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local page = self.browser.tab().page
+    local loading = page != nil and page!.loading
+    local line = trackerIn(bag, "line", 0.0, 0.35, EasingTypes.OutCubic)
+    local strength = motionIn(bag, "strength", 0.3, EasingTypes.OutQuad)
+    if loading then
+      if strength.value <= 0.0 then
+        line.snap(0.0)
+      end
+      strength.value = 1.0
+      strength.stop()
+      line.target(Math.clamp(page!.progress, 0.08, 1.0))
+    elseif strength.value > 0.0 then
+      line.target(1.0)
+      if line.current >= 0.999 then
+        strength.animateTo(0.0)
+      end
+    end
+    local step = Math.min(dt, 0.05)
+    local moved = line.step(step)
+    if strength.step(step) then
+      moved = true
+    end
+    if motionOn(bag, "typing", self.browser.editing, 0.2, EasingTypes.OutCubic).step(step) then
+      Repaint.requestMarked()
+    end
+    if moved then
+      el.markNeedsPaint()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    if self.browser.editing then
+      return self.typing(context.element().data.scratch)
+    end
+    return self.showing(context.element().data.scratch)
+  end
+
+  local fn showing(bag: table) -> View
     local browser = self.browser
     local tab = browser.tab()
     local page = tab.page
@@ -92,15 +131,20 @@ export class AddressField extends View
     end
 
     local layers: table<View> = {row.frame(width: self.width, height: Look.fieldHeight)}
-    if loading then
-      local done = Math.clamp(page!.progress, 0.08, 1.0)
-      local line = Spacer().frame(width: (self.width - 16.0) * done, height: 2.0).background(Look.accent, 1.0)
-      Table.insert(layers, Positioned(child: line, left: 8.0, bottom: 0.0))
-    end
+    local line = Canvas(painter: fn(x: float, y: float, w: float, h: float)
+      local along = bag.line as Tracker?
+      local strength = bag.strength as AnimationController?
+      if along == nil or strength == nil or strength!.value <= 0.0 then
+        return
+      end
+      Look.accent.withAlpha(strength!.value).apply()
+      Graphics.rectangle("fill", x, y, w * along!.current, h, 1.0, 1.0)
+    end, width: self.width - 16.0, height: 2.0)
+    Table.insert(layers, Positioned(child: line, left: 8.0, bottom: 0.0))
     return ZStack(children: layers).frame(width: self.width, height: Look.fieldHeight).background(Look.field, Look.fieldHeight * 0.3)
   end
 
-  local fn typing() -> View
+  local fn typing(bag: table) -> View
     local browser = self.browser
     local field = TextField(
       value: browser.typed,
@@ -130,9 +174,25 @@ export class AddressField extends View
         browser.stopEditing()
       end
     )
-    return HStack(alignment: StackAlignment.Center, spacing: 6.0) do
-      field.frame(width: self.width, height: Look.fieldHeight)
-      show(cancel)
+    -- As it opens, Cancel fades in from the right, and the field moves
+    -- from the middle of the bar to make room for it, rather than either
+    -- jumping there.
+    local opened = fn() -> float
+      local typing = bag.typing as AnimationController?
+      if typing == nil then
+        return 1.0
+      end
+      return typing!.value
     end
+    local room = TextStyle(Look.accent, Look.textSize).measure("Cancel").width + 16.0 + 6.0
+    local row = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+      field.frame(width: self.width, height: Look.fieldHeight)
+      Motion(child: cancel, dx: fn() -> float
+        return (1.0 - opened()) * 12.0
+      end, opacity: opened)
+    end
+    return Motion(child: row, dx: fn() -> float
+      return (1.0 - opened()) * room / 2.0
+    end)
   end
 end

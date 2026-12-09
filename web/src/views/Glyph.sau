@@ -20,6 +20,24 @@ export class Glyph extends View
     self.colour = colour
   end
 
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Dimmed at once as it is pressed; let go, it comes back gently.
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local dim = trackerIn(bag, "dim", 1.0, 0.25, EasingTypes.OutQuad)
+    if el.data.pressed then
+      dim.snap(0.4)
+    else
+      dim.target(1.0)
+    end
+    if dim.step(Math.min(dt, 0.05)) then
+      Repaint.requestMarked()
+    end
+  end
+
   fn body(context: BuildContext) -> View
     local size = self.size
     if size <= 0.0 then
@@ -31,14 +49,17 @@ export class Glyph extends View
     end
     local action = self.action
     local enabled = self.enabled
-    local pressed = context.data().pressed == true
+    local bag: table = context.element().data.scratch
     local icon = Icon(self.icon, size: size, color: colour).frame(width: Look.button, height: Look.button)
-    local faded = 1.0
-    if pressed then
-      faded = 0.4
+    local faded = fn() -> float
+      local dim = bag.dim as Tracker?
+      if dim == nil then
+        return 1.0
+      end
+      return dim!.current
     end
     return GestureArea(
-      child: icon.opacity(faded),
+      child: Motion(child: icon, opacity: faded),
       onTapDown: fn()
         context.data().pressed = true
         context.markNeedsBuild()

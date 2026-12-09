@@ -14,18 +14,59 @@ export class TabStrip extends View
     self.browser = browser
   end
 
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- How lit each tab is, 0 to 1, by tab: the one shown lights up as the
+  -- one before it dims, rather than the two swapping at once. A tab
+  -- that comes while the strip is there lights up from nothing.
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local browser = self.browser
+    local step = Math.min(dt, 0.05)
+    local moved = false
+    for i = 1, #browser.tabs do
+      local id = browser.tabs[i].id
+      local name = "lit:" .. id
+      local on = 0.0
+      if i == browser.current then
+        on = 1.0
+      end
+      if bag[name] == nil and bag.built == true then
+        bag[name] = Tracker(value: 0.0, duration: 0.2, easing: EasingTypes.OutQuad)
+      end
+      if trackerIn(bag, name, on, 0.2, EasingTypes.OutQuad).step(step) then
+        moved = true
+      end
+    end
+    bag.built = true
+    if moved then
+      el.markNeedsBuild()
+    end
+  end
+
   fn body(context: BuildContext) -> View
     local browser = self.browser
+    local bag: table = context.element().data.scratch
     local cells: table<View> = {}
     for i = 1, #browser.tabs do
-      Table.insert(cells, TabStrip.cell(browser, i).expanded())
+      local lit = 0.0
+      if i == browser.current then
+        lit = 1.0
+      end
+      local tracker = bag["lit:" .. browser.tabs[i].id] as Tracker?
+      if tracker != nil then
+        lit = tracker!.current
+      end
+      Table.insert(cells, TabStrip.cell(browser, i, lit).expanded())
     end
     return HStack(alignment: StackAlignment.Fill, spacing: 1.0, children: cells)
       .frame(height: Look.stripHeight)
       .background(Look.strip)
   end
 
-  static fn cell(browser: Browser, index: integer) -> View
+  static fn cell(browser: Browser, index: integer, lit: float) -> View
     local tab = browser.tabs[index]
     local shown = index == browser.current
     local close = GestureArea(
@@ -34,10 +75,7 @@ export class TabStrip extends View
         browser.closeTab(index)
       end
     )
-    local ink = Look.dimText
-    if shown then
-      ink = Look.text
-    end
+    local ink = Look.dimText.lerp(Look.text, lit)
     local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
       if shown then
         show(close)
@@ -47,10 +85,7 @@ export class TabStrip extends View
       Text(tab.label()).font(Look.smallSize + 1.0).foregroundStyle(ink).lineLimit(1).centered().expanded()
       Spacer().frame(width: Look.stripHeight)
     end
-    local fill = Look.strip
-    if shown then
-      fill = Look.tabOn
-    end
+    local fill = Look.strip.lerp(Look.tabOn, lit)
     return GestureArea(
       child: row.frame(height: Look.stripHeight).background(fill),
       onTap: fn()

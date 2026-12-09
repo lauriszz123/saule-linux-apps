@@ -23,8 +23,30 @@ export class WebBar extends View
     self.onMenu = onMenu
   end
 
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- The buttons each side fade as the field is opened to type in, and
+  -- come back as it closes.
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local typing = motionOn(bag, "typing", self.browser.editing, 0.2, EasingTypes.OutCubic)
+    if typing.step(Math.min(dt, 0.05)) then
+      Repaint.requestMarked()
+    end
+    -- Gone all the way, or starting to come back: built without them, or
+    -- with them again.
+    local hidden = typing.value >= 1.0
+    if hidden != ((bag.hidden as boolean?) ?? false) then
+      bag.hidden = hidden
+      el.markNeedsBuild()
+    end
+  end
+
   fn body(context: BuildContext) -> View
     local browser = self.browser
+    local bag: table = context.element().data.scratch
     local tab = browser.tab()
     local page = tab.page
     local canBack = page != nil and page!.canGoBack
@@ -57,7 +79,7 @@ export class WebBar extends View
     end)
 
     local fieldWidth = Look.barFieldWidth(self.width)
-    local field = AddressField(browser, fieldWidth, self.onMenu)
+    local field = AddressField(browser, fieldWidth, self.onMenu, key: "field")
     -- The field at the middle of the bar, whatever is beside it: the
     -- two sides take the same room.
     local side = Math.max((self.width - 16.0 - fieldWidth) / 2.0, Look.barSide())
@@ -72,20 +94,27 @@ export class WebBar extends View
       show(add)
       show(tabs)
     end
+    -- The field at the middle, the same row whether it is typed in or
+    -- not, so that it is the same field (and its Cancel can come in);
+    -- the buttons are over the bar's ends, faded as it opens.
     local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
-      left.frame(width: side)
       Spacer()
       show(field)
       Spacer()
-      right.frame(width: side)
     end
-    if browser.editing then
-      row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
-        Spacer()
-        show(field)
-        Spacer()
+    local layers: table<View> = {}
+    local faded = fn() -> float
+      local typing = bag.typing as AnimationController?
+      if typing == nil then
+        return 1.0
       end
+      return 1.0 - typing!.value
     end
-    return row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0)).frame(height: Look.barHeight).background(Look.bar)
+    if faded() > 0.0 then
+      Table.insert(layers, Positioned(child: Motion(child: left, opacity: faded), left: 8.0, top: 0.0, bottom: 0.0, width: side, key: "left"))
+      Table.insert(layers, Positioned(child: Motion(child: right, opacity: faded), right: 8.0, top: 0.0, bottom: 0.0, width: side, key: "right"))
+    end
+    Table.insert(layers, Positioned(child: row, left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, key: "row"))
+    return ZStack(children: layers).frame(height: Look.barHeight).background(Look.bar)
   end
 end

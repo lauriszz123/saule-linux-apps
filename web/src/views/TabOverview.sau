@@ -2,15 +2,57 @@
 -- each the tab's page as it was last drawn under its title, the one
 -- shown ringed. A card tapped is shown; its × closes it. + makes a new
 -- tab, Done goes back to the one shown.
+--
+-- The page zooms down into its card as the grid comes, and a card
+-- tapped zooms up into the page (BrowserWindow's `zoom`): the card the
+-- picture is on its way to or from is left empty meanwhile (`lifted`).
+-- A tab closed, the cards after it slide into their new places.
 
+from shine import Graphics
 from uikit import *
 from model import Browser, Tab
 from Look import Look
 from PageView import PageView
 
+-- Where a card is drawn on its way to a new place in the grid.
+class CardPlace
+  fromX: float = 0.0
+  fromY: float = 0.0
+  toX: float = 0.0
+  toY: float = 0.0
+  since: float = -10.0
+
+  fn init(x: float, y: float)
+    self.fromX = x
+    self.fromY = y
+    self.toX = x
+    self.toY = y
+  end
+
+  -- How far from its place it is drawn now: quick at first, settling.
+  fn off(now: float) -> (float, float)
+    local t = Math.clamp((now - self.since) / TabOverview.slideTime, 0.0, 1.0)
+    local u = 1.0 - t
+    local left = u * u * u
+    return (self.fromX - self.toX) * left, (self.fromY - self.toY) * left
+  end
+end
+
 export class TabOverview extends View
   browser: Browser
   width: float
+
+  -- The tab whose card is left empty while its picture zooms (0, none).
+  static lifted: integer = 0
+
+  -- Where each tab's picture was last drawn on the screen, by tab: what
+  -- a card tapped zooms up from, wherever the grid was scrolled to.
+  static seen: table<integer, table<float>> = {}
+
+  -- Each card's place in the grid, for the slide to a new one.
+  static places: table<integer, CardPlace> = {}
+  static slideTime: float = 0.3
+  static placesWidth: float = 0.0
 
   fn init(browser: Browser, width: float, key: string? = nil)
     self.super(key)
@@ -18,27 +60,59 @@ export class TabOverview extends View
     self.width = width
   end
 
-  fn body(context: BuildContext) -> View
-    local browser = self.browser
-    local width = Math.max(self.width, 300.0)
+  -- The grid in a window `width` wide: how many cards across, the gap
+  -- between them, a card's width and its picture's height.
+  static fn grid(browser: Browser, width: float) -> (integer, float, float, float)
+    local wide = Math.max(width, 300.0)
     local columns = 2
-    if width >= 900.0 then
+    if wide >= 900.0 then
       columns = 4
-    elseif width >= 600.0 then
+    elseif wide >= 600.0 then
       columns = 3
     end
     local gap = 22.0
     local across = columns as float
-    local cardWidth = (width - gap * (across + 1.0)) / across
+    local cardWidth = (wide - gap * (across + 1.0)) / across
     local aspect = 1.3
     if browser.width > 0 and browser.height > 0 then
       aspect = Math.clamp((browser.height as float) / (browser.width as float), 0.6, 1.6)
     end
-    local pictureHeight = cardWidth * aspect * 0.8
+    return columns, gap, cardWidth, cardWidth * aspect * 0.8
+  end
 
+  -- Where the picture of the card `index` is, from the overview's top
+  -- left, with the grid scrolled to its top: x, y, width, height.
+  static fn pictureBox(browser: Browser, index: integer, width: float) -> (float, float, float, float)
+    local columns, gap, cardWidth, pictureHeight = TabOverview.grid(browser, width)
+    local column = ((index - 1) % columns) as float
+    local row = Math.floor((index - 1) / columns) as float
+    local x = gap + column * (cardWidth + gap)
+    local y = Look.barHeight + gap + row * (TabOverview.headHeight + pictureHeight + gap) + TabOverview.headHeight
+    return x, y, cardWidth, pictureHeight
+  end
+
+  -- How high the title over a card's picture is.
+  static headHeight: float = 32.0
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local width = Math.max(self.width, 300.0)
+    local columns, gap, cardWidth, pictureHeight = TabOverview.grid(browser, width)
+
+    -- Cards in a grid of another width (the screen turned) are put
+    -- where they are, not slid there.
+    if width != TabOverview.placesWidth then
+      TabOverview.places = {}
+      TabOverview.placesWidth = width
+    end
+    local now = Os.clock()
     local cards: table<View> = {}
     for i = 1, #browser.tabs do
-      Table.insert(cards, TabOverview.card(browser, i, cardWidth, pictureHeight))
+      local column = ((i - 1) % columns) as float
+      local row = Math.floor((i - 1) / columns) as float
+      local x = column * (cardWidth + gap)
+      local y = row * (TabOverview.headHeight + pictureHeight + gap)
+      Table.insert(cards, TabOverview.sliding(browser.tabs[i].id, x, y, now, TabOverview.card(browser, i, cardWidth, pictureHeight)))
     end
     local rows: table<View> = {}
     local i = 1
@@ -98,10 +172,16 @@ export class TabOverview extends View
       Spacer().frame(width: 8.0)
     end
     local picture = Canvas(painter: fn(x: float, y: float, w: float, h: float)
+      TabOverview.seen[tab.id] = {x, y, w, h}
+      if tab.id == TabOverview.lifted then
+        Look.start.apply()
+        Graphics.rectangle("fill", x, y, w, h)
+        return
+      end
       PageView.paintPicture(tab, x, y, w, h)
     end, width: width, height: pictureHeight)
     local body = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
-      head.frame(height: 32.0).background(Look.card)
+      head.frame(height: TabOverview.headHeight).background(Look.card)
       show(picture)
     end
     local ring = Look.edge
@@ -117,5 +197,30 @@ export class TabOverview extends View
       end,
       key: "card:" .. tab.id
     )
+  end
+
+  -- The card of tab `id`, laid out at (`x`, `y`) in the grid, drawn on
+  -- its way there from where it was: a tab before it closed, it slides
+  -- along into the gap. A card seen for the first time is where it is.
+  static fn sliding(id: integer, x: float, y: float, now: float, card: View) -> View
+    local place: CardPlace? = TabOverview.places[id]
+    if place == nil then
+      TabOverview.places[id] = CardPlace(x, y)
+    elseif place!.toX != x or place!.toY != y then
+      local ox, oy = place!.off(now)
+      place!.fromX = place!.toX + ox
+      place!.fromY = place!.toY + oy
+      place!.toX = x
+      place!.toY = y
+      place!.since = now
+    end
+    local kept = TabOverview.places[id]!
+    return Motion(child: card, dx: fn() -> float
+      local ox, oy = kept.off(Os.clock())
+      return ox
+    end, dy: fn() -> float
+      local ox, oy = kept.off(Os.clock())
+      return oy
+    end, key: "slide:" .. id)
   end
 end
