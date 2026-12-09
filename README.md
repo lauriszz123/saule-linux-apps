@@ -16,6 +16,9 @@ and opened from the launcher (Super+Space); none starts on its own.
 | `clock/` | Clock | the time and the date, a stopwatch and a timer |
 | `calculator/` | Calculator | the four operations, percent and sign, like a Mac's Calculator in its basic form |
 | `calendar/` | Calendar | the month at a glance and the events of each day |
+| `web/` | Web | web pages, laid out as Safari on an iPad; its engine is WPE WebKit (`../saule-linux/web`, the `saule-webkit` package) |
+| `disk-utility/` | Disk Utility | the disks there are and what is on each; a drive mounted, ejected or erased, like a Mac's Disk Utility |
+| `screenshot/` | Screenshot | the window manager's screenshot toolbar: the whole screen, a window or a part, now or after a few seconds |
 
 `lib/fileskit/` is not an app but a package the file browser, the editor
 and Preview share: reading a folder, what a file is and how its size and date are said,
@@ -26,13 +29,21 @@ building every app (below) leaves it alone.
 They talk to the window manager, [saule-wm](https://github.com/lauriszz123/saule-wm),
 through its `saule.wm` service, whose interface is the `wmapi` package in
 `saule-wm/api`. Each app depends on it by path, so this repository sits
-beside `saule-wm`:
+beside `saule-wm`, one of the three Saule Linux is built from:
 
 ```
-saule-wm/
+saule/
 saule-linux/
+saule-wm/
 saule-linux-apps/
 ```
+
+saule-linux's README, [The
+repositories](https://github.com/lauriszz123/saule-linux#the-repositories),
+says how to check them out together. The apps are written with
+[saule-uikit](https://github.com/lauriszz123/saule-uikit) and
+[saule-shine](https://github.com/lauriszz123/saule-shine), which
+`saule install` fetches.
 
 ## Settings' panes
 
@@ -219,3 +230,17 @@ Run on its own, an app says it can't reach the window manager.
 
 `make` in saule-linux builds every folder here into `/bin/apps/<name>`,
 named after its `saule.config` `name:`.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: see
+[CONTRIBUTING.md](CONTRIBUTING.md). Every commit is signed off
+(`git commit -s`).
+
+## License
+
+The apps are free software under the GNU General Public License, version
+3 only ([LICENSE](LICENSE)), as all of Saule Linux is: they may be used,
+changed and shared, and whatever is made from them and handed on is
+under the same license, with its source. Copyright © 2026 lauriszz123 and
+the contributors.
