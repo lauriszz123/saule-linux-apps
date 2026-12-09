@@ -1,0 +1,68 @@
+-- Where the browser keeps what it remembers, and the files' one shape:
+-- a line a thing, its fields between tabs. A file is written whole, to
+-- one beside it that then takes its place, so that a write cut short
+-- leaves the old one.
+
+export class Kept
+  -- ~/.local/share/saule/web, made when first written to.
+  static fn folder() -> string
+    local home = Os.getenv("HOME") ?? "."
+    local data = Os.getenv("XDG_DATA_HOME") ?? (home .. "/.local/share")
+    return data .. "/saule/web"
+  end
+
+  -- ~/.cache/saule/web: what can be fetched again.
+  static fn cache() -> string
+    local home = Os.getenv("HOME") ?? "."
+    local data = Os.getenv("XDG_CACHE_HOME") ?? (home .. "/.cache")
+    return data .. "/saule/web"
+  end
+
+  static fn downloads() -> string
+    local home = Os.getenv("HOME") ?? "."
+    return home .. "/Downloads"
+  end
+
+  -- The lines of `name`, each split at its tabs.
+  static fn read(name: string) -> table<table<string>>
+    local rows: table<table<string>> = {}
+    local file = Io.open(Kept.folder() .. "/" .. name, IoMode.Read)
+    if file == nil then
+      return rows
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    for line in String.split(text, "\n") do
+      if line != "" then
+        Table.insert(rows, String.split(line, "\t"))
+      end
+    end
+    return rows
+  end
+
+  static fn write(name: string, rows: table<table<string>>) -> boolean
+    local folder = Kept.folder()
+    Os.mkdir(folder, true)
+    local lines: table<string> = {}
+    for row in rows do
+      local fields: table<string> = {}
+      for field in row do
+        Table.insert(fields, Kept.field(field))
+      end
+      Table.insert(lines, String.join("\t", fields))
+    end
+    local path = folder .. "/" .. name
+    local file = Io.open(path .. ".new", IoMode.Write)
+    if file == nil then
+      return false
+    end
+    file!.write(String.join("\n", lines) .. "\n")
+    file!.close()
+    return Os.rename(path .. ".new", path)
+  end
+
+  -- A field as it is kept: on one line, with no tabs.
+  static fn field(text: string) -> string
+    return String.replace(String.replace(String.replace(text, "\t", " "), "\n", " "), "\r", "")
+  end
+end

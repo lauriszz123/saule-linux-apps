@@ -1,0 +1,262 @@
+-- The page of the tab shown: its newest frame drawn, and the finger,
+-- the mouse, the wheel and the keys sent to it.
+--
+-- Frames come one of two ways. Drawn by the processor, they are in
+-- memory the page shares (`WebPage.memory`), and the picture made from
+-- it is told which part changed. Drawn by the GPU, they are buffers the
+-- picture is made over once (`WebPage.buffers`), and told which one
+-- holds the newest frame. Either way the page is told when it is on the
+-- screen (`presented`), and only then draws the next: a page never
+-- draws faster than the screen shows.
+
+import shine
+import webengine
+from uikit import *
+from model import Browser, Tab
+from Look import Look
+
+export class PageView extends View
+  browser: Browser
+
+  -- What has the keyboard when the page does.
+  static node: FocusNode = FocusNode()
+
+  fn init(browser: Browser, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = constraints.biggest()
+    self.browser.resize(Math.floor(size.width), Math.floor(size.height), Display.scale())
+    return size
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local browser = self.browser
+    local page = browser.shownPage()
+    if page == nil then
+      return
+    end
+    local tab = browser.tab()
+    local frame = page!.frame
+    if frame == ((el.data.scratch.frame as integer?) ?? -1) and el.data.scratch.tab == tab.id then
+      return
+    end
+    el.data.scratch.frame = frame
+    el.data.scratch.tab = tab.id
+    if browser.gpu then
+      PageView.fromBuffers(browser, tab, page!)
+    else
+      PageView.fromMemory(tab, page!)
+    end
+    page!.presented()
+    el.markNeedsPaint()
+  end
+
+  -- The frame in the page's memory: a new picture over new memory, or
+  -- the part that changed read again.
+  static fn fromMemory(tab: Tab, page: WebPage) -> nil
+    local memory = page.memory()
+    if #memory < 9 then
+      return
+    end
+    local version = memory[1]
+    if version != tab.memoryVersion or tab.picture == nil then
+      tab.picture = Graphics.newImageFromMemory(memory[2], memory[3], memory[4], memory[5])
+      tab.memoryVersion = version
+      return
+    end
+    local x0 = memory[6]
+    local y0 = memory[7]
+    local x1 = memory[8]
+    local y1 = memory[9]
+    if x1 > x0 and y1 > y0 then
+      tab.picture!.reload(x0, y0, x1 - x0, y1 - y0)
+    end
+  end
+
+  -- The frame in one of the page's GPU buffers: a picture made over a
+  -- new set of them, then the one to show.
+  static fn fromBuffers(browser: Browser, tab: Tab, page: WebPage) -> nil
+    local buffers = page.buffers()
+    local head = buffers[1]
+    if head[1] != tab.bufferSet and #buffers > 1 then
+      local each: table<table<integer>> = {}
+      for i = 2, #buffers do
+        Table.insert(each, buffers[i])
+      end
+      local picture = Graphics.newImageFromBuffers(head[2], head[3], each)
+      tab.bufferSet = head[1]
+      if picture == nil then
+        browser.holdGpu(Graphics.getBufferProblem())
+        return
+      end
+      tab.picture = picture
+    end
+    local index = page.bufferIndex
+    if index > 0 and tab.picture != nil then
+      tab.picture!.showBuffer(index)
+      tab.bufferShown = index
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local tab = self.browser.tab()
+    if Look.light then
+      Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    else
+      Graphics.setColor(0.12, 0.12, 0.13, 1.0)
+    end
+    local picture = tab.picture
+    if picture == nil then
+      Graphics.rectangle("fill", x, y, el.size.width, el.size.height)
+      return
+    end
+    -- Pixels of the page, drawn as points.
+    local scale = Display.scale()
+    local shown = (picture!.getWidth() as float) / scale
+    if shown < el.size.width then
+      Graphics.rectangle("fill", x + shown, y, el.size.width - shown, el.size.height)
+    end
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.draw(picture!, x, y, 0.0, 1.0 / scale, 1.0 / scale)
+  end
+
+  -- What a press or a finger does: on a tablet, a finger (the page
+  -- scrolls under it, and a double tap zooms, as WebKit does it); with a
+  -- pointer, a mouse.
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local page = self.browser.tab().page
+    if page == nil then
+      return false
+    end
+    local held = el.data.scratch.held == true
+    match event.kind
+      case PointerKind.Down then
+        if not inside then
+          return false
+        end
+        el.data.scratch.held = true
+        PageView.node.requestFocus()
+        page!.focus(true)
+        if Touch.on() then
+          page!.touch("down", 0, x, y)
+        else
+          page!.pointer("down", x, y, event.button)
+        end
+        return true
+      case PointerKind.Move then
+        if Touch.on() then
+          if held then
+            page!.touch("move", 0, x, y)
+          end
+        elseif inside or held then
+          page!.pointer("move", x, y, 0)
+        end
+        return false
+      case PointerKind.Up then
+        if not held then
+          return false
+        end
+        el.data.scratch.held = false
+        if Touch.on() then
+          page!.touch("up", 0, x, y)
+        else
+          page!.pointer("up", x, y, event.button)
+        end
+        return true
+      case PointerKind.Scroll then
+        if not inside then
+          return false
+        end
+        page!.scroll(-event.scrollX, event.scrollY, x, y, false)
+        return true
+      case PointerKind.Zoom then
+        if not inside then
+          return false
+        end
+        page!.setZoom(Math.clamp(page!.zoom * event.scrollX, 0.5, 3.0))
+        return true
+      case _ then
+        return false
+    end
+  end
+
+  -- The page with the keyboard: what is typed, and the keys that type
+  -- nothing (Return, arrows, Backspace) or go with Ctrl.
+  static fn keyed(browser: Browser, child: View) -> View
+    local single = fn(e: KeyEvent) -> boolean
+      return String.len(e.key) == 1 and not e.ctrl and not e.alt and not e.meta
+    end
+    -- A key to the page as a key: all but the characters of a box that
+    -- takes typing, which come as text (a key's name is not what
+    -- Shift makes it). Outside one, a page's own keys (a video's
+    -- Space, K, J and L) reach it as pressed, a letter with Shift as
+    -- its capital.
+    local send = fn(e: KeyEvent, down: boolean) -> boolean
+      local page = browser.tab().page
+      if page == nil then
+        return false
+      end
+      local character = single(e) or e.key == "space"
+      if character and browser.pageTyping() then
+        return true
+      end
+      local name = e.key
+      if single(e) and e.shift then
+        name = String.upper(name)
+      end
+      return page!.key(name, down, e.ctrl, e.shift, e.alt, e.meta)
+    end
+    return Focus(
+      child: child,
+      node: PageView.node,
+      wantsText: browser.pageTyping(),
+      onText: fn(typed: string) -> boolean
+        local page = browser.tab().page
+        if page != nil then
+          page!.text(typed)
+        end
+        return true
+      end,
+      onKeyDown: fn(e: KeyEvent) -> boolean
+        return send(e, true)
+      end,
+      onKeyUp: fn(e: KeyEvent) -> boolean
+        return send(e, false)
+      end,
+      onFocusChange: fn(gained: boolean)
+        local page = browser.tab().page
+        if page != nil then
+          page!.focus(gained)
+        end
+      end
+    )
+  end
+
+  -- The tab's last frame filling the box, as Safari's overview has them:
+  -- scaled to cover it, from the page's top and centred across, what is
+  -- past the box left to the card that clips it; the start page's colour
+  -- where it has none.
+  static fn paintPicture(tab: Tab, x: float, y: float, w: float, h: float) -> nil
+    local picture = tab.picture
+    if picture == nil then
+      Look.start.apply()
+      Graphics.rectangle("fill", x, y, w, h)
+      return
+    end
+    local pw = picture!.getWidth() as float
+    local ph = picture!.getHeight() as float
+    if pw <= 0.0 or ph <= 0.0 then
+      return
+    end
+    local scale = Math.max(w / pw, h / ph)
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.draw(picture!, x + (w - pw * scale) / 2.0, y, 0.0, scale, scale)
+  end
+end

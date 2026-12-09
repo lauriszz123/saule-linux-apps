@@ -1,0 +1,121 @@
+-- Every tab at once, as Safari on an iPad shows them: a grid of cards,
+-- each the tab's page as it was last drawn under its title, the one
+-- shown ringed. A card tapped is shown; its × closes it. + makes a new
+-- tab, Done goes back to the one shown.
+
+from uikit import *
+from model import Browser, Tab
+from Look import Look
+from PageView import PageView
+
+export class TabOverview extends View
+  browser: Browser
+  width: float
+
+  fn init(browser: Browser, width: float, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.width = width
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local width = Math.max(self.width, 300.0)
+    local columns = 2
+    if width >= 900.0 then
+      columns = 4
+    elseif width >= 600.0 then
+      columns = 3
+    end
+    local gap = 22.0
+    local across = columns as float
+    local cardWidth = (width - gap * (across + 1.0)) / across
+    local aspect = 1.3
+    if browser.width > 0 and browser.height > 0 then
+      aspect = Math.clamp((browser.height as float) / (browser.width as float), 0.6, 1.6)
+    end
+    local pictureHeight = cardWidth * aspect * 0.8
+
+    local cards: table<View> = {}
+    for i = 1, #browser.tabs do
+      Table.insert(cards, TabOverview.card(browser, i, cardWidth, pictureHeight))
+    end
+    local rows: table<View> = {}
+    local i = 1
+    while i <= #cards do
+      local row: table<View> = {}
+      for j = i, Math.min(i + columns - 1, #cards) do
+        Table.insert(row, cards[j])
+      end
+      Table.insert(rows, HStack(alignment: StackAlignment.Leading, spacing: gap, children: row))
+      i += columns
+    end
+    local grid = VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, spacing: gap, children: rows)
+
+    local done = GestureArea(
+      child: Text("Done").font(Look.textSize + 2.0).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0)),
+      onTap: fn()
+        browser.overview = false
+        browser.touch()
+      end
+    )
+    local add = GestureArea(
+      child: Icon(Icons.add, size: Look.glyph + 2.0, color: Look.accent).frame(width: Look.button, height: Look.button),
+      onTap: fn()
+        browser.newTab()
+      end
+    )
+    local count = #browser.tabs .. " Tabs"
+    if #browser.tabs == 1 then
+      count = "1 Tab"
+    end
+    local bar = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      Spacer().frame(width: Look.button + 70.0)
+      Spacer()
+      Text(count).font(Look.textSize + 2.0).foregroundStyle(Look.text)
+      Spacer()
+      show(add)
+      show(done)
+    end
+    local page = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fill, spacing: 0.0) do
+      bar.padding(insets: EdgeInsets.symmetric(horizontal: 10.0)).frame(height: Look.barHeight)
+      ScrollView(child: grid.padding(insets: EdgeInsets.symmetric(horizontal: gap, vertical: gap))).expanded()
+    end
+    return page.background(Look.start)
+  end
+
+  static fn card(browser: Browser, index: integer, width: float, pictureHeight: float) -> View
+    local tab = browser.tabs[index]
+    local close = GestureArea(
+      child: Icon(Icons.close, size: Look.smallSize + 4.0, color: Look.dimText).frame(width: 30.0, height: 30.0),
+      onTap: fn()
+        browser.closeTab(index)
+      end
+    )
+    local head = HStack(alignment: StackAlignment.Center, spacing: 4.0) do
+      show(close)
+      Text(tab.label()).font(Look.smallSize + 1.0).foregroundStyle(Look.text).lineLimit(1).expanded()
+      Spacer().frame(width: 8.0)
+    end
+    local picture = Canvas(painter: fn(x: float, y: float, w: float, h: float)
+      PageView.paintPicture(tab, x, y, w, h)
+    end, width: width, height: pictureHeight)
+    local body = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
+      head.frame(height: 32.0).background(Look.card)
+      show(picture)
+    end
+    local ring = Look.edge
+    if index == browser.current then
+      ring = Look.accent
+    end
+    return GestureArea(
+      child: body.frame(width: width).clipped().background(Look.card, 12.0, border: ring),
+      onTap: fn()
+        browser.select(index)
+        browser.overview = false
+        browser.touch()
+      end,
+      key: "card:" .. tab.id
+    )
+  end
+end

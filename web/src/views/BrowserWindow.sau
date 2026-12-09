@@ -1,0 +1,301 @@
+-- Web's window: the bar and the tabs along the top, the page under
+-- them (or a new tab's start page), and over them what comes and goes:
+-- the suggestions while an address is typed, Find on Page, a page's
+-- question, its list to choose from, the menu of a link held down, and
+-- every tab at once.
+--
+-- The keys:
+--
+--   Ctrl+L            the address field
+--   Ctrl+T, Ctrl+W    a new tab, close the tab
+--   Ctrl+Tab          the next tab (with Shift, the one before)
+--   Ctrl+R            reload
+--   Ctrl+F            Find on Page
+--   Alt+Left, Right   back, forward
+--   Ctrl+= - 0        zoom in, out, actual size
+--   Escape            stop typing an address, or stop loading
+
+import shine
+from uikit import *
+from model import Browser
+from Look import Look
+from WebBar import WebBar
+from TabStrip import TabStrip
+from PageView import PageView
+from StartPage import StartPage
+from Suggestions import Suggestions
+from TabOverview import TabOverview
+from FindBar import FindBar
+from QuestionSheet import QuestionSheet
+from AddressField import AddressField
+
+export class BrowserWindow extends View
+  browser: Browser
+
+  fn init(browser: Browser, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local browser = self.browser
+    browser.turn()
+    local bag: table = el.data.scratch
+    if el.size.width != ((bag.width as float?) ?? 0.0) then
+      bag.width = el.size.width
+      el.markNeedsBuild()
+    end
+    if browser.changes() then
+      el.markNeedsBuild()
+    end
+    local title = browser.tab().title
+    if title == "" then
+      title = "Web"
+    end
+    if title != (bag.title as string?) then
+      bag.title = title
+      Window.setTitle(title)
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local width = context.element().size.width
+    if width <= 0.0 then
+      width = 1024.0
+    end
+    BrowserWindow.speak(context, browser)
+
+    if browser.overview then
+      return Focus(child: TabOverview(browser, width), global: true, tabStop: false, onKeyDown: fn(e: KeyEvent) -> boolean
+        if e.key == "escape" then
+          browser.overview = false
+          browser.touch()
+          return true
+        end
+        return BrowserWindow.keys(browser, e)
+      end)
+    end
+
+    local tab = browser.tab()
+    local content: View = StartPage(browser, width, key: "start")
+    if not tab.blank() and not browser.waiting and browser.problem == "" then
+      content = PageView.keyed(browser, PageView(browser, key: "page"))
+    end
+    local layers: table<View> = {content}
+    if tab.crashed != "" and not tab.blank() then
+      Table.insert(layers, BrowserWindow.crashed(browser, tab.crashed))
+    end
+    if browser.editing and String.trim(browser.typed) != "" then
+      local fieldWidth = Look.fieldWidth(width)
+      Table.insert(layers, Positioned(child: Suggestions(browser, fieldWidth), top: 6.0, left: (width - fieldWidth) / 2.0))
+    end
+
+    local column: table<View> = {}
+    if not browser.fullscreen then
+      Table.insert(column, WebBar(browser, width, fn()
+        BrowserWindow.pageMenu(context, browser, width)
+      end))
+      if #browser.tabs > 1 then
+        Table.insert(column, TabStrip(browser))
+      end
+      Table.insert(column, Spacer().frame(height: 1.0).background(Look.hairline))
+    end
+    Table.insert(column, ZStack(children: layers).expanded())
+    if browser.finding and not browser.fullscreen then
+      Table.insert(column, FindBar(browser))
+    end
+    local window: View = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fill, spacing: 0.0, children: column)
+
+    local question = browser.question
+    if question != nil then
+      window = ZStack(children: {window, QuestionSheet(browser, question!)})
+    end
+
+    return Focus(child: window, global: true, tabStop: false, onKeyDown: fn(e: KeyEvent) -> boolean
+      return BrowserWindow.keys(browser, e)
+    end)
+  end
+
+  -- What waits to be said or chosen, put up over the window once: a
+  -- notice, a page's list, the menu of a link held down.
+  static fn speak(context: BuildContext, browser: Browser) -> nil
+    if browser.notice != "" then
+      showToast(context, browser.notice)
+      browser.notice = ""
+    end
+    local choices = browser.choices
+    if choices != nil then
+      browser.choices = nil
+      local items: table<MenuItem> = {}
+      for i = 1, #choices!.items do
+        local item = choices!.items[i]
+        local mark = String.sub(item, 1, 1)
+        local label = String.sub(item, 2, String.len(item))
+        local index = i
+        Table.insert(items, MenuItem(label, fn()
+          browser.choose(index)
+        end, enabled: mark != "h" and mark != "d", checked: mark == "s"))
+      end
+      local origin = BrowserWindow.pageOrigin(context, browser)
+      showMenu(context, origin.dx + choices!.x, origin.dy + choices!.y + choices!.height, items: items, width: Math.max(choices!.width, 180.0))
+    end
+    if browser.link != "" then
+      local link = browser.link
+      browser.link = ""
+      local origin = absoluteOf(context.element())
+      local items: table<MenuItem> = {
+        MenuItem("Open in New Tab", fn()
+          browser.openTab(link, false)
+        end),
+        MenuItem("Open in Background", fn()
+          browser.openTab(link, true)
+        end),
+        MenuItem("Copy Link", fn()
+          Clipboard.set(link)
+        end),
+      }
+      local x = origin.dx + context.element().size.width / 2.0 - 110.0
+      showMenu(context, x, origin.dy + Look.barHeight * 2.0, items: items, width: 220.0)
+    end
+  end
+
+  -- Where the page's top left is on the screen: under the bars.
+  static fn pageOrigin(context: BuildContext, browser: Browser) -> Offset
+    local origin = absoluteOf(context.element())
+    local top = 0.0
+    if not browser.fullscreen then
+      top = Look.barHeight + 1.0
+      if #browser.tabs > 1 then
+        top += Look.stripHeight
+      end
+    end
+    return Offset(origin.dx, origin.dy + top)
+  end
+
+  -- The "aA" menu at the left of the address field.
+  static fn pageMenu(context: BuildContext, browser: Browser, width: float) -> nil
+    local page = browser.tab().page
+    local items: table<MenuItem> = {
+      MenuItem("Find on Page", fn()
+        browser.showFind(true)
+      end, enabled: page != nil),
+      MenuItem("Zoom In", fn()
+        BrowserWindow.zoom(browser, 1.1)
+      end, enabled: page != nil),
+      MenuItem("Zoom Out", fn()
+        BrowserWindow.zoom(browser, 1.0 / 1.1)
+      end, enabled: page != nil),
+      MenuItem("Actual Size", fn()
+        BrowserWindow.zoom(browser, 0.0)
+      end, enabled: page != nil),
+      MenuItem("Copy Link", fn()
+        Clipboard.set(browser.tab().address)
+      end, enabled: not browser.tab().blank()),
+      MenuItem("Clear History", fn()
+        browser.history.clear()
+        browser.say("History cleared.")
+      end),
+    }
+    local origin = absoluteOf(context.element())
+    local left = origin.dx + (width - Look.barFieldWidth(width)) / 2.0
+    showMenu(context, left, origin.dy + Look.barHeight - 4.0, items: items, width: 220.0)
+  end
+
+  -- The page zoomed by `by` (0, back to its size).
+  static fn zoom(browser: Browser, by: float) -> nil
+    local page = browser.tab().page
+    if page == nil then
+      return
+    end
+    if by == 0.0 then
+      page!.setZoom(1.0)
+    else
+      page!.setZoom(Math.clamp(page!.zoom * by, 0.5, 3.0))
+    end
+  end
+
+  -- The page stopped: why, and a way to load it again.
+  static fn crashed(browser: Browser, why: string) -> View
+    local reload = GestureArea(
+      child: Text("Reload Webpage").font(Look.textSize).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0)),
+      onTap: fn()
+        browser.reloadOrStop()
+        browser.touch()
+      end
+    )
+    local column = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 10.0) do
+      Text(why).font(Look.textSize + 2.0).foregroundStyle(Look.text)
+      show(reload)
+    end
+    return column.centered().background(Look.start)
+  end
+
+  -- The window's keys (see the top of the file).
+  static fn keys(browser: Browser, e: KeyEvent) -> boolean
+    if e.key == "escape" then
+      if browser.editing then
+        browser.stopEditing()
+        return true
+      end
+      if browser.finding then
+        browser.showFind(false)
+        return true
+      end
+      local page = browser.tab().page
+      if page != nil and page!.loading then
+        page!.stop()
+        return true
+      end
+      return false
+    end
+    if e.alt and not e.command() then
+      if e.key == "left" then
+        browser.back()
+        return true
+      elseif e.key == "right" then
+        browser.forward()
+        return true
+      end
+      return false
+    end
+    if not e.command() then
+      return false
+    end
+    match e.key
+      case "l" then
+        browser.edit()
+        AddressField.node.requestFocus()
+      case "t" then
+        browser.newTab()
+      case "w" then
+        browser.closeTab(browser.current)
+      case "r" then
+        browser.reloadOrStop()
+      case "f" then
+        browser.showFind(true)
+      case "tab" then
+        local count = #browser.tabs
+        if e.shift then
+          browser.select((browser.current - 2 + count) % count + 1)
+        else
+          browser.select(browser.current % count + 1)
+        end
+      case "=" then
+        BrowserWindow.zoom(browser, 1.1)
+      case "+" then
+        BrowserWindow.zoom(browser, 1.1)
+      case "-" then
+        BrowserWindow.zoom(browser, 1.0 / 1.1)
+      case "0" then
+        BrowserWindow.zoom(browser, 0.0)
+      case _ then
+        return false
+    end
+    return true
+  end
+end

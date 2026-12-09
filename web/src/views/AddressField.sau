@@ -1,0 +1,138 @@
+-- The address field at the middle of the bar, as Safari's on an iPad:
+--
+--   ( aA     🔒 en.wikipedia.org      ↻ )
+--   ═══════════════                         ← how far the page loaded
+--
+-- The site alone while it is looked at; tapped, the whole address (or
+-- what was searched for), chosen, to type over, with Cancel beside it.
+
+from uikit import *
+from model import Address, Browser
+from Look import Look
+from Glyph import Glyph
+
+export class AddressField extends View
+  browser: Browser
+  width: float
+  onMenu: Action
+
+  -- The field's keyboard, so that Ctrl+L can give it.
+  static node: FocusNode = FocusNode()
+
+  fn init(browser: Browser, width: float, onMenu: Action, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.width = width
+    self.onMenu = onMenu
+  end
+
+  fn body(context: BuildContext) -> View
+    if self.browser.editing then
+      return self.typing()
+    end
+    return self.showing()
+  end
+
+  local fn showing() -> View
+    local browser = self.browser
+    local tab = browser.tab()
+    local page = tab.page
+    local loading = page != nil and page!.loading
+    local secure = page != nil and page!.secure
+
+    local said = Address.searched(tab.address)
+    if said == "" then
+      said = Address.site(tab.address)
+    end
+    if said == "" then
+      said = "Search or enter website name"
+    end
+    local ink = Look.text
+    if tab.blank() then
+      ink = Look.dimText
+    end
+    -- Cut short, with an ellipsis, to the room between "aA" and the
+    -- reload button (and the lock): a tablet upright has a narrow field.
+    local room = self.width - 2.0 * Look.button - 8.0
+    if secure then
+      room -= Look.textSize + 5.0
+    end
+    said = TextStyle(ink, Look.textSize).truncated(said, room)
+
+    local middle = HStack(alignment: StackAlignment.Center, spacing: 5.0) do
+      Spacer()
+      if secure then
+        Icon(Icons.lock, size: Look.textSize, color: Look.dimText)
+      end
+      Text(said).font(Look.textSize).foregroundStyle(ink).lineLimit(1)
+      Spacer()
+    end
+    local middleTap = GestureArea(child: middle, onTap: fn()
+      browser.edit()
+      AddressField.node.requestFocus()
+    end)
+
+    local reload = Glyph(Icons.refresh, fn()
+      browser.reloadOrStop()
+    end, enabled: page != nil, size: Look.glyph - 4.0, colour: Look.text)
+    if loading then
+      reload = Glyph(Icons.close, fn()
+        browser.reloadOrStop()
+      end, size: Look.glyph - 4.0, colour: Look.text)
+    end
+    local menu = GestureArea(
+      child: Text("aA").font(Look.textSize).foregroundStyle(Look.text).centered().frame(width: Look.button, height: Look.fieldHeight),
+      onTap: self.onMenu
+    )
+
+    local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
+      show(menu)
+      middleTap.expanded()
+      show(reload.frame(width: Look.button, height: Look.fieldHeight))
+    end
+
+    local layers: table<View> = {row.frame(width: self.width, height: Look.fieldHeight)}
+    if loading then
+      local done = Math.clamp(page!.progress, 0.08, 1.0)
+      local line = Spacer().frame(width: (self.width - 16.0) * done, height: 2.0).background(Look.accent, 1.0)
+      Table.insert(layers, Positioned(child: line, left: 8.0, bottom: 0.0))
+    end
+    return ZStack(children: layers).frame(width: self.width, height: Look.fieldHeight).background(Look.field, Look.fieldHeight * 0.3)
+  end
+
+  local fn typing() -> View
+    local browser = self.browser
+    local field = TextField(
+      value: browser.typed,
+      placeholder: "Search or enter website name",
+      style: TextStyle(Look.text, Look.textSize),
+      placeholderStyle: TextStyle(Look.dimText, Look.textSize),
+      background: Look.field,
+      border: Color(0.0, 0.0, 0.0, 0.0),
+      focusBorder: Look.accent,
+      padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0),
+      radius: Look.fieldHeight * 0.3,
+      autofocus: true,
+      selectOnFocus: true,
+      node: AddressField.node,
+      onChanged: fn(text: string)
+        browser.typed = text
+        browser.touch()
+      end,
+      onSubmitted: fn(text: string)
+        browser.go(text)
+      end,
+      key: "typing"
+    )
+    local cancel = GestureArea(
+      child: Text("Cancel").font(Look.textSize).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 8.0)),
+      onTap: fn()
+        browser.stopEditing()
+      end
+    )
+    return HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+      field.frame(width: self.width, height: Look.fieldHeight)
+      show(cancel)
+    end
+  end
+end

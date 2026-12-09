@@ -1,0 +1,113 @@
+-- What a new tab shows, as Safari's start page: the favourites, then
+-- the sites visited most, each a tile with its letter and its name.
+--
+--   Favorites
+--   [G]  [W]  [Y]
+--   Google  Wikipedia  YouTube
+--
+--   Frequently Visited
+--   ...
+
+from uikit import *
+from model import Address, Browser
+from Look import Look
+
+export class StartPage extends View
+  browser: Browser
+  width: float
+
+  static tileSize: float = Touch.pick(64.0, 76.0)
+  static cellWidth: float = Touch.pick(92.0, 108.0)
+
+  fn init(browser: Browser, width: float, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.width = width
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local width = Math.max(self.width, 200.0)
+    local columns = Math.max(Math.floor((Math.min(width, 760.0) - 40.0) / StartPage.cellWidth), 2)
+    local across = columns as float
+
+    local favourites: table<View> = {}
+    for favourite in browser.favorites.all do
+      Table.insert(favourites, StartPage.tile(browser, favourite.title, favourite.address))
+    end
+    local frequent: table<View> = {}
+    for visit in browser.history.frequent(columns * 2) do
+      local name = visit.title
+      if name == "" then
+        name = Address.site(visit.address)
+      end
+      Table.insert(frequent, StartPage.tile(browser, name, visit.address))
+    end
+
+    local sections: table<View> = {}
+    local note = browser.problem
+    if note == "" and browser.waiting then
+      note = "Web is being installed. Pages open once it's ready."
+    end
+    if note != "" then
+      Table.insert(sections, Text(note).font(Look.textSize).foregroundStyle(Look.dimText))
+    end
+    if #favourites > 0 then
+      Table.insert(sections, StartPage.heading("Favorites"))
+      Table.insert(sections, StartPage.grid(favourites, columns))
+    end
+    if #frequent > 0 then
+      Table.insert(sections, StartPage.heading("Frequently Visited"))
+      Table.insert(sections, StartPage.grid(frequent, columns))
+    end
+    local column = VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, spacing: 14.0, children: sections)
+    local inset = EdgeInsets.symmetric(horizontal: Math.max((width - across * StartPage.cellWidth) / 2.0, 20.0), vertical: 36.0)
+    return ScrollView(child: column.padding(insets: inset)).background(Look.start)
+  end
+
+  static fn heading(title: string) -> View
+    return Text(title).font(20.0).foregroundStyle(Look.text).padding(insets: EdgeInsets.symmetric(horizontal: 6.0))
+  end
+
+  -- `cells` in rows of `columns`.
+  static fn grid(cells: table<View>, columns: integer) -> View
+    local rows: table<View> = {}
+    local i = 1
+    while i <= #cells do
+      local row: table<View> = {}
+      for j = i, Math.min(i + columns - 1, #cells) do
+        Table.insert(row, cells[j])
+      end
+      Table.insert(rows, HStack(alignment: StackAlignment.Leading, spacing: 0.0, children: row))
+      i += columns
+    end
+    return VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, spacing: 12.0, children: rows)
+  end
+
+  -- A site's tile: the first letter of its name on a rounded square,
+  -- the name under it.
+  static fn tile(browser: Browser, name: string, address: string) -> View
+    local site = Address.site(address)
+    local letter = String.upper(String.sub(site, 1, 1))
+    if letter == "" then
+      letter = "•"
+    end
+    local square = Text(letter).font(StartPage.tileSize * 0.42).foregroundStyle(Look.accent)
+      .centered()
+      .frame(width: StartPage.tileSize, height: StartPage.tileSize)
+      .background(Look.tile, StartPage.tileSize * 0.22)
+    local label = Text(name).font(Look.smallSize).foregroundStyle(Look.text).lineLimit(2)
+      .multilineTextAlignment(TextAlign.Center)
+    local cell = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 6.0) do
+      show(square)
+      label.frame(width: StartPage.cellWidth - 12.0)
+    end
+    return GestureArea(
+      child: cell.frame(width: StartPage.cellWidth),
+      onTap: fn()
+        browser.load(address)
+      end,
+      key: "tile:" .. address
+    )
+  end
+end

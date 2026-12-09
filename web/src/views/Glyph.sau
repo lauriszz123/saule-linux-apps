@@ -1,0 +1,57 @@
+-- A button that is a picture alone, as Safari's bar has them: the icon
+-- in the accent colour, dimmed where it does nothing now.
+
+from uikit import *
+from Look import Look
+
+export class Glyph extends View
+  icon: integer
+  action: Action
+  enabled: boolean
+  size: float
+  colour: Color?
+
+  fn init(icon: integer, action: Action, enabled: boolean = true, size: float = 0.0, colour: Color? = nil, key: string? = nil)
+    self.super(key)
+    self.icon = icon
+    self.action = action
+    self.enabled = enabled
+    self.size = size
+    self.colour = colour
+  end
+
+  fn body(context: BuildContext) -> View
+    local size = self.size
+    if size <= 0.0 then
+      size = Look.glyph
+    end
+    local colour = self.colour ?? Look.accent
+    if not self.enabled then
+      colour = Look.faintText
+    end
+    local action = self.action
+    local enabled = self.enabled
+    local pressed = context.data().pressed == true
+    local icon = Icon(self.icon, size: size, color: colour).frame(width: Look.button, height: Look.button)
+    local faded = 1.0
+    if pressed then
+      faded = 0.4
+    end
+    return GestureArea(
+      child: icon.opacity(faded),
+      onTapDown: fn()
+        context.data().pressed = true
+        context.markNeedsBuild()
+      end,
+      onTapUp: fn()
+        context.data().pressed = false
+        context.markNeedsBuild()
+      end,
+      onTap: fn()
+        if enabled then
+          action()
+        end
+      end
+    )
+  end
+end

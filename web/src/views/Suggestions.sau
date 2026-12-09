@@ -1,0 +1,61 @@
+-- What is offered under the address field while it is typed in: the
+-- search for what was typed, then pages visited that match it.
+--
+--   🔍 saule linux                      Google Search
+--   ─────────────────────────────────
+--   Saule Linux — Home
+--   saulelinux.org
+
+from uikit import *
+from model import Address, Browser
+from Look import Look
+
+export class Suggestions extends View
+  browser: Browser
+  width: float
+
+  fn init(browser: Browser, width: float, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.width = width
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local typed = String.trim(browser.typed)
+    local rows: table<View> = {}
+    if typed == "" then
+      return Spacer().frame(width: 1.0, height: 1.0)
+    end
+    local search = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      Icon(Icons.search, size: Look.glyph - 4.0, color: Look.dimText)
+      Text(typed).font(Look.textSize).foregroundStyle(Look.text).lineLimit(1).expanded()
+      Text("Google Search").font(Look.smallSize).foregroundStyle(Look.dimText)
+    end
+    Table.insert(rows, Suggestions.row(search, fn()
+      browser.load(Address.searchPrefix .. Address.encode(typed))
+    end))
+    local visits = browser.history.matching(typed, 6)
+    for visit in visits do
+      local title = visit.title
+      if title == "" then
+        title = Address.site(visit.address)
+      end
+      local address = visit.address
+      local line = VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, spacing: 2.0) do
+        Text(title).font(Look.textSize).foregroundStyle(Look.text).lineLimit(1)
+        Text(Address.site(address)).font(Look.smallSize).foregroundStyle(Look.dimText).lineLimit(1)
+      end
+      Table.insert(rows, Suggestions.row(line, fn()
+        browser.load(address)
+      end))
+    end
+    local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0, children: rows)
+    return list.frame(width: self.width).background(Look.card, 12.0, border: Look.edge)
+  end
+
+  static fn row(content: View, chosen: Action) -> View
+    local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: Touch.pick(8.0, 12.0))
+    return GestureArea(child: content.padding(insets: inset), onTap: chosen)
+  end
+end

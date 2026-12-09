@@ -1,0 +1,29 @@
+--[[
+Web: pages from the internet, as Safari shows them on an iPad. The pages
+are drawn by WPE WebKit, in this process, through `webengine`
+(saule-linux's `web/`); everything round them is uikit.
+
+  saule run .              the tabs open when it was last closed
+  saule run . ADDRESS      that address, in a new tab
+
+    model   the tabs (Tab), the browser that holds them and gives the
+            engine its turn (Browser), what is typed made an address
+            (Address), history, favourites, and the files they are kept
+            in (Kept)
+    views   the window: the bar with the address field, the tabs under
+            it, the page (PageView) or a new tab's start page, the tabs
+            all at once (TabOverview), Find on Page, a page's questions
+]]
+
+from WebApp import WebApp
+from "wmapi" import SystemLook
+from views import Look
+
+class Main
+  static fn main()
+    SystemLook.listen(fn()
+      Look.follow()
+    end)
+    WebApp().run()
+  end
+end

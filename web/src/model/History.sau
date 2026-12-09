@@ -1,0 +1,134 @@
+-- The pages visited: each address once, with its title, how many times
+-- and when last, newest first. What the address field suggests and the
+-- start page's Frequently Visited come from it.
+
+from Kept import Kept
+
+export class Visit
+  address: string
+  title: string
+  count: integer
+  last: integer
+
+  fn init(address: string, title: string, count: integer = 1, last: integer = 0)
+    self.address = address
+    self.title = title
+    self.count = count
+    self.last = last
+  end
+end
+
+export class History
+  visits: table<Visit>
+  -- The most kept: older visits beyond it are forgotten.
+  static most: integer = 2000
+  local dirty: boolean
+
+  fn init()
+    self.visits = {}
+    self.dirty = false
+    for row in Kept.read("history.tsv") do
+      if #row >= 4 then
+        local count = (row[3] as integer?) ?? 1
+        local last = (row[4] as integer?) ?? 0
+        Table.insert(self.visits, Visit(row[1], row[2], count, last))
+      end
+    end
+  end
+
+  -- A page finished loading: it was visited.
+  fn visited(address: string, title: string) -> nil
+    if address == "" or String.starts(address, "about:") then
+      return
+    end
+    local now = Os.time()
+    for i = 1, #self.visits do
+      local visit = self.visits[i]
+      if visit.address == address then
+        visit.count += 1
+        visit.last = now
+        if title != "" then
+          visit.title = title
+        end
+        Table.remove(self.visits, i)
+        Table.insert(self.visits, visit, 1)
+        self.dirty = true
+        return
+      end
+    end
+    Table.insert(self.visits, Visit(address, title, 1, now), 1)
+    while #self.visits > History.most do
+      Table.remove(self.visits)
+    end
+    self.dirty = true
+  end
+
+  -- A page's title came after it loaded.
+  fn titled(address: string, title: string) -> nil
+    for visit in self.visits do
+      if visit.address == address then
+        if visit.title != title and title != "" then
+          visit.title = title
+          self.dirty = true
+        end
+        return
+      end
+    end
+  end
+
+  -- Up to `most` visits whose address or title has `typed` in it, the
+  -- ones visited most first.
+  fn matching(typed: string, most: integer) -> table<Visit>
+    local wanted = String.lower(String.trim(typed))
+    local found: table<Visit> = {}
+    if wanted == "" then
+      return found
+    end
+    for visit in self.visits do
+      local site = String.lower(visit.address)
+      if String.contains(site, wanted) or String.contains(String.lower(visit.title), wanted) then
+        Table.insert(found, visit)
+      end
+    end
+    Table.sort(found, (a: Visit, b: Visit) => a.count > b.count or (a.count == b.count and a.last > b.last))
+    while #found > most do
+      Table.remove(found)
+    end
+    return found
+  end
+
+  -- The sites visited most, one visit each, for the start page.
+  fn frequent(most: integer) -> table<Visit>
+    local sorted: table<Visit> = {}
+    for visit in self.visits do
+      if visit.count >= 2 then
+        Table.insert(sorted, visit)
+      end
+    end
+    Table.sort(sorted, (a: Visit, b: Visit) => a.count > b.count)
+    while #sorted > most do
+      Table.remove(sorted)
+    end
+    return sorted
+  end
+
+  fn clear() -> nil
+    self.visits = {}
+    self.dirty = true
+    self.save()
+  end
+
+  -- Written when something changed since it last was.
+  fn save() -> nil
+    if not self.dirty then
+      return
+    end
+    local rows: table<table<string>> = {}
+    for visit in self.visits do
+      Table.insert(rows, {visit.address, visit.title, tostring(visit.count), tostring(visit.last)})
+    end
+    if Kept.write("history.tsv", rows) then
+      self.dirty = false
+    end
+  end
+end

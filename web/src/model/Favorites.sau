@@ -1,0 +1,74 @@
+-- The pages kept on the start page, in the order they were added.
+
+from Kept import Kept
+
+export class Favorite
+  title: string
+  address: string
+
+  fn init(title: string, address: string)
+    self.title = title
+    self.address = address
+  end
+end
+
+export class Favorites
+  all: table<Favorite>
+
+  fn init()
+    self.all = {}
+    local rows = Kept.read("favorites.tsv")
+    if #rows == 0 and not Os.exists(Kept.folder() .. "/favorites.tsv") then
+      self.all = {
+        Favorite("Google", "https://www.google.com/"),
+        Favorite("Wikipedia", "https://www.wikipedia.org/"),
+        Favorite("YouTube", "https://www.youtube.com/"),
+      }
+      return
+    end
+    for row in rows do
+      if #row >= 2 then
+        Table.insert(self.all, Favorite(row[1], row[2]))
+      end
+    end
+  end
+
+  fn has(address: string) -> boolean
+    for favorite in self.all do
+      if favorite.address == address then
+        return true
+      end
+    end
+    return false
+  end
+
+  fn add(title: string, address: string) -> nil
+    if address == "" or self.has(address) then
+      return
+    end
+    local name = title
+    if name == "" then
+      name = address
+    end
+    Table.insert(self.all, Favorite(name, address))
+    self.save()
+  end
+
+  fn remove(address: string) -> nil
+    for i = 1, #self.all do
+      if self.all[i].address == address then
+        Table.remove(self.all, i)
+        self.save()
+        return
+      end
+    end
+  end
+
+  fn save() -> nil
+    local rows: table<table<string>> = {}
+    for favorite in self.all do
+      Table.insert(rows, {favorite.title, favorite.address})
+    end
+    Kept.write("favorites.tsv", rows)
+  end
+end

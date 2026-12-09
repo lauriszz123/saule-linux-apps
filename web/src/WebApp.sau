@@ -1,0 +1,42 @@
+-- Web as a uikit app: one window, its tabs, the pages in them.
+
+from uikit import *
+from "wmapi" import WmApp
+from model import Browser
+from views import BrowserWindow, Look
+
+export class WebApp extends App
+  browser: Browser
+
+  fn init()
+    self.super()
+    self.browser = Browser()
+    WmApp.describe("Web", Project.version, "Browse the web.")
+    local browser = self.browser
+    -- An address the app was started with, or asked to open since (a
+    -- link opened in another app): in a new tab, shown.
+    local first = Os.args()[1] ?? ""
+    if first != "" then
+      browser.openTab(first)
+    end
+    WmApp.onOpen(fn(arguments: table<string>)
+      local address = arguments[1] ?? ""
+      if address != "" then
+        browser.openTab(address)
+      end
+    end)
+  end
+
+  fn body() -> Scene
+    return WindowGroup(
+      title: "Web",
+      width: 1024,
+      height: 720,
+      backgroundOf: fn() -> Color
+        return Look.window
+      end
+    ) do
+      BrowserWindow(self.browser)
+    end
+  end
+end

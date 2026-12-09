@@ -1,0 +1,69 @@
+-- Find on Page, along the foot of the window as Safari has it:
+--
+--   [ 🔍 saule        ]   3 matches          ⌃  ⌄    Done
+
+from uikit import *
+from model import Browser
+from Look import Look
+from Glyph import Glyph
+
+export class FindBar extends View
+  browser: Browser
+
+  fn init(browser: Browser, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local field = TextField(
+      value: browser.sought,
+      placeholder: "Find on Page",
+      style: TextStyle(Look.text, Look.textSize),
+      placeholderStyle: TextStyle(Look.dimText, Look.textSize),
+      background: Look.field,
+      border: Color(0.0, 0.0, 0.0, 0.0),
+      focusBorder: Look.accent,
+      padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0),
+      radius: 8.0,
+      autofocus: true,
+      onChanged: fn(text: string)
+        browser.findOnPage(text)
+      end,
+      onSubmitted: fn(text: string)
+        browser.findOnPage(text)
+      end,
+      key: "find"
+    )
+    local said = ""
+    if browser.found == 0 then
+      said = "Not found"
+    elseif browser.found == 1 then
+      said = "1 match"
+    elseif browser.found > 1 then
+      said = browser.found .. " matches"
+    end
+    local up = Glyph(Icons.expandLess, fn()
+      browser.findOnPage(browser.sought, true)
+    end, enabled: browser.found > 0)
+    local down = Glyph(Icons.expandMore, fn()
+      browser.findOnPage(browser.sought, false)
+    end, enabled: browser.found > 0)
+    local done = GestureArea(
+      child: Text("Done").font(Look.textSize).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 10.0)),
+      onTap: fn()
+        browser.showFind(false)
+      end
+    )
+    local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      field.frame(width: 260.0, height: Look.fieldHeight)
+      Text(said).font(Look.smallSize + 1.0).foregroundStyle(Look.dimText)
+      Spacer()
+      show(up)
+      show(down)
+      show(done)
+    end
+    return row.padding(insets: EdgeInsets.symmetric(horizontal: 12.0)).frame(height: Look.barHeight).background(Look.bar)
+  end
+end

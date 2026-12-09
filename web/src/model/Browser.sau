@@ -1,0 +1,583 @@
+-- The browser: its tabs, the engine (`webengine`, WPE WebKit in this
+-- process) they are pages of, and what the window shows over them: the
+-- address being typed, the overview of the tabs, a page's question.
+--
+-- The engine is given its turn each time round the app's loop (`turn`):
+-- its files are among what the loop waits on (uikit's `AppLoop.wakeOn`),
+-- so a page that has something to do wakes the app.
+
+import shine
+import webengine
+from uikit import AppLoop
+from Address import Address
+from Favorites import Favorites
+from History import History
+from Kept import Kept
+from Tab import Tab
+
+-- A page's question: an alert, a yes or no, a line to type, or whether
+-- to leave a page with changes.
+export class PageQuestion
+  kind: string
+  message: string
+  text: string
+
+  fn init(kind: string, message: string, text: string)
+    self.kind = kind
+    self.message = message
+    self.text = text
+  end
+end
+
+-- A page's list to choose from (an HTML `<select>`), under the box it
+-- was opened from, in the page's points.
+export class PageChoices
+  x: float
+  y: float
+  width: float
+  height: float
+  -- Each item's label after its kind: "h" a group's heading, "d" off,
+  -- "s" the one chosen, "-" any other.
+  items: table<string>
+
+  fn init(x: float, y: float, width: float, height: float, items: table<string>)
+    self.x = x
+    self.y = y
+    self.width = width
+    self.height = height
+    self.items = items
+  end
+end
+
+export class Browser
+  tabs: table<Tab>
+  current: integer
+  history: History
+  favorites: Favorites
+
+  -- Whether the engine started, and draws with the GPU.
+  started: boolean
+  gpu: boolean
+  -- Why it could not start, or "".
+  problem: string
+  -- The engine is not installed yet.
+  waiting: boolean
+  lookedAt: float
+
+  -- The address field is being typed in, and what is in it.
+  editing: boolean
+  typed: string
+  -- The tabs are shown as a grid of pictures.
+  overview: boolean
+  -- Find on Page: shown, what is looked for, how many found (-1 not yet).
+  finding: boolean
+  sought: string
+  found: integer
+
+  question: PageQuestion?
+  choices: PageChoices?
+  -- A link held down on, for its menu, or "".
+  link: string
+  -- A line said for a moment at the foot of the window, or "".
+  notice: string
+  -- A page is in full screen: the bars are hidden.
+  fullscreen: boolean
+  -- The page area, in points, and pixels a point.
+  width: integer
+  height: integer
+  scale: float
+
+  -- Something the window shows changed since `changes` was last read.
+  local changed: boolean
+
+  fn init()
+    self.tabs = {}
+    self.current = 1
+    self.history = History()
+    self.favorites = Favorites()
+    self.started = false
+    self.gpu = false
+    self.problem = ""
+    self.waiting = false
+    self.lookedAt = 0.0
+    self.editing = false
+    self.typed = ""
+    self.overview = false
+    self.finding = false
+    self.sought = ""
+    self.found = -1
+    self.question = nil
+    self.choices = nil
+    self.link = ""
+    self.notice = ""
+    self.fullscreen = false
+    self.width = 0
+    self.height = 0
+    self.scale = 1.0
+    self.changed = true
+    self.restore()
+  end
+
+  -- ---------------------------------------------------------------------
+  -- The engine
+  -- ---------------------------------------------------------------------
+
+  -- Where the engine is, as `webengine` opens it.
+  static fn engine() -> string
+    return Os.getenv("SAULE_WEB_ENGINE") ?? "/usr/lib/x86_64-linux-gnu/saule-web/libsaule-web-engine.so"
+  end
+
+  -- Started once, the first time a page is wanted. With the GPU where
+  -- Shine draws with one and the computer has a render node, unless
+  -- frames from it could not be shown last time (`cpu` in the folder).
+  fn start() -> boolean
+    if self.started or self.problem != "" then
+      return self.started
+    end
+    -- The engine is a package of its own (saule-webkit), installed in
+    -- the background after the system's first start or an update: asked
+    -- after again until it is there.
+    if not Os.exists(Browser.engine()) then
+      if not self.waiting then
+        self.waiting = true
+        self.lookedAt = Os.clock()
+        self.touch()
+      end
+      return false
+    end
+    self.waiting = false
+    local node = ""
+    local held = Os.exists(Kept.folder() .. "/cpu") or Os.getenv("SAULE_WEB_CPU") == "1"
+    if not held and Graphics.getRenderer() != "" and Os.exists("/dev/dri/renderD128") then
+      node = "/dev/dri/renderD128"
+    end
+    local data = Kept.folder() .. "/engine"
+    Os.mkdir(data, true)
+    Os.mkdir(Kept.cache(), true)
+    if not Web.start(data, Kept.cache(), Kept.downloads(), node) then
+      Io.stderr.write("web: " .. Web.problem() .. "\n")
+      self.problem = "Web pages can't be shown on this computer."
+      self.touch()
+      return false
+    end
+    self.started = true
+    self.gpu = Web.gpu()
+    AppLoop.wakeOn(fn() -> table<integer>
+      return Web.fds()
+    end, fn() -> float
+      return Web.within()
+    end)
+    return true
+  end
+
+  -- Frames from the GPU could not be shown: the processor draws them
+  -- from the next start on.
+  fn holdGpu(why: string) -> nil
+    Os.mkdir(Kept.folder(), true)
+    local file = Io.open(Kept.folder() .. "/cpu", IoMode.Write)
+    if file != nil then
+      file!.write(why .. "\n")
+      file!.close()
+    end
+    self.say("Pages will be drawn without the GPU after Web is reopened.")
+  end
+
+  -- The engine's turn: what it has waiting is done, and what the pages
+  -- said is acted on.
+  fn turn() -> nil
+    if self.waiting and Os.clock() - self.lookedAt > 3.0 then
+      -- The page view asks for its page when drawn, once it is there.
+      self.lookedAt = Os.clock()
+      if Os.exists(Browser.engine()) then
+        self.waiting = false
+        self.touch()
+      end
+    end
+    if not self.started then
+      return
+    end
+    Web.pump()
+    for i = #self.tabs, 1, -1 do
+      local tab = self.tabs[i]
+      if tab.page != nil then
+        self.hear(tab)
+      end
+    end
+  end
+
+  -- Whether the window has something new to show; asking clears it.
+  fn changes() -> boolean
+    local was = self.changed
+    self.changed = false
+    return was
+  end
+
+  fn touch() -> nil
+    self.changed = true
+  end
+
+  -- ---------------------------------------------------------------------
+  -- Tabs
+  -- ---------------------------------------------------------------------
+
+  -- A box on the shown tab's page takes typing: the screen's keyboard
+  -- is up for it.
+  fn pageTyping() -> boolean
+    return self.tab().typing
+  end
+
+  fn tab() -> Tab
+    if #self.tabs == 0 then
+      Table.insert(self.tabs, Tab())
+      self.current = 1
+    end
+    self.current = Math.max(1, Math.min(self.current, #self.tabs))
+    return self.tabs[self.current]
+  end
+
+  -- The page of the tab shown, made now if it was not yet.
+  fn shownPage() -> WebPage?
+    local tab = self.tab()
+    if tab.blank() or self.width <= 0 or self.height <= 0 then
+      return nil
+    end
+    if tab.page == nil and self.start() then
+      local page = WebPage(self.width, self.height, self.scale)
+      tab.page = page
+      tab.crashed = ""
+      page.load(tab.address)
+    end
+    return tab.page
+  end
+
+  -- A new tab, after the one shown, and shown: blank, the address field
+  -- ready for typing.
+  fn newTab() -> nil
+    Table.insert(self.tabs, Tab(), self.current + 1)
+    self.select(self.current + 1)
+    self.overview = false
+    self.edit()
+  end
+
+  -- `address` in a new tab: shown, or kept behind the one shown.
+  fn openTab(address: string, behind: boolean = false) -> nil
+    local tab = Tab()
+    tab.loadingAddress = address
+    tab.address = address
+    Table.insert(self.tabs, tab, self.current + 1)
+    if behind then
+      self.say("Opened in a new tab.")
+    else
+      self.select(self.current + 1)
+    end
+    self.saveSession()
+    self.touch()
+  end
+
+  fn select(index: integer) -> nil
+    if index < 1 or index > #self.tabs then
+      return
+    end
+    local was = self.tab()
+    if was.page != nil and index != self.current then
+      was.page!.show(false)
+    end
+    self.current = index
+    local now = self.tab()
+    if now.page != nil then
+      now.page!.show(true)
+    end
+    self.editing = false
+    self.finding = false
+    self.choices = nil
+    self.saveSession()
+    self.touch()
+  end
+
+  fn closeTab(index: integer) -> nil
+    if index < 1 or index > #self.tabs then
+      return
+    end
+    self.tabs[index].close()
+    Table.remove(self.tabs, index)
+    if #self.tabs == 0 then
+      Table.insert(self.tabs, Tab())
+    end
+    if index < self.current or self.current > #self.tabs then
+      self.current = Math.max(1, self.current - 1)
+    end
+    local shown = self.tab()
+    if shown.page != nil then
+      shown.page!.show(true)
+    end
+    self.saveSession()
+    self.touch()
+  end
+
+  fn closeTabOf(page: WebPage) -> nil
+    for i = 1, #self.tabs do
+      if self.tabs[i].page == page then
+        self.closeTab(i)
+        return
+      end
+    end
+  end
+
+  -- The page area changed size: the page shown is drawn at it (the
+  -- others when next shown).
+  fn resize(width: integer, height: integer, scale: float) -> nil
+    if width == self.width and height == self.height and scale == self.scale then
+      return
+    end
+    self.width = width
+    self.height = height
+    self.scale = scale
+    for tab in self.tabs do
+      if tab.page != nil then
+        tab.page!.resize(width, height, scale)
+      end
+    end
+  end
+
+  -- ---------------------------------------------------------------------
+  -- Going places
+  -- ---------------------------------------------------------------------
+
+  -- The address field, ready for typing: what the tab shows, all of it.
+  fn edit() -> nil
+    local tab = self.tab()
+    local searched = Address.searched(tab.address)
+    if searched != "" then
+      self.typed = searched
+    else
+      self.typed = tab.address
+    end
+    self.editing = true
+    self.touch()
+  end
+
+  fn stopEditing() -> nil
+    self.editing = false
+    self.touch()
+  end
+
+  -- What was typed, gone to in the tab shown.
+  fn go(typed: string) -> nil
+    local address = Address.of(typed)
+    self.editing = false
+    if address == "" then
+      self.touch()
+      return
+    end
+    self.load(address)
+  end
+
+  fn load(address: string) -> nil
+    local tab = self.tab()
+    tab.address = address
+    tab.loadingAddress = address
+    tab.title = ""
+    self.overview = false
+    if tab.page != nil then
+      tab.page!.load(address)
+    end
+    self.saveSession()
+    self.touch()
+  end
+
+  fn back() -> nil
+    local page = self.tab().page
+    if page != nil then
+      page!.back()
+    end
+  end
+
+  fn forward() -> nil
+    local page = self.tab().page
+    if page != nil then
+      page!.forward()
+    end
+  end
+
+  -- Reload, or stop while it loads.
+  fn reloadOrStop() -> nil
+    local tab = self.tab()
+    local page = tab.page
+    if page == nil then
+      return
+    end
+    if page!.loading then
+      page!.stop()
+    else
+      tab.crashed = ""
+      page!.reload()
+    end
+  end
+
+  fn findOnPage(text: string, backwards: boolean = false) -> nil
+    self.sought = text
+    local page = self.tab().page
+    if page != nil then
+      page!.find(text, backwards)
+    end
+    if text == "" then
+      self.found = -1
+    end
+    self.touch()
+  end
+
+  fn showFind(on: boolean) -> nil
+    self.finding = on
+    if not on then
+      self.findOnPage("")
+    end
+    self.touch()
+  end
+
+  fn say(line: string) -> nil
+    self.notice = line
+    self.touch()
+  end
+
+  -- ---------------------------------------------------------------------
+  -- What the pages say
+  -- ---------------------------------------------------------------------
+
+  local fn hear(tab: Tab) -> nil
+    local page = tab.page!
+    local version = page.version
+    if version != tab.seen then
+      tab.seen = version
+      local address = page.uri
+      if address != "" then
+        tab.address = address
+        tab.loadingAddress = ""
+      end
+      tab.title = page.title
+      self.history.titled(tab.address, tab.title)
+      self.touch()
+    end
+    local said = page.nextEvent()
+    while said != nil do
+      self.heard(tab, String.split(said!, "\t"))
+      said = page.nextEvent()
+    end
+  end
+
+  local fn heard(tab: Tab, parts: table<string>) -> nil
+    local what = parts[1] ?? ""
+    local shown = tab == self.tab()
+    match what
+      case "loaded" then
+        self.history.visited(tab.address, tab.title)
+        self.saveSession()
+      case "open" then
+        local address = parts[2] ?? ""
+        if address != "" then
+          self.openTab(address, false)
+        end
+      case "close" then
+        self.closeTab(self.indexOf(tab))
+      case "dialog" then
+        if shown then
+          self.question = PageQuestion(parts[2] ?? "alert", parts[3] ?? "", parts[4] ?? "")
+        else
+          tab.page!.answer(false, "")
+        end
+      case "options" then
+        local items: table<string> = {}
+        for i = 6, #parts do
+          Table.insert(items, parts[i])
+        end
+        self.choices = PageChoices(
+          (parts[2] as float?) ?? 0.0,
+          (parts[3] as float?) ?? 0.0,
+          (parts[4] as float?) ?? 0.0,
+          (parts[5] as float?) ?? 0.0,
+          items
+        )
+      case "link" then
+        self.link = parts[2] ?? ""
+      case "crashed" then
+        if parts[2] == "memory" then
+          tab.crashed = "This webpage was reloaded because it used too much memory."
+        else
+          tab.crashed = "A problem repeatedly occurred on this webpage."
+        end
+        tab.picture = nil
+        tab.typing = false
+      case "editing" then
+        tab.typing = parts[2] == "1"
+      case "fullscreen" then
+        self.fullscreen = parts[2] == "1"
+      case "found" then
+        self.found = (parts[2] as integer?) ?? 0
+      case "downloaded" then
+        local path = parts[2] ?? ""
+        local name = String.split(path, "/")
+        self.say("Downloaded “" .. (name[#name] ?? path) .. "”.")
+      case "download-failed" then
+        self.say("The download failed.")
+      case _ then
+        return
+    end
+    self.touch()
+  end
+
+  fn indexOf(tab: Tab) -> integer
+    for i = 1, #self.tabs do
+      if self.tabs[i] == tab then
+        return i
+      end
+    end
+    return 0
+  end
+
+  -- The page's question answered.
+  fn answer(ok: boolean, text: string) -> nil
+    local page = self.tab().page
+    if page != nil then
+      page!.answer(ok, text)
+    end
+    self.question = nil
+    self.touch()
+  end
+
+  -- The page's list: item `index` (from 1) chosen, or 0 for none.
+  fn choose(index: integer) -> nil
+    local page = self.tab().page
+    if page != nil then
+      page!.choose(index)
+    end
+    self.choices = nil
+    self.touch()
+  end
+
+  -- ---------------------------------------------------------------------
+  -- The session: the tabs open, put back when Web is opened again
+  -- ---------------------------------------------------------------------
+
+  fn saveSession() -> nil
+    local rows: table<table<string>> = {{"shown", tostring(self.current)}}
+    for tab in self.tabs do
+      Table.insert(rows, {"tab", tab.address, tab.title})
+    end
+    Kept.write("session.tsv", rows)
+    self.history.save()
+  end
+
+  local fn restore() -> nil
+    local shown = 1
+    for row in Kept.read("session.tsv") do
+      if row[1] == "shown" then
+        shown = ((row[2] ?? "1") as integer?) ?? 1
+      elseif row[1] == "tab" then
+        Table.insert(self.tabs, Tab(row[2] ?? "", row[3] ?? ""))
+      end
+    end
+    if #self.tabs == 0 then
+      Table.insert(self.tabs, Tab())
+    end
+    self.current = Math.max(1, Math.min(shown, #self.tabs))
+  end
+end

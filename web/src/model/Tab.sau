@@ -1,0 +1,71 @@
+-- A tab: its page, made the first time the tab is shown (a tab put back
+-- from the last session costs nothing until then), and the newest frame
+-- the page drew, as a picture.
+
+import shine
+import webengine
+
+export class Tab
+  -- Stays the tab's while others come and go: views are keyed by it.
+  id: integer
+  page: WebPage?
+  -- What it shows, or will load when its page is made.
+  address: string
+  title: string
+  -- Its newest frame, from the page's memory or its GPU buffers, and
+  -- which of those it was made from.
+  picture: Image?
+  memoryVersion: integer
+  bufferSet: integer
+  bufferShown: integer
+  -- The page's `version` when last looked at: a new one, something
+  -- the bar shows changed.
+  seen: integer
+  -- Its page stopped: "" or why ("memory", "crash").
+  crashed: string
+  -- What the page said it would show next, while it is still
+  -- loading: shown in the address field until the page's own comes.
+  loadingAddress: string
+  -- A box on the page that takes typing has the keyboard: the screen's
+  -- keyboard is up for it while the tab is shown.
+  typing: boolean
+
+  static local made: integer = 0
+
+  fn init(address: string = "", title: string = "")
+    Tab.made += 1
+    self.id = Tab.made
+    self.page = nil
+    self.address = address
+    self.title = title
+    self.picture = nil
+    self.memoryVersion = 0
+    self.bufferSet = 0
+    self.bufferShown = 0
+    self.seen = -1
+    self.crashed = ""
+    self.loadingAddress = ""
+    self.typing = false
+  end
+
+  -- A tab with nothing in it shows the start page.
+  fn blank() -> boolean
+    return self.address == "" and self.loadingAddress == ""
+  end
+
+  fn label() -> string
+    if self.title != "" then
+      return self.title
+    end
+    if self.blank() then
+      return "Start Page"
+    end
+    return self.address
+  end
+
+  -- Let go of the page and its pictures: the tab was closed.
+  fn close() -> nil
+    self.page = nil
+    self.picture = nil
+  end
+end

@@ -1,0 +1,62 @@
+-- The tabs, side by side under the bar when there are two or more, as
+-- Safari's on an iPad: each as wide as the rest, the one shown lighter,
+-- its × to close it.
+
+from uikit import *
+from model import Browser, Tab
+from Look import Look
+
+export class TabStrip extends View
+  browser: Browser
+
+  fn init(browser: Browser, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local cells: table<View> = {}
+    for i = 1, #browser.tabs do
+      Table.insert(cells, TabStrip.cell(browser, i).expanded())
+    end
+    return HStack(alignment: StackAlignment.Fill, spacing: 1.0, children: cells)
+      .frame(height: Look.stripHeight)
+      .background(Look.strip)
+  end
+
+  static fn cell(browser: Browser, index: integer) -> View
+    local tab = browser.tabs[index]
+    local shown = index == browser.current
+    local close = GestureArea(
+      child: Icon(Icons.close, size: Look.smallSize + 3.0, color: Look.dimText).frame(width: Look.stripHeight, height: Look.stripHeight),
+      onTap: fn()
+        browser.closeTab(index)
+      end
+    )
+    local ink = Look.dimText
+    if shown then
+      ink = Look.text
+    end
+    local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
+      if shown then
+        show(close)
+      else
+        Spacer().frame(width: Look.stripHeight)
+      end
+      Text(tab.label()).font(Look.smallSize + 1.0).foregroundStyle(ink).lineLimit(1).centered().expanded()
+      Spacer().frame(width: Look.stripHeight)
+    end
+    local fill = Look.strip
+    if shown then
+      fill = Look.tabOn
+    end
+    return GestureArea(
+      child: row.frame(height: Look.stripHeight).background(fill),
+      onTap: fn()
+        browser.select(index)
+      end,
+      key: "tab:" .. tab.id
+    )
+  end
+end

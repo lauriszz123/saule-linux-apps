@@ -1,0 +1,129 @@
+-- What is typed in the address field, made an address: one already, a
+-- name with a dot taken as a site (over https), anything else searched
+-- for. And an address made short to be shown: its site, without "www.".
+--
+--   "example.com"        https://example.com
+--   "http://x.local/a"   as it is
+--   "saule linux"        https://www.google.com/search?q=saule+linux
+
+export class Address
+  static searchPrefix: string = "https://www.google.com/search?q="
+
+  static fn of(typed: string) -> string
+    local text = String.trim(typed)
+    if text == "" then
+      return ""
+    end
+    if Address.hasScheme(text) then
+      return text
+    end
+    local spaced = String.contains(text, " ")
+    local dotted = String.contains(text, ".") or String.starts(text, "localhost")
+    if dotted and not spaced then
+      return "https://" .. text
+    end
+    return Address.searchPrefix .. Address.encode(text)
+  end
+
+  -- "https:", "about:", "file:" and the like at its start.
+  static fn hasScheme(text: string) -> boolean
+    local at = String.indexOf(text, ":")
+    if at == nil or at! < 2 then
+      return false
+    end
+    local scheme = String.lower(String.sub(text, 1, at! - 1))
+    local letters = "abcdefghijklmnopqrstuvwxyz0123456789+-."
+    for i = 1, String.len(scheme) do
+      if String.indexOf(letters, String.sub(scheme, i, i)) == nil then
+        return false
+      end
+    end
+    -- "localhost:8080" is a site and a port, not a scheme.
+    return scheme != "localhost"
+  end
+
+  -- For a search's query: letters, digits and "-_.~" as they are, a
+  -- space a "+", every other byte as %XX.
+  static fn encode(text: string) -> string
+    local kept = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~"
+    local hex = "0123456789ABCDEF"
+    local out: table<string> = {}
+    for i = 1, String.len(text) do
+      local c = String.sub(text, i, i)
+      if c == " " then
+        Table.insert(out, "+")
+      elseif String.indexOf(kept, c) != nil then
+        Table.insert(out, c)
+      else
+        local byte = String.byte(c) ?? 0
+        local low = byte % 16
+        local high = Math.floor((byte - low) / 16)
+        Table.insert(out, "%" .. String.sub(hex, high + 1, high + 1) .. String.sub(hex, low + 1, low + 1))
+      end
+    end
+    return String.join("", out)
+  end
+
+  -- The site an address is on, as the address field shows it while it
+  -- is not being typed in: "en.wikipedia.org".
+  static fn site(address: string) -> string
+    local rest = address
+    local at = String.indexOf(rest, "://")
+    if at != nil then
+      rest = String.sub(rest, at! + 3, String.len(rest))
+    end
+    local slash = String.indexOf(rest, "/")
+    if slash != nil then
+      rest = String.sub(rest, 1, slash! - 1)
+    end
+    local login = String.indexOf(rest, "@")
+    if login != nil then
+      rest = String.sub(rest, login! + 1, String.len(rest))
+    end
+    if String.starts(rest, "www.") then
+      rest = String.sub(rest, 5, String.len(rest))
+    end
+    return rest
+  end
+
+  -- What the search was, when `address` is a search of ours; else "".
+  static fn searched(address: string) -> string
+    if not String.starts(address, Address.searchPrefix) then
+      return ""
+    end
+    local query = String.sub(address, String.len(Address.searchPrefix) + 1, String.len(address))
+    local amp = String.indexOf(query, "&")
+    if amp != nil then
+      query = String.sub(query, 1, amp! - 1)
+    end
+    return Address.decode(query)
+  end
+
+  static fn decode(text: string) -> string
+    local hex = "0123456789abcdef"
+    local out: table<string> = {}
+    local i = 1
+    local n = String.len(text)
+    while i <= n do
+      local c = String.sub(text, i, i)
+      if c == "+" then
+        Table.insert(out, " ")
+        i += 1
+      elseif c == "%" and i + 2 <= n then
+        local high = String.indexOf(hex, String.lower(String.sub(text, i + 1, i + 1)))
+        local low = String.indexOf(hex, String.lower(String.sub(text, i + 2, i + 2)))
+        if high != nil and low != nil then
+          Table.insert(out, String.char((high! - 1) * 16 + low! - 1))
+          i += 3
+        else
+          Table.insert(out, c)
+          i += 1
+        end
+      else
+        Table.insert(out, c)
+        i += 1
+      end
+    end
+    return String.join("", out)
+  end
+end

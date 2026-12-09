@@ -1,0 +1,97 @@
+-- A page's question, on a sheet over the window: an alert to see, a
+-- yes or no, a line to type, or whether to leave a page with changes.
+
+from uikit import *
+from "wmapi" import Alert, Sheet, SheetButton
+from model import Browser, PageQuestion
+from Look import Look
+
+export class QuestionSheet extends View
+  browser: Browser
+  question: PageQuestion
+
+  fn init(browser: Browser, question: PageQuestion, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.question = question
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local question = self.question
+    local site = browser.tab().address
+    local cancel = fn()
+      browser.answer(false, "")
+    end
+    local ok = fn()
+      browser.answer(true, "")
+    end
+    match question.kind
+      case "confirm" then
+        return Alert(question.message, "", {SheetButton.cancel(cancel), SheetButton("OK", ok, role: "default")}, onCancel: cancel)
+      case "leave" then
+        return Alert(
+          "Are you sure you want to leave this page?",
+          "Changes you made may not be saved.",
+          {SheetButton("Stay", cancel, role: "cancel"), SheetButton("Leave", ok, role: "destructive")},
+          onCancel: cancel
+        )
+      case "prompt" then
+        local typed = question.text
+        local send = fn()
+          browser.answer(true, typed)
+        end
+        local field = TextField(
+          value: question.text,
+          autofocus: true,
+          onChanged: fn(text: string)
+            typed = text
+          end,
+          onSubmitted: fn(text: string)
+            browser.answer(true, text)
+          end
+        )
+        local buttons = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+          Spacer()
+          show(TextButton("Cancel", cancel))
+          show(TextButton("OK", send, accent: true))
+        end
+        local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 12.0) do
+          Text(question.message).font(Look.textSize).foregroundStyle(Look.text)
+          show(field)
+          show(buttons)
+        end
+        return Sheet(column, cancel, width: 380.0, onReturn: send)
+      case _ then
+        return Alert(question.message, "", {SheetButton("OK", ok, role: "default")}, onCancel: ok)
+    end
+  end
+end
+
+-- A word to press on a sheet.
+export class TextButton extends View
+  label: string
+  action: Action
+  accent: boolean
+
+  fn init(label: string, action: Action, accent: boolean = false, key: string? = nil)
+    self.super(key ?? label)
+    self.label = label
+    self.action = action
+    self.accent = accent
+  end
+
+  fn body(context: BuildContext) -> View
+    local ink = Look.text
+    local fill = Look.field
+    if self.accent then
+      ink = Color(1.0, 1.0, 1.0)
+      fill = Look.accent
+    end
+    local text = Text(self.label).font(Look.textSize).foregroundStyle(ink)
+    return GestureArea(
+      child: text.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 6.0)).background(fill, 8.0),
+      onTap: self.action
+    )
+  end
+end
