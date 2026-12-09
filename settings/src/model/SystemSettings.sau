@@ -142,8 +142,9 @@ export class SystemSettings
     end
   end
 
-  -- Ask again how the computer stands. True when anything Settings
-  -- shows of it changed.
+  -- Ask again how the computer stands. True when anything the window is
+  -- built from changed (`said`); the battery's figures, which move on
+  -- their own, are the Battery pane's to follow.
   fn refreshMachine() -> boolean
     local wm = self.wm
     if wm == nil then
@@ -159,7 +160,11 @@ export class SystemSettings
     end
   end
 
-  -- Everything of `machine` as one text, to tell when any of it changed.
+  -- Everything of `machine` the window is built from, as one text, to
+  -- tell when any of it changed. Not what moves by itself, minute by
+  -- minute: how full the battery is and how long it lasts (the Battery
+  -- pane follows those, `BatteryPane.figures`), nor the Wi-Fi's signal,
+  -- which wavers by the second and is shown nowhere here.
   static fn said(machine: MachineInfo) -> string
     local parts: table<string> = {
       tostring(machine.managed),
@@ -174,14 +179,12 @@ export class SystemSettings
       machine.radio,
       machine.wifi,
       machine.wifiName,
-      tostring(machine.wifiSignal),
       machine.wifiAddress,
       tostring(machine.battery),
-      tostring(machine.charge),
       tostring(machine.charging),
-      tostring(machine.minutesLeft),
       tostring(machine.lid),
       tostring(machine.powerSaving),
+      machine.form,
       machine.name,
       machine.timeZone,
       machine.person,

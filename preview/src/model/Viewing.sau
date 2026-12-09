@@ -26,6 +26,16 @@ export class Viewing
   midY: float
   recentre: boolean
 
+  -- Where a picture was last drawn, in the view's own points (its left
+  -- and top edges and how large), and how large the view is: for a
+  -- pinch to keep what is between the fingers there as it zooms.
+  drawnLeft: float
+  drawnTop: float
+  drawnAcross: float
+  drawnDown: float
+  viewWidth: float
+  viewHeight: float
+
   -- Where the pointer was at the last step of a drag, and whether one
   -- is going on.
   dragging: boolean
@@ -48,6 +58,12 @@ export class Viewing
     self.dragging = false
     self.dragX = 0.0
     self.dragY = 0.0
+    self.drawnLeft = 0.0
+    self.drawnTop = 0.0
+    self.drawnAcross = 0.0
+    self.drawnDown = 0.0
+    self.viewWidth = 0.0
+    self.viewHeight = 0.0
   end
 
   -- As it is for something just opened: fitted, and not moved.
@@ -77,6 +93,29 @@ export class Viewing
       Viewing.smallest,
       Viewing.largest
     )
+    self.recentre = true
+  end
+
+  -- Larger or smaller by `factor` about the point `px`, `py` of the view
+  -- (where two fingers pinch): what is there stays there.
+  fn zoomAbout(factor: float, px: float, py: float) -> nil
+    if self.drawnAcross <= 0.0 or self.drawnDown <= 0.0 then
+      self.zoomBy(factor)
+      return
+    end
+    local before = self.scale()
+    self.zoomBy(factor)
+    local by = self.scale() / before
+    -- Where across and down the picture the point is, and where its
+    -- edges go for that to stay under it.
+    local fx = (px - self.drawnLeft) / self.drawnAcross
+    local fy = (py - self.drawnTop) / self.drawnDown
+    local across = self.drawnAcross * by
+    local down = self.drawnDown * by
+    local left = px - fx * across
+    local top = py - fy * down
+    self.midX = Math.clamp((self.viewWidth / 2.0 - left) / across, 0.0, 1.0)
+    self.midY = Math.clamp((self.viewHeight / 2.0 - top) / down, 0.0, 1.0)
     self.recentre = true
   end
 

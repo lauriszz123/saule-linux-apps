@@ -1,7 +1,7 @@
 -- Preview's colours and sizes: dark, as the system is, with what is
 -- looked at on a desk a little darker than the bar.
 
-from uikit import Color, TextStyle, ThemeData
+from uikit import Color, Touch, TextStyle, ThemeData
 from "wmapi" import SystemLook
 
 export class Look
@@ -21,7 +21,9 @@ export class Look
   static card: Color = Color(0.19, 0.19, 0.21)
   static edge: Color = Color(1.0, 1.0, 1.0, 0.10)
 
-  static barHeight: float = 40.0
+  -- On a tablet (uikit's `Touch`), sized for a finger: the type is larger
+  -- by itself there, and the bars round it are taller.
+  static barHeight: float = Touch.pick(40.0, 48.0)
 
   -- A window narrower than this leaves the document's name out of the
   -- bar.

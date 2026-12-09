@@ -42,12 +42,12 @@ export class FileTile extends View
       4.0
     ).background(iconFill, SystemLook.corner(8.0))
 
-    local text = Text(entry.name).font(12.0).foregroundStyle(Look.text)
+    local text = Text(entry.name).font(Look.detailSize).foregroundStyle(Look.text)
     local centred = text.lineLimit(2).multilineTextAlignment(TextAlign.Center)
     local inset = EdgeInsets.symmetric(horizontal: 5.0, vertical: 1.0)
     local name: View = centred.padding(insets: inset).background(nameFill, SystemLook.corner(4.0))
     if browser.renaming == entry.path then
-      name = NameField(browser, refresh, size: 12.0)
+      name = NameField(browser, refresh, size: Look.detailSize)
     end
 
     local tile = VStack(alignment: StackAlignment.Center, spacing: 4.0) do
@@ -55,11 +55,28 @@ export class FileTile extends View
       show(name)
       Spacer()
     end
+    -- On a tablet a tap opens it; on a computer a double click does.
+    local opened: Action? = nil
+    if Look.tablet then
+      opened = fn()
+        if browser.renaming == entry.path then
+          return
+        end
+        browser.open(entry)
+        refresh()
+      end
+    end
     return GestureArea(
       child: tile.frame(width: Look.tileWidth, height: Look.tileIcon + 52.0),
+      onTap: opened,
       onTapDown: fn()
         if browser.renaming != "" and browser.renaming != entry.path then
           browser.finishRenaming()
+        end
+        -- Chosen by a touch, it would be drawn again and the tap that
+        -- opens it lost with the row it began on.
+        if Look.tablet then
+          return
         end
         browser.chosen = entry.path
         refresh()

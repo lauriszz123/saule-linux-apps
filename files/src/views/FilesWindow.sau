@@ -26,6 +26,7 @@ from uikit import *
 from "fileskit" import Drives, Places
 from model import Browser
 from Look import Look
+from Sidebar import Sidebar
 from PlaceList import PlaceList
 from FilesBar import FilesBar
 from FileList import FileList
@@ -34,7 +35,7 @@ from PathBar import PathBar
 from Menus import Menus
 from FilesMenus import FilesMenus
 from NameField import NameField
-from "wmapi" import Alert, SheetButton
+from "wmapi" import Alert, DeviceForm, SheetButton
 
 export class FilesWindow extends View
   browser: Browser
@@ -51,6 +52,9 @@ export class FilesWindow extends View
   static local lettersAt: float = 0.0
 
   -- What went wrong last, and when it was said.
+  -- Something outside the window's own handlers changed the browser
+  -- (a folder or a search asked for while Files runs): to be built again.
+  static stale: boolean = false
   static local notice: string = ""
   static local noticeAt: float = 0.0
 
@@ -67,6 +71,10 @@ export class FilesWindow extends View
   fn tick(el: Element, dt: float) -> nil
     local browser = self.browser
     local bag: table = el.data.scratch
+    if FilesWindow.stale then
+      FilesWindow.stale = false
+      el.markNeedsBuild()
+    end
 
     -- The menus in the bar, given again when what they show changes.
     FilesMenus.give(browser, fn()
@@ -84,10 +92,26 @@ export class FilesWindow extends View
     end
 
     -- How wide the folder is shown, which says what there is room for:
-    -- the window can be tiled into half the screen at any moment.
+    -- the window can be tiled into half the screen at any moment. On a
+    -- tablet the sidebar keeps its names, and goes over the folder
+    -- where the two do not fit side by side.
     local compact = el.size.width > 0.0 and el.size.width < Look.narrowBelow
-    local width = Math.max(el.size.width - Look.sidebar(compact), 1.0)
-    if width != browser.width or compact != browser.compact then
+    local overlay = false
+    if Look.tablet then
+      compact = false
+      overlay = el.size.width > 0.0 and el.size.width < Look.besideFrom
+    end
+    local side = Look.sidebar(compact)
+    if overlay then
+      side = 0.0
+    end
+    local width = Math.max(el.size.width - side, 1.0)
+    if width != browser.width or compact != browser.compact or overlay != Sidebar.overlay then
+      if overlay != Sidebar.overlay then
+        Sidebar.overlay = overlay
+        Sidebar.slide.stop()
+        Sidebar.slide.value = 0.0
+      end
       browser.width = width
       browser.compact = compact
       el.markNeedsBuild()
@@ -176,10 +200,17 @@ export class FilesWindow extends View
       show(line)
       space.expanded()
       PathBar(browser, FilesWindow.notice, refresh)
+      -- On a tablet nothing is kept under the line along its foot.
+      if Look.tablet then
+        Spacer().frame(height: DeviceForm.homeBar).background(Look.bar)
+      end
     end
-    local window = HStack(alignment: StackAlignment.Fill) do
+    local window: View = HStack(alignment: StackAlignment.Fill) do
       PlaceList(browser, refresh).frame(width: Look.sidebar(browser.compact))
       folder.expanded()
+    end
+    if Sidebar.overlay then
+      window = FilesWindow.over(folder, PlaceList(browser, refresh, key: "places"))
     end
 
     local layers: table<View> = {window}
@@ -197,6 +228,37 @@ export class FilesWindow extends View
     local all = ZStack(children: layers)
     local listening = KeyboardListener(onKeyDown: keys, child: all)
     return Theme(data: Look.theme(), child: listening)
+  end
+
+  -- The folder with the sidebar over it, slid in from the left as far
+  -- as `Sidebar.slide` has come, the folder dimmed beside it; a tap
+  -- there sends it away.
+  static fn over(folder: View, places: View) -> View
+    local fill = fn(view: View) -> View
+      return Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: view)
+    end
+    local sliding = AnimatedBuilder(Sidebar.slide, fn(t: float) -> View
+      if t <= 0.0 then
+        return Spacer()
+      end
+      local wide = Look.sidebarWidth
+      local dim = GestureArea(
+        child: Spacer().background(Color(0.0, 0.0, 0.0, 0.3 * t)),
+        onTap: fn()
+          Sidebar.close()
+        end
+      )
+      local edge = Spacer().frame(width: 1.0).background(Look.hairline)
+      local panel = HStack(alignment: StackAlignment.Fill) do
+        places.expanded()
+        show(edge)
+      end
+      return ZStack(children: {
+        fill(dim),
+        Positioned(left: -wide * (1.0 - t), top: 0.0, bottom: 0.0, width: wide + 1.0, child: panel),
+      })
+    end, key: "sidebarSlide")
+    return ZStack(children: {fill(folder), fill(sliding)})
   end
 
   -- The question that is waiting, as a sheet.

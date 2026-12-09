@@ -32,7 +32,7 @@ from "wmapi" import SystemInfo
 from AboutMenus import AboutMenus
 from SunMark import SunMark
 from SystemWatch import SystemWatch
-from "wmapi" import SystemLook
+from "wmapi" import DeviceForm, SystemLook
 
 export class AboutView extends View
   watch: SystemWatch
@@ -40,6 +40,9 @@ export class AboutView extends View
   static background: Color = Color(0.15, 0.15, 0.17)
   static text: Color = Color(0.95, 0.95, 0.97)
   static dimText: Color = Color(1.0, 1.0, 1.0, 0.55)
+  -- The tablet's list: a lighter panel, and the lines between its rows.
+  static group: Color = Color(0.2, 0.2, 0.22)
+  static hairline: Color = Color(1.0, 1.0, 1.0, 0.1)
 
   -- How wide the facts' names and values are, either side of the middle.
   static names: float = 110.0
@@ -139,6 +142,9 @@ export class AboutView extends View
 
   fn body(context: BuildContext) -> View
     local info = self.watch.info
+    if DeviceForm.tablet() then
+      return AboutView.keyed(info, AboutView.tablet(info))
+    end
     local text = AboutView.text
     local dim = AboutView.dimText
 
@@ -163,7 +169,11 @@ export class AboutView extends View
       show(facts)
       Spacer()
     end
-    -- Ctrl+C, or Copy in the bar, copies the facts.
+    return AboutView.keyed(info, column.background(AboutView.background))
+  end
+
+  -- `view`, with Ctrl+C (or Copy in the bar) copying the facts.
+  static fn keyed(info: SystemInfo, view: View) -> View
     local keys = fn(e: KeyEvent) -> boolean
       if e.command() and not e.shift and not e.alt and e.key == "c" then
         Clipboard.set(AboutView.copied(info))
@@ -171,7 +181,64 @@ export class AboutView extends View
       end
       return false
     end
-    return KeyboardListener(onKeyDown: keys, child: column.background(AboutView.background))
+    return KeyboardListener(onKeyDown: keys, child: view)
+  end
+
+  -- On a tablet, as an iPad's Settings shows About: the mark, name and
+  -- version larger, then the facts as a rounded list as wide as the
+  -- screen allows, each name on the left and its value on the right.
+  --
+  --              ( ☀ )
+  --           Saule Linux
+  --          Version 26.36
+  --
+  --   ╭──────────────────────────────────╮
+  --   │ Model                Iconia W1-810│
+  --   │──────────────────────────────────│
+  --   │ Processor     Intel Atom Z3735G … │
+  --   ╰──────────────────────────────────╯
+  static fn tablet(info: SystemInfo) -> View
+    local version = "Version " .. AboutView.dash(AboutView.version(info))
+    local name = Text(AboutView.title(info)).font(28.0).foregroundStyle(AboutView.text)
+    local said = Text(version).font(15.0).foregroundStyle(AboutView.dimText)
+
+    local rows: table<View> = {}
+    for fact in AboutView.facts(info) do
+      if #rows > 0 then
+        local line = Spacer().frame(height: 1.0).background(AboutView.hairline)
+        Table.insert(rows, line.padding(insets: EdgeInsets.only(left: 16.0)))
+      end
+      Table.insert(rows, AboutView.row(fact[1], fact[2]))
+    end
+    local list = VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: rows)
+    local group = list.background(AboutView.group, SystemLook.corner(12.0))
+
+    local column = VStack(alignment: StackAlignment.Center, spacing: 6.0) do
+      Spacer().frame(height: 36.0)
+      SunMark().frame(width: 96.0, height: 96.0)
+      Spacer().frame(height: 12.0)
+      show(name)
+      show(said)
+      Spacer().frame(height: 28.0)
+      group.frame(maxWidth: 640.0)
+      Spacer().frame(height: 24.0 + DeviceForm.homeBar)
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 20.0)
+    return ScrollView(child: column.padding(insets: inset)).background(AboutView.background)
+  end
+
+  -- One fact in the tablet's list: its name, and its value on the right,
+  -- dim, on two lines at most.
+  static fn row(label: string, value: string) -> View
+    local name = Text(label).font(16.0).foregroundStyle(AboutView.text).lineLimit(1)
+    local said = Text(AboutView.dash(value)).font(16.0).foregroundStyle(AboutView.dimText)
+    local right = said.lineLimit(2).multilineTextAlignment(TextAlign.Right)
+    local line = HStack(alignment: StackAlignment.Center, spacing: 16.0) do
+      show(name)
+      right.aligned(Alignment.centerRight()).expanded()
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0)
+    return line.padding(insets: inset).frame(minHeight: 48.0)
   end
 
   -- One fact: its name right-aligned against the middle, its value from

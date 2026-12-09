@@ -2,7 +2,7 @@
 -- Settings in dark mode; the accent is the system's, from the window
 -- manager, so picking one in Appearance recolours Settings too.
 
-from uikit import Color, TextStyle, ThemeData
+from uikit import Color, Touch, TextStyle, ThemeData
 from "wmapi" import SystemLook
 from "wmapi" import Rgba
 
@@ -25,14 +25,22 @@ export class Style
   static track: Color = Color(1.0, 1.0, 1.0, 0.08)
   static segment: Color = Color(1.0, 1.0, 1.0, 0.22)
 
-  static sidebarWidth: float = 204.0
+  -- On a tablet (uikit's `Touch`), touch sizes, as iPad Settings has:
+  -- larger icons and rows, and the names kept beside the icons on a
+  -- tablet held upright.
+  static sidebarWidth: float = Touch.pick(204.0, 216.0)
   -- In a window narrower than `narrowBelow` the sidebar is its icons
   -- alone, this wide, and the pane has the rest: tiled three to a
-  -- screen, the names took the room the settings needed.
-  static sidebarIcons: float = 56.0
-  static narrowBelow: float = 560.0
+  -- screen, the names took the room the settings needed. A tablet held
+  -- upright (the Iconia's 533 points) is narrow too: with the names
+  -- beside the icons its pane had 280 points, and every row wrapped.
+  static sidebarIcons: float = Touch.pick(56.0, 64.0)
+  static narrowBelow: float = Touch.pick(560.0, 600.0)
   static padding: float = 20.0
-  static rowHeight: float = 40.0
+  static rowHeight: float = Touch.pick(40.0, 48.0)
+  -- A pane's icon in the sidebar, and the room round it.
+  static sidebarIcon: float = Touch.pick(20.0, 29.0)
+  static sidebarRowPad: float = Touch.pick(5.0, 7.0)
   static cardRadius: float = 10.0
 
   static fn colour(c: Rgba) -> Color

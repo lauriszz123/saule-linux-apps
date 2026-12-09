@@ -9,6 +9,9 @@ from uikit import *
 from "fileskit" import Places
 from model import Browser
 from Look import Look
+from Menus import Menus
+from Sidebar import Sidebar
+from ToolGlyph import ToolGlyph
 from "wmapi" import BarButton, SystemLook
 
 export class FilesBar extends View
@@ -29,41 +32,42 @@ export class FilesBar extends View
     local browser = self.browser
     local refresh = self.refresh
 
+    local arrows = Look.buttonSize + 4.0
     local back = BarButton("‹", fn()
       browser.back()
       refresh()
-    end, enabled: browser.canGoBack(), size: 16.0)
+    end, enabled: browser.canGoBack(), size: arrows)
     local forward = BarButton("›", fn()
       browser.forward()
       refresh()
-    end, enabled: browser.canGoForward(), size: 16.0)
-    local title = Text(Places.title(browser.folder)).font(14.0)
+    end, enabled: browser.canGoForward(), size: arrows)
+    local title = Text(Places.title(browser.folder)).font(Look.buttonSize + 2.0)
 
     local list = BarButton("List", fn()
       browser.layout = "list"
       refresh()
-    end, on: browser.layout == "list")
+    end, on: browser.layout == "list", size: Look.buttonSize)
     local icons = BarButton("Icons", fn()
       browser.layout = "icons"
       refresh()
-    end, on: browser.layout == "icons")
+    end, on: browser.layout == "icons", size: Look.buttonSize)
 
     local action = BarButton("New Folder", fn()
       browser.newFolder()
       refresh()
-    end)
+    end, size: Look.buttonSize)
     if browser.inTrash() then
       action = BarButton("Empty Trash", fn()
         browser.asking = "empty"
         refresh()
-      end, enabled: #browser.entries > 0)
+      end, enabled: #browser.entries > 0, size: Look.buttonSize)
     end
 
     local search = TextField(
       value: browser.query,
       placeholder: "Search",
-      style: TextStyle(Look.text, 12.0),
-      placeholderStyle: TextStyle(Look.dimText, 12.0),
+      style: TextStyle(Look.text, Look.buttonSize),
+      placeholderStyle: TextStyle(Look.dimText, Look.buttonSize),
       background: Look.well,
       border: Look.edge,
       focusBorder: Look.accent,
@@ -83,13 +87,53 @@ export class FilesBar extends View
     -- back and the name do not.
     local wide = browser.width <= 0.0 or browser.width >= 540.0
     local middling = browser.width <= 0.0 or browser.width >= 380.0
+    -- On a tablet, how the folder is shown is chosen in its menu.
+    if Look.tablet then
+      middling = false
+    end
     local roomy = browser.width <= 0.0 or browser.width >= 250.0
+    -- On a tablet, New Folder is in the folder's menu (`more`), and the
+    -- search has its room.
+    if Look.tablet then
+      wide = browser.width <= 0.0 or browser.width >= 440.0
+      roomy = roomy and browser.inTrash()
+    end
+    -- On a tablet: the sidebar's button where it comes over the folder,
+    -- and the folder's menu (a computer's right click) at the end.
+    local glyph = Look.buttonSize + 13.0
+    local sidebar = GestureArea(
+      child: ToolGlyph("sidebar", Look.glyph).frame(width: glyph, height: glyph),
+      onTap: fn()
+        Sidebar.toggle()
+      end
+    )
+    local more = GestureArea(
+      child: ToolGlyph("more", Look.glyph).frame(width: glyph, height: glyph),
+      onTap: fn()
+        local origin = absoluteOf(context.element())
+        showMenu(
+          context,
+          origin.dx + context.element().size.width - 230.0,
+          origin.dy + Look.barHeight,
+          items: Menus.forFolderByTouch(browser, refresh),
+          width: 220.0
+        )
+      end
+    )
+    local searchWidth = 150.0
+    if Look.tablet then
+      searchWidth = 180.0
+    end
     local row = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+      if Look.tablet and Sidebar.overlay then
+        show(sidebar)
+        Spacer().frame(width: 4.0)
+      end
       show(back)
       show(forward)
       Spacer().frame(width: 6.0)
-      title.foregroundStyle(Look.text).lineLimit(1)
-      Spacer()
+      -- The name takes what room is left, cut short where it is long.
+      title.foregroundStyle(Look.text).lineLimit(1).expanded()
       if middling then
         show(list)
         show(icons)
@@ -99,10 +143,16 @@ export class FilesBar extends View
         show(action)
       end
       if wide then
-        search.frame(width: 150.0, height: 26.0)
+        search.frame(width: searchWidth, height: Look.buttonSize + 14.0)
+      end
+      if Look.tablet then
+        show(more)
       end
     end
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
+    if Look.tablet then
+      inset = EdgeInsets.symmetric(horizontal: 14.0)
+    end
     return row.padding(insets: inset).frame(height: Look.barHeight).background(
       Look.bar
     )

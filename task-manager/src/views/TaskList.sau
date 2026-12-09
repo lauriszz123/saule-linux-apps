@@ -138,12 +138,17 @@ export class TaskList extends View
       end
       return state .. "|" .. task.cpu .. "|" .. task.memory .. "|" .. task.threads
     end
+    local reveal = 0
+    if listing.follow then
+      reveal = listing.chosenAt(tasks)
+      listing.follow = false
+    end
     local rows = LazyList(
       #tasks,
       Look.rowHeight,
       row,
       stamp: said,
-      reveal: listing.chosenAt(tasks),
+      reveal: reveal,
       padding: EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0),
       key: "rows"
     )

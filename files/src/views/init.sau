@@ -1,6 +1,8 @@
 -- views — the file browser's window and what it is made of.
 
 export from Look import *
+export from Sidebar import *
+export from ToolGlyph import *
 export from PlaceList import *
 export from FilesBar import *
 export from Menus import *

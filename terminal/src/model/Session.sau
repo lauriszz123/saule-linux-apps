@@ -140,6 +140,18 @@ export class Session
     return value
   end
 
+  -- Asked to open `folder` while running (Files' "Open in Terminal"):
+  -- the shell goes there, as though `cd` were typed, what was typed on
+  -- the line so far cleared first (Ctrl+U). Nothing where it has ended
+  -- or the folder is not there.
+  fn goTo(folder: string) -> nil
+    if self.pty == nil or folder == "" or not Os.exists(folder) then
+      return
+    end
+    local quoted = "'" .. String.replace(folder, "'", "'\\''") .. "'"
+    self.send("\u{15}cd -- " .. quoted .. "\r")
+  end
+
   -- Send `text` to the shell: a key pressed, or text pasted.
   fn send(text: string) -> nil
     local pty = self.pty

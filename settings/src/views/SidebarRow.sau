@@ -36,14 +36,14 @@ export class SidebarRow extends View
 
     local compact = self.compact
     local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      PaneIcon(self.pane).frame(width: 20.0, height: 20.0)
+      PaneIcon(self.pane).frame(width: Style.sidebarIcon, height: Style.sidebarIcon)
       if not compact then
         Text(self.pane.title()).font(13.0).foregroundStyle(Style.text)
         Spacer()
       end
     end
 
-    local inset = EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0)
+    local inset = EdgeInsets.symmetric(horizontal: 8.0, vertical: Style.sidebarRowPad)
     local shown = row.padding(insets: inset).background(fill, SystemLook.corner(6.0))
     return GestureArea(child: shown, onTap: self.onOpen)
   end

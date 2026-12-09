@@ -21,6 +21,16 @@ export class EditorApp extends App
       "Create and edit plain text documents.",
       settings: true
     )
+    -- Asked to open a file while it runs (on a tablet it runs once): in a
+    -- tab of its own, or the one it is open in.
+    local opening = self.tabs
+    WmApp.onOpen(fn(arguments: table<string>)
+      local path = arguments[1] ?? ""
+      if path != "" then
+        opening.open(path)
+        EditorWindow.state.stale = true
+      end
+    end)
 
     -- Asked to close with changes not saved: the window stays, and asks
     -- about each tab with them in turn; the last answer closes it.

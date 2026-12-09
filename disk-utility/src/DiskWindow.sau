@@ -29,8 +29,10 @@ export class DiskWindow extends View
 
   -- The window can be tiled into a strip of the screen at any moment:
   -- below `narrowBelow` points wide the sidebar is narrower, and below
-  -- `bareBelow` it gives all its room to the volume chosen.
-  static narrowBelow: float = 520.0
+  -- `bareBelow` it gives all its room to the volume chosen. On a tablet
+  -- the type is a fifth larger (uikit's `Touch`), and so is the room it
+  -- takes: an upright one (533 points) is narrow.
+  static narrowBelow: float = Touch.pick(520.0, 624.0)
   static bareBelow: float = 360.0
 
   fn init(key: string? = nil)

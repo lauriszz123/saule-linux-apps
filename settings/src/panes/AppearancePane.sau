@@ -1,6 +1,9 @@
 -- How the desktop looks: the accent colour; the font; windows' corners and
 -- shadows; the frosted glass of the menu bar, the Dock and menus; and
--- how things move.
+-- how things move. Used as a tablet, there are no windows to shape or
+-- menu bar to frost: the glass is the Dock's and Control Centre's, and
+-- the Dock is set here (whether it stays shown in apps), Desktop &
+-- Windows not being there.
 
 from uikit import *
 from "wmapi" import FontFamily, Fonts, Presets
@@ -32,6 +35,7 @@ export class AppearancePane extends View
   fn body(context: BuildContext) -> View
     local options = self.settings.options
     local changed = self.changed
+    local tablet = self.settings.machine.tablet()
 
     local swatches: table<View> = {}
     for preset in Presets.accents do
@@ -161,7 +165,17 @@ export class AppearancePane extends View
       end
     )
 
-    return Said.pane({
+    local fontNote = "Menus, windows and apps use this font. Terminal has its own, in Terminal's settings."
+    local glassTitle = "Menu Bar, Dock and Menus"
+    local glassNote = "The menu bar, the Dock and menus are frosted glass: what is behind them is blurred and tinted. Reduce transparency makes them solid, which is also faster on slower computers."
+    local motionNote = "Reduce motion opens, closes and moves windows and menus without animating."
+    if tablet then
+      fontNote = "Apps use this font. Terminal has its own, in Terminal's settings."
+      glassTitle = "Transparency"
+      glassNote = "The Dock, Control Centre and the keyboard are frosted glass: what is behind them is blurred and tinted. Reduce transparency makes them solid, which is also faster."
+      motionNote = "Reduce motion opens and closes apps without zooming."
+    end
+    local items: table<View> = {
       PaneTitle("Appearance"),
       Group("Theme", {Row("Appearance", mode), Row("Theme", theme)}),
       Said.note("Modern has frosted glass and soft corners. Aqua is glossy, with fine stripes. Retro is square and plain, with nothing see-through. Every app follows the theme, light or dark."),
@@ -170,12 +184,23 @@ export class AppearancePane extends View
         {Row(current.title, HStack(spacing: 4.0, children: swatches))}
       ),
       Group("Text", {Row("Font", font)}),
-      Said.note("Menus, windows and apps use this font. Terminal has its own, in Terminal's settings."),
-      Group("Windows", windowRows),
-      Group("Menu Bar, Dock and Menus", glassRows),
-      Said.note("The menu bar, the Dock and menus are frosted glass: what is behind them is blurred and tinted. Reduce transparency makes them solid, which is also faster on slower computers."),
-      Group("Motion", motionRows),
-      Said.note("Reduce motion opens, closes and moves windows and menus without animating."),
-    })
+      Said.note(fontNote),
+    }
+    if not tablet then
+      Table.insert(items, Group("Windows", windowRows))
+    else
+      -- Where Desktop & Windows has the Dock on a computer.
+      local kept = Toggle(value: options.dockInApps, onChanged: fn(on: boolean)
+        options.dockInApps = on
+        changed()
+      end)
+      Table.insert(items, Group("Dock", {Row("Keep Dock shown in apps", kept)}))
+      Table.insert(items, Said.note("When off, swipe up a little from the bottom of an app to show the Dock. When on, the Dock stays over the app; swipe down on it to hide it."))
+    end
+    Table.insert(items, Group(glassTitle, glassRows))
+    Table.insert(items, Said.note(glassNote))
+    Table.insert(items, Group("Motion", motionRows))
+    Table.insert(items, Said.note(motionNote))
+    return Said.pane(items)
   end
 end

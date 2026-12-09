@@ -19,7 +19,7 @@ from TaskBar import TaskBar
 from OverviewPane import OverviewPane
 from TaskList import TaskList
 from TaskMenus import TaskMenus
-from "wmapi" import Alert, SheetButton
+from "wmapi" import Alert, DeviceForm, SheetButton
 
 export class TaskWindow extends View
   monitor: Monitor
@@ -109,12 +109,16 @@ export class TaskWindow extends View
 
     local content = TaskWindow.content(monitor, listing, tasks, narrow, refresh)
     -- A press on the list's own space chooses nothing.
-    local space = GestureArea(child: content, onTapDown: fn()
+    local none = fn()
       if listing.chosen != 0 then
         listing.chosen = 0
         refresh()
       end
-    end)
+    end
+    local space = GestureArea(child: content, onTapDown: none)
+    if DeviceForm.tablet() then
+      space = GestureArea(child: content, onTap: none)
+    end
 
     local line = Spacer().frame(height: 1.0).background(Look.hairline)
     local window = VStack(alignment: StackAlignment.Fill) do

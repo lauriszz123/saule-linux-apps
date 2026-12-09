@@ -1,0 +1,37 @@
+-- The places' sidebar on a tablet: beside the folder where there is room
+-- (held on its side), else over it, slid in from the left by its button
+-- and away again by a place chosen or a tap beside it, as iPadOS Files
+-- has it upright.
+
+from uikit import *
+
+export class Sidebar
+  -- Over the folder, not beside it: the window is too narrow for both.
+  static overlay: boolean = false
+
+  -- How far it has come in: 0 away, 1 all in.
+  static slide: AnimationController = AnimationController(duration: 0.32, easing: EasingTypes.OutCubic)
+
+  static fn open() -> nil
+    Sidebar.slide.animateTo(1.0)
+  end
+
+  static fn close() -> nil
+    Sidebar.slide.animateTo(0.0)
+  end
+
+  static fn toggle() -> nil
+    if Sidebar.slide.value > 0.5 then
+      Sidebar.close()
+    else
+      Sidebar.open()
+    end
+  end
+
+  -- A place chosen from it: over the folder, it goes.
+  static fn chosen() -> nil
+    if Sidebar.overlay then
+      Sidebar.close()
+    end
+  end
+end

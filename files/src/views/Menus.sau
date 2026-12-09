@@ -79,4 +79,23 @@ export class Menus
       end)),
     }
   end
+
+  -- The folder's menu on a tablet: how it is shown first, as iPadOS
+  -- Files has it, then the rest.
+  static fn forFolderByTouch(browser: Browser, refresh: Action) -> table<MenuItem>
+    local items: table<MenuItem> = {
+      MenuItem("Icons", fn()
+        browser.layout = "icons"
+        refresh()
+      end, enabled: browser.layout != "icons"),
+      MenuItem("List", fn()
+        browser.layout = "list"
+        refresh()
+      end, enabled: browser.layout != "list"),
+    }
+    for item in Menus.forFolder(browser, refresh) do
+      Table.insert(items, item)
+    end
+    return items
+  end
 end

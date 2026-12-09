@@ -11,7 +11,7 @@
 -- checks before it writes anything, and says so when one isn't.
 
 from uikit import *
-from "wmapi" import WmSettings
+from "wmapi" import MachineInfo, WmSettings
 from model import SystemSettings
 from theme import Style
 from views import Group, PaneTitle, Row, RowButton, Said
@@ -98,6 +98,42 @@ export class UpdatePane extends View
     return String.sub(second, 9)
   end
 
+  -- Whether `version` comes before `than`: numbers between dots
+  -- (2026.12.08.1310), compared one by one, a missing one as 0. One that
+  -- is not such a number either way cannot be told, and is not held back.
+  -- The system refuses an older update too (saule-install's `older`).
+  static fn older(version: string, than: string) -> boolean
+    local a = String.split(version, ".")
+    local b = String.split(than, ".")
+    local count = Math.max(#a, #b)
+    local ours: table<integer> = {}
+    local theirs: table<integer> = {}
+    for i = 1, count do
+      local x: integer? = 0
+      local y: integer? = 0
+      if i <= #a then
+        x = a[i] as integer?
+      end
+      if i <= #b then
+        y = b[i] as integer?
+      end
+      if x == nil or y == nil then
+        return false
+      end
+      Table.insert(ours, x!)
+      Table.insert(theirs, y!)
+    end
+    for i = 1, count do
+      if ours[i] != theirs[i] then
+        return ours[i] < theirs[i]
+      end
+    end
+    return false
+  end
+
+  -- The file last asked to be installed, to say which is going in.
+  static asked: string = ""
+
   -- Where a file is, said shortly: the drive's name, or "Downloads".
   static fn whereIs(path: string) -> string
     local parts = String.split(path, "/")
@@ -107,6 +143,20 @@ export class UpdatePane extends View
     return "in Downloads"
   end
 
+  static fn thing(machine: MachineInfo) -> string
+    if machine.tablet() then
+      return "tablet"
+    end
+    return "computer"
+  end
+
+  static fn heading(machine: MachineInfo) -> string
+    if machine.tablet() then
+      return "This Tablet"
+    end
+    return "This Computer"
+  end
+
   fn body(context: BuildContext) -> View
     local settings = self.settings
     local machine = settings.machine
@@ -114,14 +164,14 @@ export class UpdatePane extends View
 
     local items: table<View> = {
       PaneTitle("Software Update"),
-      Group("This Computer", {Row("Saule Linux", Said(machine.version))}),
+      Group(UpdatePane.heading(machine), {Row("Saule Linux", Said(machine.version))}),
     }
 
     local installing = machine.updateState == "installing"
     if installing then
       Table.insert(
         items,
-        Said.note("Installing update… Do not turn off the computer.")
+        Said.note("Installing update… Do not turn off the " .. UpdatePane.thing(machine) .. ".")
       )
     elseif machine.updateState == "done" then
       local restart = RowButton("Restart…", fn()
@@ -144,11 +194,22 @@ export class UpdatePane extends View
       local version = UpdatePane.versionOf(path)
       if version != "" then
         local said = "Version " .. version .. " · " .. UpdatePane.whereIs(path)
-        local control: View = Said("Installed")
+        -- Each file: the one running, the one going in (or gone in,
+        -- for the next start), an older one (not to be installed), or
+        -- one to install; while one installs, the rest wait without a
+        -- button.
+        local control: View = Said("")
         if version == machine.version then
           control = Said("This version")
+        elseif installing and path == UpdatePane.asked then
+          control = Said("Installing…")
+        elseif machine.updateState == "done" and version == machine.updateDetail then
+          control = Said("Installed")
+        elseif UpdatePane.older(version, machine.version) then
+          control = Said("Older")
         elseif not installing then
           control = RowButton("Install", fn()
+            UpdatePane.asked = path
             settings.tell(fn(wm: WmSettings)
               wm.installUpdate(path)
             end)

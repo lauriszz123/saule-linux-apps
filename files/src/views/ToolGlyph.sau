@@ -1,0 +1,51 @@
+-- The pictures on a tablet's buttons, drawn: they fill the square they
+-- are given.
+--
+--   "sidebar"  a window with a pane down its left, as iPadOS has it
+--   "more"     three dots in a circle: what can be done with one item
+
+import shine
+from uikit import *
+
+export class ToolGlyph extends View
+  kind: string
+  colour: Color
+
+  fn init(kind: string, colour: Color, key: string? = nil)
+    self.super(key)
+    self.kind = kind
+    self.colour = colour
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local s = Math.min(el.size.width, el.size.height)
+    local left = x + (el.size.width - s) / 2.0
+    local top = y + (el.size.height - s) / 2.0
+    self.colour.apply()
+    Graphics.setLineWidth(Math.max(s * 0.08, 1.5))
+    match self.kind
+      case "sidebar" then
+        local w = s * 0.86
+        local h = s * 0.68
+        local bx = left + (s - w) / 2.0
+        local by = top + (s - h) / 2.0
+        Graphics.rectangle("line", bx, by, w, h, s * 0.12)
+        Graphics.line(bx + w * 0.36, by, bx + w * 0.36, by + h)
+      case "more" then
+        local r = s * 0.42
+        local cx = left + s / 2.0
+        local cy = top + s / 2.0
+        Graphics.circle("line", cx, cy, r)
+        local dot = s * 0.055
+        Graphics.circle("fill", cx - r * 0.45, cy, dot)
+        Graphics.circle("fill", cx, cy, dot)
+        Graphics.circle("fill", cx + r * 0.45, cy, dot)
+      case _ then
+        return
+    end
+  end
+end

@@ -60,7 +60,15 @@ export class GeneralPane extends View
         typed.set(text)
         editing.set(1)
       end, keep)
-      Table.insert(items, Group("This Computer", {Row("Name", field)}))
+      local what = "computer"
+      if machine.tablet() then
+        what = "tablet"
+      end
+      local heading = "This Computer"
+      if machine.tablet() then
+        heading = "This Tablet"
+      end
+      Table.insert(items, Group(heading, {Row("Name", field)}))
 
       local kept = GeneralPane.nameFrom(typed.text(""))
       if editing.int(0) == 1 and kept == "" then
@@ -71,7 +79,7 @@ export class GeneralPane extends View
       elseif editing.int(0) == 1 and kept != machine.name then
         Table.insert(
           items,
-          Said.note("Press Enter to rename this computer to " .. kept .. ".")
+          Said.note("Press Enter to rename this " .. what .. " to " .. kept .. ".")
         )
       end
     end

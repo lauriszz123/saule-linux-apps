@@ -1,7 +1,7 @@
 -- Calendar's colours, sizes and names: dark, as the system is, with the
 -- red a calendar marks today in.
 
-from uikit import Color, Date, TextStyle, ThemeData
+from uikit import Color, Date, Touch, TextStyle, ThemeData
 from "wmapi" import SystemLook
 
 export class Look
@@ -25,7 +25,9 @@ export class Look
   static edge: Color = Color(1.0, 1.0, 1.0, 0.10)
   static screen: Color = Color(0.0, 0.0, 0.0, 0.35)
 
-  static barHeight: float = 40.0
+  -- On a tablet (uikit's `Touch`), sized for a finger: the type is larger
+  -- by itself there, and the bars round it are taller.
+  static barHeight: float = Touch.pick(40.0, 48.0)
   -- How wide the day's events are beside the month, and how tall under
   -- it in a window too narrow to have them beside.
   static sideWidth: float = 240.0

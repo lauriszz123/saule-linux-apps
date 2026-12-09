@@ -9,7 +9,8 @@
 -- The computer itself (its sound, network, devices) changes from outside
 -- too: a key turns the volume, a mouse is plugged in. So the window asks
 -- how it stands every second, and builds again when anything it shows
--- changed; a pane whose device has gone gives way to the first one.
+-- changed (the battery's charge and time left the Battery pane follows
+-- alone); a pane whose device has gone gives way to the first one.
 
 from uikit import *
 from "wmapi" import Presets
@@ -37,6 +38,11 @@ export class SettingsWindow extends View
 
   -- How often the computer is asked about again, in seconds.
   static every: float = 1.0
+
+  -- A pane asked for while Settings runs (`SettingsApp`: a setting found
+  -- in the search on a tablet, where Settings runs once), by its place;
+  -- 0 for none. Opened on the next tick.
+  static wanted: integer = 0
 
   fn init(settings: SystemSettings, first: integer = 0, key: string? = nil)
     self.super(key)
@@ -69,6 +75,17 @@ export class SettingsWindow extends View
 
   fn tick(el: Element, dt: float) -> nil
     local bag: table = el.data.scratch
+    local wanted = SettingsWindow.wanted
+    if wanted != 0 then
+      SettingsWindow.wanted = 0
+      local pane: Pane? = Sidebar.every()[wanted]
+      if pane != nil then
+        -- The pane's place, where the body keeps it (`context.state`).
+        bag.pane = wanted
+        SettingsWindow.arrive(self.settings, pane!)
+        el.markNeedsBuild()
+      end
+    end
     -- The window can be tiled into a third of the screen at any moment:
     -- narrow, the sidebar gives its names' room to the pane.
     local narrow = el.size.width > 0.0 and el.size.width < Style.narrowBelow
@@ -118,13 +135,7 @@ export class SettingsWindow extends View
           opened.set(i)
         end
       end
-      -- About shows the system as it is now, not as it was at launch.
-      if pane == Pane.About or pane == Pane.Displays then
-        settings.refreshInfo()
-      end
-      if pane == Pane.Storage then
-        settings.refreshStorage()
-      end
+      SettingsWindow.arrive(settings, pane)
     end
 
     SettingsMenus.give(groups, open, openPane)
@@ -156,6 +167,17 @@ export class SettingsWindow extends View
       data: Style.theme(SystemLook.accent),
       child: layout.background(Style.window)
     )
+  end
+
+  -- `pane` opened: About and Displays show the system as it is now, not
+  -- as it was at launch, and Storage the disks.
+  static fn arrive(settings: SystemSettings, pane: Pane) -> nil
+    if pane == Pane.About or pane == Pane.Displays then
+      settings.refreshInfo()
+    end
+    if pane == Pane.Storage then
+      settings.refreshStorage()
+    end
   end
 
   -- The way back from a pane another opened: "‹ General".

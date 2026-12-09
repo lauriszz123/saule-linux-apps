@@ -1,13 +1,37 @@
--- Notifications: none at all for a while (Do Not Disturb), and how long
--- one stays on the screen.
+-- Notifications, as an iPad's: none at all for a while (Do Not Disturb),
+-- what one says where it is shown (Show Previews), how long one stays on
+-- the screen; and each app's own, a page of its own:
+--
+--   ‹ Notifications
+--   Calendar
+--   Allow Notifications          ●
+--   ALERTS
+--   Lock Screen                  ●
+--   Notification Centre          ●
+--   Banners                      ●
+--   Sounds                       ●
+--
+-- What is turned off is kept as the window manager reads it
+-- (`noticeRules`): "lock:calendar,all:clock".
 
 from uikit import *
 from model import SystemSettings
+from theme import Style
 from views import Group, PaneTitle, Row, Said, Segmented
 
 export class NotificationsPane extends View
   settings: SystemSettings
   changed: Action
+
+  -- What of an app's notifications can be turned off, and what each is
+  -- called.
+  static kinds: table<string> = {"lock", "centre", "banner", "sound"}
+  static names: table<string, string> = {
+    lock: "Lock Screen",
+    centre: "Notification Centre",
+    banner: "Banners",
+    sound: "Sounds",
+  }
 
   fn init(settings: SystemSettings, changed: Action, key: string? = nil)
     self.super(key)
@@ -16,6 +40,12 @@ export class NotificationsPane extends View
   end
 
   fn body(context: BuildContext) -> View
+    local app = context.state("app", "")
+    if app.text("") != "" then
+      return self.appPage(app.text(""), fn()
+        app.set("")
+      end)
+    end
     local options = self.settings.options
     local changed = self.changed
 
@@ -23,6 +53,15 @@ export class NotificationsPane extends View
       options.doNotDisturb = on
       changed()
     end)
+    local previews = Segmented(
+      {"always", "unlocked", "never"},
+      {"Always", "When Unlocked", "Never"},
+      options.noticePreviews,
+      fn(choice: string)
+        options.noticePreviews = choice
+        changed()
+      end
+    )
     local stay = Segmented(
       {"3", "5", "10", "20"},
       {"3 s", "5 s", "10 s", "20 s"},
@@ -32,11 +71,132 @@ export class NotificationsPane extends View
         changed()
       end
     )
-    return Said.pane({
+    local apps: table<View> = {}
+    for name in self.settings.appNames() do
+      Table.insert(apps, NotificationsPane.appRow(name, self.summary(name), fn()
+        app.set(name)
+      end))
+    end
+    local items: table<View> = {
       PaneTitle("Notifications"),
       Group("Focus", {Row("Do Not Disturb", quiet)}),
       Said.note("While Do Not Disturb is on, notifications are not shown and make no sound."),
-      Group("Notifications", {Row("Show notifications for", stay)}),
-    })
+      Group("Notifications", {Row("Show Previews", previews), Row("Show notifications for", stay)}),
+      Said.note("Without previews, a notification shows only the app it came from."),
+    }
+    if #apps > 0 then
+      Table.insert(items, Group("Apps", apps))
+    end
+    return Said.pane(items)
+  end
+
+  -- One app's page.
+  fn appPage(name: string, back: Action) -> View
+    local allowed = not self.isOff("all", name)
+    local rows: table<View> = {
+      Row("Allow Notifications", Toggle(value: allowed, onChanged: fn(on: boolean)
+        self.turn("all", name, not on)
+      end)),
+    }
+    local items: table<View> = {
+      NotificationsPane.backRow(back),
+      PaneTitle(name),
+      Group("", rows),
+    }
+    if allowed then
+      local alerts: table<View> = {}
+      for kind in {"lock", "centre", "banner"} do
+        Table.insert(alerts, Row(NotificationsPane.names[kind] ?? kind, Toggle(value: not self.isOff(kind, name), onChanged: fn(on: boolean)
+          self.turn(kind, name, not on)
+        end)))
+      end
+      Table.insert(items, Group("Alerts", alerts))
+      Table.insert(items, Group("", {
+        Row("Sounds", Toggle(value: not self.isOff("sound", name), onChanged: fn(on: boolean)
+          self.turn("sound", name, not on)
+        end)),
+      }))
+    end
+    return Said.pane(items)
+  end
+
+  -- What an app's row says of it: "Off", or what it has
+  -- ("Lock Screen, Banners, Sounds").
+  fn summary(name: string) -> string
+    if self.isOff("all", name) then
+      return "Off"
+    end
+    local on: table<string> = {}
+    for kind in {"lock", "banner", "sound"} do
+      if not self.isOff(kind, name) then
+        Table.insert(on, NotificationsPane.names[kind] ?? kind)
+      end
+    end
+    if #on == 0 then
+      return "Notification Centre"
+    end
+    return String.join(", ", on)
+  end
+
+  -- The rules turned off now, by their words ("lock:calendar").
+  fn rules() -> table<string>
+    local out: table<string> = {}
+    for rule in String.split(self.settings.options.noticeRules, ",") do
+      local trimmed = String.trim(rule)
+      if trimmed != "" then
+        Table.insert(out, trimmed)
+      end
+    end
+    return out
+  end
+
+  fn isOff(kind: string, name: string) -> boolean
+    local rule = kind .. ":" .. String.lower(name)
+    for each in self.rules() do
+      if each == rule then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- `kind` of the app's notifications turned off (`off`) or back on.
+  fn turn(kind: string, name: string, off: boolean) -> nil
+    local rule = kind .. ":" .. String.lower(name)
+    local kept: table<string> = {}
+    for each in self.rules() do
+      if each != rule then
+        Table.insert(kept, each)
+      end
+    end
+    if off then
+      Table.insert(kept, rule)
+    end
+    self.settings.options.noticeRules = String.join(",", kept)
+    self.changed()
+  end
+
+  -- An app in the list: its name, what it has, and the way to its page.
+  static fn appRow(name: string, said: string, open: Action) -> View
+    local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      Text(name).font(13.0).foregroundStyle(Style.text)
+      Spacer()
+      Text(said).font(12.0).foregroundStyle(Style.dimText).lineLimit(1)
+      Text("›").font(16.0).foregroundStyle(Style.dimText)
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 9.0)
+    return GestureArea(child: row.padding(insets: inset), onTap: open)
+  end
+
+  -- The way back to the list: "‹ Notifications".
+  static fn backRow(back: Action) -> View
+    local link = GestureArea(
+      child: Text("‹  Notifications").font(13.0).foregroundStyle(Style.dimText),
+      onTap: back
+    )
+    return HStack(alignment: StackAlignment.Center) do
+      show(link)
+      Spacer()
+    end
   end
 end

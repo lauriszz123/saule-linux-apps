@@ -36,6 +36,10 @@ export class Listing
 
   -- The number of the process chosen, or 0.
   chosen: integer
+  -- Whether the list is to scroll to the one chosen, once: chosen from
+  -- the keyboard. Chosen by a tap it is in view already, and as the
+  -- order changes with each sample it is left where it goes.
+  follow: boolean = false
   -- The number of the process the question is about, or 0 for none.
   asking: integer
   -- Something to say once: why a process could not be ended.
@@ -202,6 +206,7 @@ export class Listing
     end
     next = Math.clamp(next, 1, #tasks)
     self.chosen = tasks[next].pid
+    self.follow = true
   end
 
   -- Where the one chosen is in `tasks`, from 1; 0 when it is not there.

@@ -18,8 +18,31 @@ export class BatteryPane extends View
     self.changed = changed
   end
 
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- How full and how long: built again when what it says of them does,
+  -- the pane alone (the window is not, for these).
+  fn tick(el: Element, dt: float) -> nil
+    local now = BatteryPane.figures(self.settings.machine)
+    local scratch = el.data.scratch
+    if scratch.figures == nil then
+      scratch.figures = now
+    elseif now != (scratch.figures as string) then
+      scratch.figures = now
+      el.markNeedsBuild()
+    end
+  end
+
+  -- What it shows of the battery's charge and time left, as one text.
+  static fn figures(machine: MachineInfo) -> string
+    return tostring(Math.clamp(machine.charge, 0, 100)) .. " " .. BatteryPane.left(machine)
+  end
+
   fn body(context: BuildContext) -> View
     local machine = self.settings.machine
+    context.data().scratch.figures = BatteryPane.figures(machine)
     local options = self.settings.options
     local changed = self.changed
 
@@ -69,7 +92,11 @@ export class BatteryPane extends View
         changed()
       end
     )
-    Table.insert(buttons, Row("Power button", power))
+    -- A tablet's button does what an iPad's does, whatever is chosen
+    -- for a computer's.
+    if not machine.tablet() then
+      Table.insert(buttons, Row("Power button", power))
+    end
 
     local items: table<View> = {
       PaneTitle("Battery"),
@@ -79,10 +106,15 @@ export class BatteryPane extends View
     if machine.powerSaving then
       Table.insert(
         items,
-        Said.note("Low power mode keeps the processor at its slowest speed, so the battery lasts longer.")
+        Said.note("Low power mode keeps the processor below its top speed, so the battery lasts longer. While locked, the processor runs at its slowest speed.")
       )
     end
-    Table.insert(items, Group("Buttons", buttons))
+    if #buttons > 0 then
+      Table.insert(items, Group("Buttons", buttons))
+    end
+    if machine.tablet() then
+      Table.insert(items, Said.note("Press the power button to lock the tablet and turn off the screen. Press and hold it to turn the tablet off or restart it."))
+    end
     return Said.pane(items)
   end
 

@@ -59,7 +59,7 @@ export class PreviewWindow extends View
     local bag: table = el.data.scratch
     local document = self.document
 
-    -- The file the app was started with.
+    -- The file the app was started with, or asked to open since.
     if document.pending != "" then
       local file = document.pending
       document.pending = ""
@@ -269,7 +269,8 @@ export class PreviewWindow extends View
       show(said)
       more.font(12.0).foregroundStyle(Look.dimText)
       Spacer().frame(height: 6.0)
-      show(button)
+      -- As wide as its label: a button takes all the width it is given.
+      show(HStack(sizing: StackSize.Fit, children: {button}))
     end
     return column.centered().background(Look.desk)
   end

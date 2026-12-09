@@ -5,7 +5,7 @@ from uikit import *
 from model import Listing, Task
 from Look import Look
 from Said import Said
-from "wmapi" import SystemLook
+from "wmapi" import DeviceForm, SystemLook
 
 -- One column of a list of processes: what it is called at its head,
 -- how wide it is (0: what is left), which side its figures keep to,
@@ -98,6 +98,10 @@ export class TaskRow extends View
     local shown = row.padding(insets: inset).frame(
       height: Look.rowHeight
     ).background(fill, SystemLook.corner(5.0))
+    -- On a tablet a finger that lands may be scrolling: a tap chooses.
+    if DeviceForm.tablet() then
+      return GestureArea(child: shown, onTap: self.onChosen)
+    end
     return GestureArea(child: shown, onTapDown: self.onChosen)
   end
 

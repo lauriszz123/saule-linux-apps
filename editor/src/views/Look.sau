@@ -1,6 +1,6 @@
 -- The editor's colours and sizes: dark, as the system is.
 
-from uikit import Color, TextStyle, ThemeData
+from uikit import Color, Touch, TextStyle, ThemeData
 from "wmapi" import SystemLook
 
 export class Look
@@ -18,10 +18,14 @@ export class Look
   static edge: Color = Color(1.0, 1.0, 1.0, 0.14)
   static screen: Color = Color(0.0, 0.0, 0.0, 0.35)
 
-  static barHeight: float = 38.0
-  -- A window narrower than this keeps only the bar's first buttons.
-  static narrowBelow: float = 480.0
-  static footHeight: float = 22.0
+  -- On a tablet (uikit's `Touch`), sized for a finger: the type is larger
+  -- by itself there, and the bars round it are taller.
+  static barHeight: float = Touch.pick(38.0, 48.0)
+  -- A window narrower than this keeps only the bar's first buttons. On
+  -- a tablet the larger type needs a fifth more: an upright one (533
+  -- points) left the document's name four letters between the buttons.
+  static narrowBelow: float = Touch.pick(480.0, 600.0)
+  static footHeight: float = Touch.pick(22.0, 30.0)
 
   -- The page's margins.
   static margin: float = 18.0

@@ -37,7 +37,7 @@ export class PathBar extends View
     local roomy = browser.width <= 0.0 or browser.width >= 280.0
 
     if self.notice != "" then
-      local said = Text(self.notice).font(11.0).foregroundStyle(Look.warning)
+      local said = Text(self.notice).font(Look.smallSize).foregroundStyle(Look.warning)
       Table.insert(parts, said.lineLimit(1))
     else
       -- From the top down: "/", then each folder on the way.
@@ -60,14 +60,14 @@ export class PathBar extends View
       for i = first, #steps do
         local path = steps[i]
         if i > first then
-          local mark = Text("›").font(11.0).foregroundStyle(Look.dimText)
+          local mark = Text("›").font(Look.smallSize).foregroundStyle(Look.dimText)
           Table.insert(parts, mark)
         end
         local ink = Look.dimText
         if i == #steps then
           ink = Look.text
         end
-        local name = Text(Places.title(path)).font(11.0).foregroundStyle(ink)
+        local name = Text(Places.title(path)).font(Look.smallSize).foregroundStyle(ink)
         local go = fn()
           browser.go(path)
           refresh()
@@ -85,7 +85,7 @@ export class PathBar extends View
       count = "This folder cannot be opened"
     end
     if roomy or not browser.readable then
-      local counted = Text(count).font(11.0).foregroundStyle(Look.dimText)
+      local counted = Text(count).font(Look.smallSize).foregroundStyle(Look.dimText)
       Table.insert(parts, counted.lineLimit(1))
     end
 

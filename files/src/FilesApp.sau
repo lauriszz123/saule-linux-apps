@@ -2,7 +2,7 @@
 
 from uikit import *
 from "fileskit" import Places
-from "wmapi" import WmApp
+from "wmapi" import DeviceForm, WmApp
 from model import Browser
 from views import FilesWindow, Look
 
@@ -14,18 +14,13 @@ export class FilesApp extends App
     -- A folder to open in; or, from the launcher, "search:" and what to
     -- look for, from the home folder down. (Not an argument starting with
     -- "--", which Saule takes to be its own.)
-    local start = Os.args()[1] ?? ""
-    local query = ""
-    if String.starts(start, "search:") then
-      query = String.sub(start, 8)
-      start = ""
-    end
-    if start == "" or not Os.exists(start) then
-      start = Places.home()
-    end
+    local start, query = FilesApp.asked(Os.args()[1] ?? "")
     -- The home folder's own folders made first, if this is a new computer:
     -- a search made now looks in them too.
     Places.favourites()
+    if DeviceForm.tablet() then
+      Look.useTablet()
+    end
     self.browser = Browser(start)
     if String.trim(query) != "" then
       self.browser.search(query)
@@ -35,6 +30,34 @@ export class FilesApp extends App
       Project.version,
       "Browse and manage files and folders."
     )
+    -- Asked again while it runs (on a tablet it runs once): to the folder,
+    -- or the search.
+    local browser = self.browser
+    WmApp.onOpen(fn(arguments: table<string>)
+      local folder, looked = FilesApp.asked(arguments[1] ?? "")
+      browser.go(folder)
+      if String.trim(looked) != "" then
+        browser.search(looked)
+      end
+      FilesWindow.stale = true
+    end)
+  end
+
+  -- What Files is asked to show by `argument`: the folder, and what to
+  -- look for in it ("" for nothing). "search:" and words look for them
+  -- from the home folder down; a folder that is not there is the home
+  -- folder.
+  static fn asked(argument: string) -> (string, string)
+    local folder = argument
+    local query = ""
+    if String.starts(folder, "search:") then
+      query = String.sub(folder, 8)
+      folder = ""
+    end
+    if folder == "" or not Os.exists(folder) then
+      folder = Places.home()
+    end
+    return folder, query
   end
 
   fn body() -> Scene

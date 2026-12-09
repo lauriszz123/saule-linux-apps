@@ -21,6 +21,11 @@ export class TerminalApp extends App
       settings: true
     )
     TerminalApp.menus(self.session)
+    -- Asked for again with a folder while open: the shell goes there.
+    local session = self.session
+    WmApp.onOpen(fn(arguments: table<string>)
+      session.goTo(arguments[1] ?? "")
+    end)
   end
 
   -- Its menus in the bar, after its name, as a Mac's Terminal has them:

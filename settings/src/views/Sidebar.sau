@@ -5,7 +5,8 @@
 --
 -- A pane is listed when the computer has what it is about: Wi-Fi with a
 -- radio, Sound with a sound card, Trackpad with a trackpad, Mouse while
--- a mouse is plugged in. Keyboard is there unless the computer is known
+-- a mouse is plugged in, Windows unless it is used as a tablet (its apps
+-- fill the screen). Keyboard is there unless the computer is known
 -- to have none: nearly every computer has one. Where nothing answers for
 -- the computer (the window manager nested in another desktop) only the
 -- panes about the window manager itself are listed.
@@ -85,6 +86,7 @@ export class Sidebar extends View
       case Pane.Mouse then
         not known or machine.has("mouse") or machine.has("tablet")
       case Pane.Trackpad then machine.has("touchpad")
+      case Pane.Windows then not machine.tablet()
       case Pane.DateTime then machine.managed and machine.kept
       case Pane.Update then machine.managed and machine.version != ""
       case _ then true

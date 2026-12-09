@@ -19,12 +19,23 @@ export class Said extends View
 
   -- Words under a group, inset as a group's heading is: what a setting
   -- means, or what just happened.
+  -- Where else the brightness is set: a tablet's Control Centre, a
+  -- computer's keys.
+  static fn brightnessKeys(machine: MachineInfo) -> string
+    if machine.tablet() then
+      return "Brightness can also be adjusted in Control Centre."
+    end
+    return "Brightness can also be adjusted with the keyboard's brightness keys."
+  end
+
   static fn note(words: string, warning: boolean = false) -> View
     local colour = Style.dimText
     if warning then
       colour = Style.warning
     end
-    local text = Text(words).font(11.0).foregroundStyle(colour).lineLimit(3)
+    -- Wrapped as far as it goes: capped at three lines, a note that
+    -- told what Low power mode does ended halfway through on a tablet.
+    local text = Text(words).font(11.0).foregroundStyle(colour)
     return text.padding(insets: EdgeInsets.only(left: 4.0, right: 4.0))
   end
 

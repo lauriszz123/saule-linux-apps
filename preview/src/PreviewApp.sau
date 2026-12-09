@@ -18,6 +18,15 @@ export class PreviewApp extends App
       Project.version,
       "View pictures, PDF documents and Markdown files."
     )
+    -- Asked to open a file while it runs (on a tablet it runs once): it
+    -- takes the place of the one shown, as when started with it.
+    local document = self.document
+    WmApp.onOpen(fn(arguments: table<string>)
+      local path = arguments[1] ?? ""
+      if path != "" then
+        document.pending = path
+      end
+    end)
   end
 
   fn body() -> Scene

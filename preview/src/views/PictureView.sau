@@ -84,6 +84,13 @@ export class PictureCanvas extends View
     if viewing.farthestY <= 0.0 and self.pageWidth <= 0.0 then
       top = y + (height - drawnDown) / 2.0
     end
+    -- Where it is, for a pinch (`Viewing.zoomAbout`).
+    viewing.drawnLeft = left - x
+    viewing.drawnTop = top - y
+    viewing.drawnAcross = drawnAcross
+    viewing.drawnDown = drawnDown
+    viewing.viewWidth = width
+    viewing.viewHeight = height
     -- What part of it is in the middle of the window now.
     viewing.midX = Math.clamp((x + width / 2.0 - left) / drawnAcross, 0.0, 1.0)
     viewing.midY = Math.clamp((y + height / 2.0 - top) / drawnDown, 0.0, 1.0)
@@ -163,6 +170,16 @@ export class PictureView extends View
           onTurn!(-1)
         end
       end
+      return true
+    end, onZoom: fn(scale: float, x: float, y: float) -> boolean
+      -- Two fingers pinched: larger or smaller about the point between
+      -- them; a page as a whole.
+      if paged then
+        viewing.zoomBy(scale)
+      else
+        viewing.zoomAbout(scale, x, y)
+      end
+      refresh()
       return true
     end, onDoubleTapAt: fn(x: float, y: float)
       -- Fitted, or a pixel for a pixel.

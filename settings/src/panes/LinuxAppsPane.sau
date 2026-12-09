@@ -21,8 +21,6 @@ export class LinuxAppsPane extends View
   -- has not answered.
   static local listed: table<string>? = nil
 
-  -- GNOME Web's desktop entry: the web browser the system comes with.
-  static browser: string = "org.gnome.Epiphany"
   static local since: float = 10.0
   static local bridge: LinuxApps? = nil
 
@@ -82,16 +80,6 @@ export class LinuxAppsPane extends View
     return false
   end
 
-  static local fn open(id: string) -> nil
-    try
-      if LinuxAppsPane.bridge != nil then
-        LinuxAppsPane.bridge!.open(id)
-      end
-    catch e: Error
-      LinuxAppsPane.bridge = nil
-    end
-  end
-
   fn body(context: BuildContext) -> View
     local options = self.settings.options
     local changed = self.changed
@@ -113,22 +101,6 @@ export class LinuxAppsPane extends View
       local listed = LinuxAppsPane.listed
       if listed == nil then
         Table.insert(page, Said.note("Starting…"))
-      else
-        local web = ""
-        for line in listed! do
-          local id = String.split(line, "\t")[1] ?? ""
-          if id == LinuxAppsPane.browser then
-            web = id
-          end
-        end
-        if web != "" then
-          Table.insert(page, Group("Web Browser", {Row("GNOME Web", RowButton("Open", fn()
-            LinuxAppsPane.open(web)
-          end))}))
-        else
-          Table.insert(page, Group("Web Browser", {Row("GNOME Web is being installed.", Spacer())}))
-          Table.insert(page, Said.note("It comes with the command-line tools, and opens as Web once they are in."))
-        end
       end
     end
 

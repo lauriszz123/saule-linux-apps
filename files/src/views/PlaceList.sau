@@ -5,6 +5,7 @@ from uikit import *
 from "fileskit" import Drive, Drives, FileIcon, Place, Places
 from model import Browser
 from Look import Look
+from Sidebar import Sidebar
 from "wmapi" import SystemLook
 
 export class PlaceList extends View
@@ -50,7 +51,7 @@ export class PlaceList extends View
   end
 
   static fn heading(title: string) -> View
-    local text = Text(title).font(11.0).foregroundStyle(Look.dimText)
+    local text = Text(title).font(Look.smallSize).foregroundStyle(Look.dimText)
     return text.padding(insets: EdgeInsets.only(left: 6.0, bottom: 3.0))
   end
 
@@ -64,6 +65,7 @@ export class PlaceList extends View
     end
     local go = fn()
       browser.go(drive.path)
+      Sidebar.chosen()
       refresh()
     end
     local eject = fn()
@@ -80,14 +82,14 @@ export class PlaceList extends View
     end
     local compact = browser.compact
     local name = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      FileIcon("disk", Look.glyph).frame(width: 16.0, height: 16.0)
+      FileIcon("disk", Look.glyph).frame(width: Look.placeIcon, height: Look.placeIcon)
       if not compact then
-        Text(drive.label).font(13.0).foregroundStyle(Look.text).lineLimit(1)
+        Text(drive.label).font(Look.placeSize).foregroundStyle(Look.text).lineLimit(1)
         Spacer()
       end
     end
-    local mark = Text("⏏").font(12.0).foregroundStyle(Look.dimText)
-    local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0)
+    local mark = Text("⏏").font(Look.placeSize - 1.0).foregroundStyle(Look.dimText)
+    local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: Look.placePad)
     -- With no room for the mark that ejects, the drive is ejected from
     -- the wider window.
     local row = HStack(alignment: StackAlignment.Center, spacing: 4.0) do
@@ -108,15 +110,16 @@ export class PlaceList extends View
     end
     local compact = browser.compact
     local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      FileIcon(place.kind, Look.glyph).frame(width: 16.0, height: 16.0)
+      FileIcon(place.kind, Look.glyph).frame(width: Look.placeIcon, height: Look.placeIcon)
       if not compact then
-        Text(place.title).font(13.0).foregroundStyle(Look.text)
+        Text(place.title).font(Look.placeSize).foregroundStyle(Look.text)
       end
       Spacer()
     end
-    local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0)
+    local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: Look.placePad)
     local go = fn()
       browser.go(place.path)
+      Sidebar.chosen()
       refresh()
     end
     return GestureArea(
