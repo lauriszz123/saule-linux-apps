@@ -29,6 +29,12 @@ export class Tab
   -- A box on the page that takes typing has the keyboard: the screen's
   -- keyboard is up for it while the tab is shown.
   typing: boolean
+  -- A box on the page has the keyboard, whether or not the screen's
+  -- keyboard is held back for it (a box a script focused).
+  box: boolean
+  -- Typed into on a hardware keyboard while held back: it takes text,
+  -- the screen's keyboard staying down (no finger touched it).
+  keyed: boolean
 
   static local made: integer = 0
 
@@ -46,6 +52,8 @@ export class Tab
     self.crashed = ""
     self.loadingAddress = ""
     self.typing = false
+    self.box = false
+    self.keyed = false
   end
 
   -- A tab with nothing in it shows the start page.

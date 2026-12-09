@@ -42,6 +42,11 @@ export class PageView extends View
     if page == nil then
       return
     end
+    if browser.focusPage and not browser.editing and not browser.finding then
+      browser.focusPage = false
+      PageView.node.requestFocus()
+      page!.focus(true)
+    end
     local tab = browser.tab()
     local frame = page!.frame
     if frame == ((el.data.scratch.frame as integer?) ?? -1) and el.data.scratch.tab == tab.id then
@@ -206,6 +211,15 @@ export class PageView extends View
       local character = single(e) or e.key == "space"
       if character and browser.pageTyping() then
         return true
+      end
+      -- A character typed on a keyboard into a box a script focused:
+      -- from here on it takes text, as the keyboard's layout makes it
+      -- (this key still goes as a key). The screen's keyboard stays
+      -- down, no finger having touched the box.
+      local tab = browser.tab()
+      if down and character and tab.box and not e.ctrl and not e.alt and not e.meta then
+        tab.keyed = true
+        browser.touch()
       end
       local name = e.key
       if single(e) and e.shift then

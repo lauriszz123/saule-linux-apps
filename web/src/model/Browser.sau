@@ -82,6 +82,9 @@ export class Browser
   notice: string
   -- A page is in full screen: the bars are hidden.
   fullscreen: boolean
+  -- The page shown is to have the keyboard once its view is there: an
+  -- address gone to, or a tab chosen, as Safari gives it the page.
+  focusPage: boolean
   -- The page area, in points, and pixels a point.
   width: integer
   height: integer
@@ -111,6 +114,7 @@ export class Browser
     self.link = ""
     self.notice = ""
     self.fullscreen = false
+    self.focusPage = false
     self.width = 0
     self.height = 0
     self.scale = 1.0
@@ -223,7 +227,8 @@ export class Browser
   -- A box on the shown tab's page takes typing: the screen's keyboard
   -- is up for it.
   fn pageTyping() -> boolean
-    return self.tab().typing
+    local tab = self.tab()
+    return tab.typing or tab.keyed
   end
 
   fn tab() -> Tab
@@ -290,6 +295,7 @@ export class Browser
     self.editing = false
     self.finding = false
     self.choices = nil
+    self.focusPage = true
     self.saveSession()
     self.touch()
   end
@@ -378,6 +384,7 @@ export class Browser
     tab.loadingAddress = address
     tab.title = ""
     self.overview = false
+    self.focusPage = true
     if tab.page != nil then
       tab.page!.load(address)
     end
@@ -506,8 +513,15 @@ export class Browser
         end
         tab.picture = nil
         tab.typing = false
+        tab.box = false
+        tab.keyed = false
       case "editing" then
         tab.typing = parts[2] == "1"
+      case "box" then
+        tab.box = parts[2] == "1"
+        if not tab.box then
+          tab.keyed = false
+        end
       case "fullscreen" then
         self.fullscreen = parts[2] == "1"
       case "found" then
