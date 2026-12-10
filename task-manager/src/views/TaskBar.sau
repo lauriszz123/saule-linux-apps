@@ -1,12 +1,13 @@
 -- The bar along the top: which of the four views is shown, in the
--- middle; at its left the button that ends what is chosen; at its
--- right whose processes are listed, and the search.
+-- middle; at its left whose processes are listed; at its right the
+-- search. Ending one is in its row's menu (a right-click, or a finger
+-- held on it), and in File.
 
 from uikit import *
 from model import Listing, Monitor, Tab
 from Look import Look
 from "wmapi" import SystemLook
-from "systemui" import AppBar, BarButton, Hairline, Metrics, SearchField, Segmented
+from "systemui" import AppBar, Hairline, Metrics, SearchField, Segmented
 
 export class TaskBar extends View
   monitor: Monitor
@@ -64,14 +65,7 @@ export class TaskBar extends View
       end
     )
 
-    -- Quit: for a process chosen that is the person's own to end.
-    local chosen = monitor.task(listing.chosen)
     local lists = listing.tab == Tab.Apps or listing.tab == Tab.Processes
-    local can = lists and chosen != nil and monitor.mayEnd(chosen!)
-    local quit = BarButton("Quit", fn()
-      listing.asking = listing.chosen
-      refresh()
-    end, enabled: can)
 
     local scope = Segmented(
       {"all", "mine", "system"},
@@ -90,7 +84,7 @@ export class TaskBar extends View
         refresh()
       end,
       node: TaskBar.node,
-      width: 130.0,
+      width: 150.0,
       key: "search:" .. TaskBar.tabName(listing.tab)
     )
 
@@ -102,9 +96,6 @@ export class TaskBar extends View
       -- The search stays while there is room beside the rest for it.
       local roomy = listing.width >= 470.0
       local second = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-        if lists then
-          show(quit)
-        end
         if processes then
           show(scope)
         end
@@ -127,20 +118,19 @@ export class TaskBar extends View
     end
 
     -- The views' names in the middle whatever is at the sides: the two
-    -- sides are given the same width.
+    -- sides are given the same width. Whose processes at the left, the
+    -- search at the right, each with a side to itself: both at the right
+    -- had pushed the search off the window's edge.
     local left = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      if lists then
-        show(quit)
+      if processes then
+        show(scope)
       end
       Spacer()
     end
     local right = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
       Spacer()
-      if processes then
-        show(scope)
-      end
       if lists then
-        search.frame(width: 130.0, height: 26.0)
+        search.frame(width: 150.0, height: 26.0)
       end
     end
     return AppBar(spacing: 8.0) do

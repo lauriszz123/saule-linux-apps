@@ -20,8 +20,10 @@ export class Look
   static rowHeight: float = Touch.pick(24.0, 40.0)
 
   -- A window narrower than this lays the overview's three cards one
-  -- under another and leaves the search out of the bar.
-  static narrowBelow: float = 620.0
+  -- under another, and puts the bar's whose-processes and search on a
+  -- line under the views' names: beside them, each side needs about
+  -- 170 points.
+  static narrowBelow: float = 680.0
 
   static fn theme() -> ThemeData
     return ThemeData(
