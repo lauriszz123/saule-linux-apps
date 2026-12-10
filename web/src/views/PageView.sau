@@ -140,7 +140,33 @@ export class PageView extends View
       local picture = Graphics.newImageFromBuffers(head[2], head[3], each)
       tab.bufferSet = head[1]
       if picture == nil then
-        browser.holdGpu(Graphics.getBufferProblem())
+        local why = Graphics.getBufferProblem()
+        -- Said where a report finds it: why, and what the buffers were
+        -- (descriptor, format, row length, start, layout).
+        local described: table<string> = {}
+        for buffer in each do
+          local parts: table<string> = {}
+          for value in buffer do
+            Table.insert(parts, tostring(value))
+          end
+          Table.insert(described, "{" .. String.join(" ", parts) .. "}")
+        end
+        Io.stderr.write(
+          "web: the window can't show the page's GPU buffers ("
+            .. why
+            .. "), "
+            .. tostring(head[2])
+            .. "x"
+            .. tostring(head[3])
+            .. ": "
+            .. String.join(" ", described)
+            .. "\n"
+        )
+        -- Linear buffers, which any chip shares, before the processor:
+        -- the page makes new ones, and they are taken as they come.
+        if not Web.linearBuffers() then
+          browser.holdGpu(why)
+        end
         return
       end
       tab.picture = picture

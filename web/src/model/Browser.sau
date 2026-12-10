@@ -258,6 +258,7 @@ export class Browser
   -- Frames from the GPU could not be shown: the processor draws them
   -- from the next start on.
   fn holdGpu(why: string) -> nil
+    Io.stderr.write("web: pages drawn on the processor from the next start: " .. why .. "\n")
     Os.mkdir(Kept.folder(), true)
     local file = Io.open(Browser.held(), IoMode.Write)
     if file != nil then
