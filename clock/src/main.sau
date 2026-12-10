@@ -12,7 +12,7 @@ manager, whether or not the window is in front.
 ]]
 
 from ClockApp import ClockApp
-from "wmapi" import SystemLook
+from "wmapi" import SystemLook, WmApp
 from ClockLook import ClockLook
 
 class Main
@@ -22,6 +22,8 @@ class Main
     SystemLook.listen(fn()
       ClockLook.follow()
     end)
+    -- The smallest its window is laid out at as it should be.
+    WmApp.minimumSize(300.0, 240.0)
     ClockApp().run()
   end
 end
