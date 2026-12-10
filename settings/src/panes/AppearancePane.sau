@@ -38,6 +38,10 @@ export class AppearancePane extends View
     local changed = self.changed
     local tablet = self.settings.machine.tablet()
 
+    -- The accents, and a wheel last for one of any colour: chosen, the
+    -- accent there was is where it starts, and a picker comes under them.
+    local current = Presets.accent(options.accent)
+    local custom = String.starts(options.accent, "custom ")
     local swatches: table<View> = {}
     for preset in Presets.accents do
       local colour = Style.colour(preset.colours[1])
@@ -49,7 +53,90 @@ export class AppearancePane extends View
       local sized = swatch.frame(width: 22.0, height: 22.0)
       Table.insert(swatches, GestureArea(child: sized, onTap: pick))
     end
-    local current = Presets.find(Presets.accents, options.accent)
+    local wheel = Swatch(Style.colour(current.colours[1]), custom, wheel: true).frame(width: 22.0, height: 22.0)
+    Table.insert(swatches, GestureArea(child: wheel, onTap: fn()
+      if not custom then
+        local c = current.colours[1]
+        options.accent = Presets.custom(c.r, c.g, c.b)
+        changed()
+      end
+    end))
+    local accentRows: table<View> = {Row(current.title, HStack(spacing: 4.0, children: swatches))}
+    if custom then
+      local picker = ColorPicker(value: Style.colour(current.colours[1]), width: 260.0, onChanged: fn(c: Color)
+        options.accent = Presets.custom(c.r, c.g, c.b)
+        changed()
+      end)
+      Table.insert(accentRows, Row("Colour", picker))
+    end
+
+    -- What is selected: the accent's colour, or one of its own.
+    local highlightNames: table<string> = {"Accent Colour"}
+    local highlightChosen = "Accent Colour"
+    for preset in Presets.accents do
+      Table.insert(highlightNames, preset.title)
+      if preset.name == options.highlight then
+        highlightChosen = preset.title
+      end
+    end
+    Table.insert(highlightNames, "Other")
+    local highlightCustom = String.starts(options.highlight, "custom ")
+    if highlightCustom then
+      highlightChosen = "Other"
+    end
+    local highlight = Picker(
+      value: highlightChosen,
+      options: highlightNames,
+      width: 200.0,
+      onChanged: fn(title: string)
+        options.highlight = "accent"
+        if title == "Other" then
+          local c = Presets.accent(options.accent).colours[1]
+          options.highlight = Presets.custom(c.r, c.g, c.b)
+        end
+        for preset in Presets.accents do
+          if preset.title == title then
+            options.highlight = preset.name
+          end
+        end
+        changed()
+      end
+    )
+    local highlightRows: table<View> = {Row("Highlight colour", highlight)}
+    if highlightCustom then
+      local now = Presets.accent(options.highlight).colours[1]
+      local picker = ColorPicker(value: Style.colour(now), width: 260.0, onChanged: fn(c: Color)
+        options.highlight = Presets.custom(c.r, c.g, c.b)
+        changed()
+      end)
+      Table.insert(highlightRows, Row("Colour", picker))
+    end
+    for row in highlightRows do
+      Table.insert(accentRows, row)
+    end
+
+    local tinting = Toggle(value: options.wallpaperTint, onChanged: fn(on: boolean)
+      options.wallpaperTint = on
+      changed()
+    end)
+
+    -- The menu bar's and the Dock's glass, and the menu bar hiding.
+    local styles = fn(now: string, set: fn(string) -> nil) -> View
+      return Segmented({"clear", "tinted", "solid"}, {"Clear", "Tinted", "Solid"}, now, fn(choice: string)
+        set(choice)
+        changed()
+      end)
+    end
+    local barStyle = styles(options.menuBarStyle, fn(choice: string)
+      options.menuBarStyle = choice
+    end)
+    local dockStyle = styles(options.dockStyle, fn(choice: string)
+      options.dockStyle = choice
+    end)
+    local barHides = Toggle(value: options.menuBarAutohide, onChanged: fn(on: boolean)
+      options.menuBarAutohide = on
+      changed()
+    end)
 
     local corners = SliderControl(
       options.corners,
@@ -157,8 +244,8 @@ export class AppearancePane extends View
     )
 
     local theme = Segmented(
-      {"modern", "aqua", "retro"},
-      {"Modern", "Aqua", "Retro"},
+      {"modern", "aqua", "slate", "retro"},
+      {"Modern", "Aqua", "Slate", "Retro"},
       options.theme,
       fn(choice: string)
         options.theme = choice
@@ -188,12 +275,13 @@ export class AppearancePane extends View
     end
     local items: table<View> = {
       PaneTitle("Appearance"),
-      Group("Theme", {Row("Appearance", mode), Row("Theme", theme)}),
-      Said.note("Modern has frosted glass and soft corners. Aqua is glossy, with fine stripes. Retro is square and plain, with nothing see-through. Every app follows the theme, light or dark."),
-      Group(
-        "Accent colour",
-        {Row(current.title, HStack(spacing: 4.0, children: swatches))}
-      ),
+      Group("Theme", {
+        Row("Appearance", mode),
+        Row("Theme", theme),
+        Row("Allow wallpaper tinting in windows", tinting),
+      }),
+      Said.note("Modern has frosted glass and soft corners. Aqua is glossy, with fine stripes. Slate is flat and solid, with its window buttons at the right, as in Windows. Retro is square and plain, with nothing see-through. Every app follows the theme, light or dark."),
+      Group("Accent colour", accentRows),
       Group("Text", {Row("Font", font), Row("Text size", size)}),
       Said.note(fontNote),
     }
@@ -207,6 +295,14 @@ export class AppearancePane extends View
       end)
       Table.insert(items, Group("Dock", {Row("Keep Dock shown in apps", kept)}))
       Table.insert(items, Said.note("When off, swipe up a little from the bottom of an app to show the Dock. When on, the Dock stays over the app; swipe down on it to hide it."))
+    end
+    if not tablet then
+      Table.insert(items, Group("Menu Bar and Dock", {
+        Row("Menu bar", barStyle),
+        Row("Dock", dockStyle),
+        Row("Automatically hide and show the menu bar", barHides),
+      }))
+      Table.insert(items, Said.note("Clear glass shows more of what is behind it. With the menu bar hidden, move the pointer to the top of the screen to show it."))
     end
     Table.insert(items, Group(glassTitle, glassRows))
     Table.insert(items, Said.note(glassNote))

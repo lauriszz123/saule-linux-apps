@@ -1,5 +1,6 @@
 -- One accent to pick: a dot of its colour, ringed when it is the one in
--- use, as in the Mac's Appearance settings.
+-- use, as in the Mac's Appearance settings; or (`wheel`) a dot of every
+-- hue, for a colour of any.
 
 import shine
 from uikit import *
@@ -9,11 +10,13 @@ from "wmapi" import SystemLook
 export class Swatch extends View
   colour: Color
   chosen: boolean
+  wheel: boolean
 
-  fn init(colour: Color, chosen: boolean, key: string? = nil)
+  fn init(colour: Color, chosen: boolean, wheel: boolean = false, key: string? = nil)
     self.super(key)
     self.colour = colour
     self.chosen = chosen
+    self.wheel = wheel
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -25,8 +28,19 @@ export class Swatch extends View
     local cx = x + s / 2.0
     local cy = y + s / 2.0
 
-    self.colour.apply()
-    Graphics.circle("fill", cx, cy, s * 0.36)
+    if self.wheel then
+      -- Twelve slices round the hues, red at the top.
+      local slices = 12
+      for i = 0, slices - 1 do
+        local at = (i as float) / (slices as float)
+        ColorPicker.fromHsv(at, 0.75, 0.95).apply()
+        local start = at * Math.pi * 2.0 - Math.pi / 2.0
+        Graphics.arc("fill", cx, cy, s * 0.36, start, start + Math.pi * 2.0 / (slices as float) + 0.02)
+      end
+    else
+      self.colour.apply()
+      Graphics.circle("fill", cx, cy, s * 0.36)
+    end
 
     if self.chosen then
       SystemLook.text.apply()
