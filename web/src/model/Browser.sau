@@ -152,7 +152,12 @@ export class Browser
     end
     self.waiting = false
     local node = ""
-    local held = Os.exists(Kept.folder() .. "/cpu") or Os.getenv("SAULE_WEB_CPU") == "1"
+    -- Kept as "cpu" before the engine asked only for buffers a window
+    -- can show: a failure then is no reason to draw on the processor now.
+    if Os.exists(Kept.folder() .. "/cpu") then
+      Os.remove(Kept.folder() .. "/cpu")
+    end
+    local held = Os.exists(Browser.held()) or Os.getenv("SAULE_WEB_CPU") == "1"
     local chip = Graphics.getRenderer()
     if not held and chip != "" and Os.exists("/dev/dri/renderD128") then
       node = "/dev/dri/renderD128"
@@ -189,11 +194,16 @@ export class Browser
     return true
   end
 
+  -- Where it is kept that frames from the GPU could not be shown.
+  static fn held() -> string
+    return Kept.folder() .. "/cpu-2"
+  end
+
   -- Frames from the GPU could not be shown: the processor draws them
   -- from the next start on.
   fn holdGpu(why: string) -> nil
     Os.mkdir(Kept.folder(), true)
-    local file = Io.open(Kept.folder() .. "/cpu", IoMode.Write)
+    local file = Io.open(Browser.held(), IoMode.Write)
     if file != nil then
       file!.write(why .. "\n")
       file!.close()
