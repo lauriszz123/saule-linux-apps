@@ -5,6 +5,7 @@
 -- their own would each be built and laid out to show a number.
 
 from shine import Graphics
+import shine
 from uikit import *
 from model import CalendarEvent, Events, Showing
 from Look import Look
@@ -16,6 +17,37 @@ export class MonthView extends View
   -- A day was chosen; a day was asked to have an event written on it.
   onChosen: Action
   onCompose: Action
+
+  -- A finger (or a press) on the month: where it landed, whether it has
+  -- moved off as a swipe (and which way: "x" or "y"), and how far the
+  -- month has gone with it. Let go of far enough, or flicked, the next
+  -- month comes in from where the finger went, as a page does; else
+  -- the month springs back. A press that did not move is a tap.
+  static pressed: boolean = false
+  static startX: float = 0.0
+  static startY: float = 0.0
+  static axis: string = ""
+  static offset: float = 0.0
+  static lastAt: float = 0.0
+  static lastOffset: float = 0.0
+  static speed: float = 0.0
+  -- How far it moves before it is a swipe, and how far, or how fast,
+  -- it is let go of to turn the month.
+  static slop: float = 10.0
+  static enough: float = 0.18
+  static flick: float = 500.0
+  -- A tap, for the next one to be a double tap: when, and where.
+  static tappedAt: float = -10.0
+  static tapX: float = 0.0
+  static tapY: float = 0.0
+  -- The wheel, or two fingers on a touchpad: turned a month for each
+  -- notch, once; the rest of the same turn, until it has been still for
+  -- `rest`, is let go. A trackpad's one swipe is one month, a wheel's
+  -- notches each one.
+  static wheel: float = 0.0
+  static wheelAt: float = -10.0
+  static turnedAt: float = -10.0
+  static rest: float = 0.25
 
   fn init(
     events: Events,
@@ -31,43 +63,207 @@ export class MonthView extends View
     self.onCompose = onCompose
   end
 
-  fn body(context: BuildContext) -> View
-    local events = self.events
-    local showing = self.showing
-    local onChosen = self.onChosen
-    local onCompose = self.onCompose
-    local paint = fn(x: float, y: float, width: float, height: float)
-      showing.width = width
-      showing.height = height
-      MonthView.draw(events, showing, x, y, width, height)
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  -- Let go of: the month glides to its place.
+  fn tick(el: Element, dt: float) -> nil
+    if MonthView.pressed or MonthView.offset == 0.0 then
+      return
     end
-    return GestureArea(
-      child: Canvas(painter: paint, clip: true),
-      onTapAt: fn(x: float, y: float)
-        local day = showing.dayAt(x, y)
-        if day != nil then
-          showing.choose(day!)
-          onChosen()
-        end
-      end,
-      onDoubleTapAt: fn(x: float, y: float)
-        if showing.dayAt(x, y) != nil then
-          onCompose()
-        end
-      end,
-      onScroll: fn(dx: float, dy: float) -> boolean
-        -- The wheel turns the months.
-        if dy > 0.0 then
-          showing.turn(-1)
-        elseif dy < 0.0 then
-          showing.turn(1)
-        else
+    local next = MonthView.offset * Math.max(0.0, 1.0 - Math.min(dt, 0.05) * 14.0)
+    if Math.abs(next) < 0.5 then
+      next = 0.0
+    end
+    MonthView.offset = next
+    el.markNeedsPaint()
+  end
+
+  -- How far a page is along the axis of the swipe.
+  fn page(el: Element) -> float
+    if MonthView.axis == "x" then
+      return el.size.width
+    end
+    return el.size.height
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local w = el.size.width
+    local h = el.size.height
+    self.showing.width = w
+    self.showing.height = h
+    local sx, sy, sw, sh = Graphics.getScissor()
+    Graphics.intersectScissor(x, y, w, h)
+    local offset = MonthView.offset
+    local dx = 0.0
+    local dy = 0.0
+    if MonthView.axis == "x" then
+      dx = offset
+    else
+      dy = offset
+    end
+    MonthView.draw(self.events, self.showing, x + dx, y + dy, w, h)
+    -- The month it would go to, beside it.
+    if offset != 0.0 then
+      local other = Showing()
+      local by = 1
+      if offset > 0.0 then
+        by = -1
+      end
+      other.month = self.showing.month.addMonths(by)
+      other.day = self.showing.day
+      local page = h
+      if MonthView.axis == "x" then
+        page = w
+      end
+      local step = -(by as float) * page
+      if MonthView.axis == "x" then
+        MonthView.draw(self.events, other, x + dx - step, y, w, h)
+      else
+        MonthView.draw(self.events, other, x, y + dy - step, w, h)
+      end
+    end
+    Graphics.setScissor(sx, sy, sw, sh)
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    match event.kind
+      case PointerKind.Down then
+        if not inside or event.button != 1 then
           return false
         end
-        onChosen()
+        MonthView.pressed = true
+        MonthView.startX = x
+        MonthView.startY = y
+        MonthView.axis = ""
+        MonthView.offset = 0.0
+        MonthView.lastOffset = 0.0
+        MonthView.lastAt = Os.clock()
+        MonthView.speed = 0.0
         return true
-      end
-    )
+      case PointerKind.Move then
+        if not MonthView.pressed then
+          return false
+        end
+        local ax = x - MonthView.startX
+        local ay = y - MonthView.startY
+        if MonthView.axis == "" then
+          if Math.abs(ay) > MonthView.slop and Math.abs(ay) >= Math.abs(ax) then
+            MonthView.axis = "y"
+          elseif Math.abs(ax) > MonthView.slop then
+            MonthView.axis = "x"
+          else
+            return true
+          end
+        end
+        local now = Os.clock()
+        local offset = ay
+        if MonthView.axis == "x" then
+          offset = ax
+        end
+        local dt = now - MonthView.lastAt
+        if dt > 0.0 then
+          MonthView.speed = (offset - MonthView.lastOffset) / dt
+        end
+        MonthView.lastAt = now
+        MonthView.lastOffset = offset
+        MonthView.offset = offset
+        el.markNeedsPaint()
+        return true
+      case PointerKind.Up then
+        if not MonthView.pressed then
+          return false
+        end
+        MonthView.pressed = false
+        if MonthView.axis == "" then
+          MonthView.tapped(self, x, y)
+          return true
+        end
+        local page = self.page(el)
+        local offset = MonthView.offset
+        local speed = MonthView.speed
+        if Os.clock() - MonthView.lastAt > 0.1 then
+          speed = 0.0
+        end
+        local by = 0
+        if offset < -page * MonthView.enough or speed < -MonthView.flick then
+          by = 1
+        elseif offset > page * MonthView.enough or speed > MonthView.flick then
+          by = -1
+        end
+        if by != 0 then
+          self.showing.turn(by)
+          -- The new month where the finger left it, gliding in.
+          MonthView.offset = offset + (by as float) * page
+          self.onChosen()
+        end
+        el.markNeedsPaint()
+        return true
+      case PointerKind.Scroll then
+        if not inside then
+          return false
+        end
+        local now = Os.clock()
+        local d = event.scrollY
+        if d == 0.0 then
+          d = event.scrollX
+        end
+        if d == 0.0 then
+          return false
+        end
+        if now - MonthView.wheelAt > MonthView.rest then
+          MonthView.wheel = 0.0
+        end
+        MonthView.wheelAt = now
+        -- One month a turn of the wheel or a swipe of the touchpad: what
+        -- comes after, before it rests, is the same turn.
+        if now - MonthView.turnedAt < MonthView.rest then
+          MonthView.turnedAt = now
+          return true
+        end
+        MonthView.wheel = MonthView.wheel + d
+        if Math.abs(MonthView.wheel) >= 0.5 then
+          local by = 1
+          if MonthView.wheel > 0.0 then
+            by = -1
+          end
+          MonthView.wheel = 0.0
+          MonthView.turnedAt = now
+          self.showing.turn(by)
+          MonthView.axis = "y"
+          MonthView.offset = (by as float) * el.size.height * 0.35
+          self.onChosen()
+        end
+        return true
+      case _ then
+        return false
+    end
+  end
+
+  -- A press that did not move: the day under it chosen, or, a second
+  -- time soon after, an event written on it.
+  static fn tapped(view: MonthView, x: float, y: float) -> nil
+    local now = Os.clock()
+    local again = now - MonthView.tappedAt < 0.4 and Math.abs(x - MonthView.tapX) < 20.0 and Math.abs(y - MonthView.tapY) < 20.0
+    MonthView.tappedAt = now
+    MonthView.tapX = x
+    MonthView.tapY = y
+    local day = view.showing.dayAt(x, y)
+    if day == nil then
+      return
+    end
+    if again then
+      MonthView.tappedAt = -10.0
+      view.onCompose()
+      return
+    end
+    view.showing.choose(day!)
+    view.onChosen()
   end
 
   -- `v` on a whole pixel: text and hairlines drawn between two are

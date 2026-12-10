@@ -14,7 +14,7 @@ tabs between.
 ]]
 
 from CalendarApp import CalendarApp
-from "wmapi" import SystemLook
+from "wmapi" import SystemLook, WmApp
 from views import Look
 
 class Main
@@ -24,6 +24,8 @@ class Main
     SystemLook.listen(fn()
       Look.follow()
     end)
+    -- The smallest its window is laid out at as it should be.
+    WmApp.minimumSize(420.0, 360.0)
     CalendarApp().run()
   end
 end
