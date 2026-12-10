@@ -224,7 +224,9 @@ export class EditorWindow extends View
       return true
     end
 
-    local narrow = (context.data().scratch.narrow as boolean?) ?? false
+    -- Before the first tick has measured it, from the window: laid out
+    -- the first time as it stays.
+    local narrow = (context.data().scratch.narrow as boolean?) ?? (Display.width() < Look.narrowBelow)
     local toolbar = EditorBar(
       document,
       settings.wrap,

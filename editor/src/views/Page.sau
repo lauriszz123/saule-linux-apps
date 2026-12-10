@@ -18,6 +18,7 @@
 -- Anything else with Ctrl is offered to `onCommand` first: the window's
 -- own shortcuts.
 
+from shine import Keyboard, Mouse
 from uikit import *
 from model import Document
 from Look import Look
@@ -154,24 +155,31 @@ export class Page extends View
     )
     local sheet = paragraph.aligned(Alignment.topLeft()).padding(Look.margin)
     local axis = ScrollAxis.Vertical
-    local scroll = ScrollView(child: sheet, axis: axis, controller: Page.scroller)
 
     local width = fn() -> float
       return Page.textWidth(context.size().width, wrap)
     end
-    -- A point of the page as the place in the text nearest it: the
-    -- point is the window's, the text has scrolled and has a margin.
+    -- A point of the sheet as the place in the text nearest it: the
+    -- sheet scrolls with the text, so only its margin is in the way.
     local seek = fn(x: float, y: float) -> integer
       local map = LineMap(editor.text(), style, width(), wrap)
-      return map.indexAtPoint(
-        x - Look.margin,
-        y + Page.scroller.offset - Look.margin
-      )
+      return map.indexAtPoint(x - Look.margin, y - Look.margin)
     end
 
+    -- Taps and drags on the sheet, inside the scrolling: a finger's
+    -- press reaches it there (a scroll view takes the presses on itself),
+    -- and a finger's drag still scrolls. The sheet is at least the page's
+    -- height, so a tap under a short text puts the caret at its end.
     local area = GestureArea(
-      child: scroll,
+      child: sheet.frame(minHeight: context.size().height),
       onTapDown: fn()
+        -- Tapped while it has the focus (given as the window opened, or
+        -- kept with the keyboard put away): text is asked for again, so
+        -- the on-screen keyboard comes up, as for a field tapped.
+        if Page.node.hasFocus() and Mouse.isTouch() then
+          Keyboard.setTextInput(false)
+          Keyboard.setTextInput(true)
+        end
         Page.node.requestFocus()
       end,
       onTapAt: fn(x: float, y: float)
@@ -184,9 +192,10 @@ export class Page extends View
         editor.placeCaret(seek(x, y), true)
       end
     )
+    local scroll = ScrollView(child: area.cursor("ibeam"), axis: axis, controller: Page.scroller)
 
     return Focus(
-      child: area.cursor("ibeam"),
+      child: scroll,
       node: Page.node,
       autofocus: true,
       wantsText: true,

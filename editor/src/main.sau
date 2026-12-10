@@ -18,7 +18,7 @@ file is saved to it, and one that never had is kept in Documents.
 ]]
 
 from EditorApp import EditorApp
-from "wmapi" import SystemLook
+from "wmapi" import SystemLook, WmApp
 from views import Look
 from "fileskit" import FilePanel
 
@@ -31,6 +31,8 @@ class Main
       Look.follow()
       FilePanel.follow()
     end)
+    -- The smallest its window is laid out at as it should be.
+    WmApp.minimumSize(320.0, 220.0)
     app.run()
     for document in app.tabs.documents do
       document.keep()
