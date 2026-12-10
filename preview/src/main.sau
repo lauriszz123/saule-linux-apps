@@ -17,7 +17,7 @@ a PDF cannot be shown and the window says so.
 ]]
 
 from PreviewApp import PreviewApp
-from "wmapi" import SystemLook
+from "wmapi" import SystemLook, WmApp
 from views import Look
 from "fileskit" import FilePanel
 
@@ -29,6 +29,8 @@ class Main
       Look.follow()
       FilePanel.follow()
     end)
+    -- The smallest its window is laid out at as it should be.
+    WmApp.minimumSize(320.0, 240.0)
     PreviewApp().run()
   end
 end
