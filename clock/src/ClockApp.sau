@@ -4,6 +4,7 @@ from uikit import *
 from "wmapi" import WmApp
 from ClockLook import ClockLook
 from ClockWindow import ClockWindow
+from "wmapi" import SystemLook
 
 export class ClockApp extends App
   fn init()
@@ -21,7 +22,7 @@ export class ClockApp extends App
       width: 380,
       height: 460,
       backgroundOf: fn() -> Color
-        return ClockLook.window
+        return SystemLook.window
       end
     ) do
       ClockWindow()

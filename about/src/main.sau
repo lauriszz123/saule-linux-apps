@@ -15,7 +15,7 @@ class Main
     -- The desktop's look, now and whenever it changes (uikit's
     -- `SystemLook`).
     SystemLook.listen(fn()
-      AboutView.follow()
+      -- Nothing to take: every colour is read from the look itself.
     end)
     AboutApp().run()
   end

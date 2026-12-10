@@ -17,7 +17,8 @@
 
 from uikit import *
 from "fileskit" import Folder
-from "wmapi" import Alert, BarButton, Sheet, SheetButton, SystemLook
+from "wmapi" import SystemLook
+from "systemui" import Alert, BarButton, Presence, Sheet, SheetButton
 from model import FindInFiles, Match, Tabs
 from Look import Look
 
@@ -94,7 +95,7 @@ export class FindSheet extends View
     local listed: View = Spacer().frame(height: 1.0)
     if #rows > 0 then
       local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 1.0, children: rows)
-      listed = ScrollView(child: list).frame(height: 200.0).background(Look.page, SystemLook.corner(6.0), border: Look.edge)
+      listed = ScrollView(child: list).frame(height: 200.0).background(SystemLook.page, SystemLook.corner(6.0), border: SystemLook.edge)
     end
     local note = state.said
     if note == "" and state.searched then
@@ -127,24 +128,24 @@ export class FindSheet extends View
       BarButton("Find", find, on: true)
     end
     local label = fn(text: string) -> View
-      return Text(text).font(12.0).foregroundStyle(Look.dimText).frame(width: 60.0)
+      return Text(text).font(12.0).foregroundStyle(SystemLook.dimText).frame(width: 60.0)
     end
     local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 10.0) do
-      Text("Find in Files").font(15.0).foregroundStyle(Look.text)
+      Text("Find in Files").font(15.0).foregroundStyle(SystemLook.text)
       HStack(alignment: StackAlignment.Center, spacing: 8.0) do
         show(label("Find"))
         wanted.expanded()
-        Text("Match Case").font(12.0).foregroundStyle(Look.dimText)
+        Text("Match Case").font(12.0).foregroundStyle(SystemLook.dimText)
         show(caseToggle)
       end
       HStack(alignment: StackAlignment.Center, spacing: 8.0) do
         show(label("Replace"))
         replacement.expanded()
       end
-      Text("In " .. Folder.nameOf(folder)).font(12.0).foregroundStyle(Look.dimText).lineLimit(1)
+      Text("In " .. Folder.nameOf(folder)).font(12.0).foregroundStyle(SystemLook.dimText).lineLimit(1)
       show(listed)
       if note != "" then
-        Text(note).font(12.0).foregroundStyle(Look.dimText)
+        Text(note).font(12.0).foregroundStyle(SystemLook.dimText)
       end
       show(foot)
     end
@@ -155,6 +156,7 @@ export class FindSheet extends View
       wide = Math.max(Math.min(wide, room - 24.0), 280.0)
     end
     local layers: table<View> = {Sheet(column, onDone, width: wide)}
+    local sheet: View? = nil
     if state.asking then
       local go = fn()
         state.asking = false
@@ -168,13 +170,14 @@ export class FindSheet extends View
         state.asking = false
         changed()
       end
-      Table.insert(layers, Alert(
+      sheet = Alert(
         "Replace “" .. state.wanted .. "” with “" .. state.replacement .. "” in every file in " .. Folder.nameOf(folder) .. "?",
         "Files that are not open are changed on disk at once. This can't be undone.",
         {SheetButton.cancel(stop), SheetButton("Replace All", go, role: "destructive", width: 110.0)},
         onCancel: stop
-      ))
+      )
     end
+    Table.insert(layers, Presence(sheet, key: "sheet"))
     return ZStack(children: layers)
   end
 
@@ -186,8 +189,8 @@ export class FindSheet extends View
       where = String.sub(where, String.len(folder) + 2)
     end
     local line = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-      Text(where .. ":" .. tostring(hit.line)).font(12.0).foregroundStyle(Look.accent).lineLimit(1).frame(width: 170.0)
-      Text(hit.text).font(12.0).foregroundStyle(Look.text).lineLimit(1).expanded()
+      Text(where .. ":" .. tostring(hit.line)).font(12.0).foregroundStyle(SystemLook.accent).lineLimit(1).frame(width: 170.0)
+      Text(hit.text).font(12.0).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
     end
     local shown = line.padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0))
     return GestureArea(child: shown, onTap: fn()

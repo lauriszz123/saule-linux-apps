@@ -5,8 +5,8 @@
 from uikit import *
 from model import Listing, Monitor, Tab
 from Look import Look
-from Segments import Segments
-from "wmapi" import BarButton, SystemLook
+from "wmapi" import SystemLook
+from "systemui" import AppBar, BarButton, Hairline, Metrics, SearchField, Segmented
 
 export class TaskBar extends View
   monitor: Monitor
@@ -54,9 +54,9 @@ export class TaskBar extends View
     local listing = self.listing
     local refresh = self.refresh
 
-    local tabs = Segments(
-      {"Overview", "Apps", "Processes", "Startup"},
+    local tabs = Segmented(
       {"overview", "apps", "processes", "startup"},
+      {"Overview", "Apps", "Processes", "Startup"},
       TaskBar.tabName(listing.tab),
       fn(name: string)
         listing.show(TaskBar.tabOf(name))
@@ -73,9 +73,9 @@ export class TaskBar extends View
       refresh()
     end, enabled: can)
 
-    local scope = Segments(
-      {"All", "Mine", "System"},
+    local scope = Segmented(
       {"all", "mine", "system"},
+      {"All", "Mine", "System"},
       listing.scope,
       fn(name: string)
         listing.scope = name
@@ -83,22 +83,14 @@ export class TaskBar extends View
       end,
       key: "scope"
     )
-    local search = TextField(
-      value: listing.query,
-      placeholder: "Search",
-      style: TextStyle(Look.text, 12.0),
-      placeholderStyle: TextStyle(Look.dimText, 12.0),
-      background: Look.well,
-      border: Look.edge,
-      focusBorder: Look.accent,
-      padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0),
-      radius: SystemLook.corner(6.0),
-      width: 130.0,
-      node: TaskBar.node,
-      onChanged: fn(text: string)
+    local search = SearchField(
+      listing.query,
+      fn(text: string)
         listing.query = text
         refresh()
       end,
+      node: TaskBar.node,
+      width: 130.0,
       key: "search:" .. TaskBar.tabName(listing.tab)
     )
 
@@ -123,12 +115,15 @@ export class TaskBar extends View
       end
       local inset = EdgeInsets.symmetric(horizontal: 10.0)
       local column = VStack(alignment: StackAlignment.Fill) do
-        tabs.centered().frame(height: Look.barHeight)
+        tabs.centered().frame(height: Metrics.barHeight)
         if lists then
           second.padding(insets: inset).frame(height: 34.0)
         end
       end
-      return column.background(Look.bar)
+      return VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit) do
+        column.background(SystemLook.bar)
+        Hairline()
+      end
     end
 
     -- The views' names in the middle whatever is at the sides: the two
@@ -148,14 +143,10 @@ export class TaskBar extends View
         search.frame(width: 130.0, height: 26.0)
       end
     end
-    local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+    return AppBar(spacing: 8.0) do
       left.expanded()
       show(tabs)
       right.expanded()
     end
-    local inset = EdgeInsets.symmetric(horizontal: 10.0)
-    return row.padding(insets: inset).frame(height: Look.barHeight).background(
-      Look.bar
-    )
   end
 end

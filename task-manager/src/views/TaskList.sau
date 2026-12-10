@@ -6,6 +6,7 @@ from uikit import *
 from model import Listing, SortBy, Tab, Task
 from Look import Look
 from TaskRow import Column, TaskRow
+from "wmapi" import SystemLook
 
 export class TaskList extends View
   listing: Listing
@@ -113,7 +114,7 @@ export class TaskList extends View
 
     local fill = StackAlignment.Fill
     if #tasks == 0 then
-      local none = Text(self.empty).font(12.0).foregroundStyle(Look.dimText)
+      local none = Text(self.empty).font(12.0).foregroundStyle(SystemLook.dimText)
       return VStack(alignment: fill) do
         self.headings(columns)
         none.padding(20.0).centered().expanded()
@@ -170,7 +171,7 @@ export class TaskList extends View
       children: cells
     )
     local inset = EdgeInsets.symmetric(horizontal: 16.0)
-    local line = Spacer().frame(height: 1.0).background(Look.hairline)
+    local line = Spacer().frame(height: 1.0).background(SystemLook.hairline)
     return VStack(alignment: StackAlignment.Fill) do
       row.padding(insets: inset).frame(height: 22.0)
       show(line)
@@ -182,9 +183,9 @@ export class TaskList extends View
     local refresh = self.refresh
     local by = TaskList.orderOf(column.name)
     local said = column.title
-    local ink = Look.dimText
+    local ink = SystemLook.dimText
     if self.sortable and by != nil and listing.by == by! then
-      ink = Look.text
+      ink = SystemLook.text
       if listing.ascending then
         said = said .. "  ▴"
       else

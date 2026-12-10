@@ -10,6 +10,7 @@
 --   Delete                 delete the event chosen
 
 from uikit import *
+from "systemui" import Hairline, Presence
 from model import Events, Showing
 from Look import Look
 from CalendarBar import CalendarBar
@@ -17,6 +18,7 @@ from MonthView import MonthView
 from DayPanel import DayPanel
 from EventSheet import EventSheet
 from CalendarMenus import CalendarMenus
+from "wmapi" import SystemLook
 
 export class CalendarWindow extends View
   events: Events
@@ -68,19 +70,16 @@ export class CalendarWindow extends View
     end
     local month = MonthView(events, showing, refresh, compose)
     local panel = DayPanel(events, showing, refresh)
-    local line = Spacer().frame(height: 1.0).background(Look.hairline)
-
     local window = VStack(alignment: StackAlignment.Fill) do
       CalendarBar(showing, refresh, narrow: narrow)
-      show(line)
       if narrow then
         month.expanded()
-        Spacer().frame(height: 1.0).background(Look.hairline)
+        Hairline()
         panel.frame(height: Look.sideHeight)
       else
         HStack(alignment: StackAlignment.Fill) do
           month.expanded()
-          Spacer().frame(width: 1.0).background(Look.hairline)
+          Hairline(vertical: true)
           panel.frame(width: Look.sideWidth)
         end.expanded()
       end
@@ -91,12 +90,14 @@ export class CalendarWindow extends View
 
     local layers: table<View> = {window}
     local draft = showing.draft
+    -- The sheet, or nothing: held in a `Presence`, so it goes as it came.
+    local sheet: View? = nil
     if draft != nil then
       local close = fn()
         showing.draft = nil
         refresh()
       end
-      Table.insert(layers, EventSheet(draft!, fn()
+      sheet = EventSheet(draft!, fn()
         if not draft!.ready() then
           return
         end
@@ -115,8 +116,9 @@ export class CalendarWindow extends View
           showing.event = nil
         end
         close()
-      end, close, refresh))
+      end, close, refresh)
     end
+    Table.insert(layers, Presence(sheet, key: "sheet"))
 
     local keys = fn(e: KeyEvent) -> boolean
       if showing.draft != nil then
@@ -135,10 +137,10 @@ export class CalendarWindow extends View
 
   -- What went wrong, along the foot.
   static fn notice(said: string) -> View
-    local text = Text(said).font(12.0).foregroundStyle(Look.warning)
+    local text = Text(said).font(12.0).foregroundStyle(SystemLook.warning)
     local inset = EdgeInsets.symmetric(horizontal: 12.0)
     return text.lineLimit(1).padding(insets: inset).frame(height: 26.0).background(
-      Look.bar
+      SystemLook.bar
     )
   end
 

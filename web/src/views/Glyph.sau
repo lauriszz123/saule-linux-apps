@@ -3,6 +3,7 @@
 
 from uikit import *
 from Look import Look
+from "wmapi" import SystemLook
 
 export class Glyph extends View
   icon: integer
@@ -45,7 +46,7 @@ export class Glyph extends View
     end
     local colour = self.colour ?? Look.accent
     if not self.enabled then
-      colour = Look.faintText
+      colour = SystemLook.faintText
     end
     local action = self.action
     local enabled = self.enabled

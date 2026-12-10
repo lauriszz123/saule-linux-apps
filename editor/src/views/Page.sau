@@ -22,6 +22,7 @@ from shine import Keyboard, Mouse
 from uikit import *
 from model import Document
 from Look import Look
+from "wmapi" import SystemLook
 
 export class Page extends View
   document: Document
@@ -55,9 +56,9 @@ export class Page extends View
 
   fn style() -> TextStyle
     if self.fixed then
-      return TextStyle(Look.text, self.size, TextStyle.fixedFace())
+      return TextStyle(SystemLook.text, self.size, TextStyle.fixedFace())
     end
-    return TextStyle(Look.text, self.size)
+    return TextStyle(SystemLook.text, self.size)
   end
 
   -- How wide a line of text can be: the page, less its margins.

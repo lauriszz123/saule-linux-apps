@@ -13,6 +13,7 @@ from uikit import *
 from model import Browser, Tab
 from Look import Look
 from PageView import PageView
+from "wmapi" import SystemLook
 
 -- Where a card is drawn on its way to a new place in the grid.
 class CardPlace
@@ -146,7 +147,7 @@ export class TabOverview extends View
     local bar = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
       Spacer().frame(width: Look.button + 70.0)
       Spacer()
-      Text(count).font(Look.textSize + 2.0).foregroundStyle(Look.text)
+      Text(count).font(Look.textSize + 2.0).foregroundStyle(SystemLook.text)
       Spacer()
       show(add)
       show(done)
@@ -161,14 +162,14 @@ export class TabOverview extends View
   static fn card(browser: Browser, index: integer, width: float, pictureHeight: float) -> View
     local tab = browser.tabs[index]
     local close = GestureArea(
-      child: Icon(Icons.close, size: Look.smallSize + 4.0, color: Look.dimText).frame(width: 30.0, height: 30.0),
+      child: Icon(Icons.close, size: Look.smallSize + 4.0, color: SystemLook.dimText).frame(width: 30.0, height: 30.0),
       onTap: fn()
         browser.closeTab(index)
       end
     )
     local head = HStack(alignment: StackAlignment.Center, spacing: 4.0) do
       show(close)
-      Text(tab.label()).font(Look.smallSize + 1.0).foregroundStyle(Look.text).lineLimit(1).expanded()
+      Text(tab.label()).font(Look.smallSize + 1.0).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
       Spacer().frame(width: 8.0)
     end
     local picture = Canvas(painter: fn(x: float, y: float, w: float, h: float)
@@ -181,15 +182,15 @@ export class TabOverview extends View
       PageView.paintPicture(tab, x, y, w, h)
     end, width: width, height: pictureHeight)
     local body = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
-      head.frame(height: TabOverview.headHeight).background(Look.card)
+      head.frame(height: TabOverview.headHeight).background(SystemLook.sheet)
       show(picture)
     end
-    local ring = Look.edge
+    local ring = SystemLook.edge
     if index == browser.current then
       ring = Look.accent
     end
     return GestureArea(
-      child: body.frame(width: width).clipped().background(Look.card, 12.0, border: ring),
+      child: body.frame(width: width).clipped().background(SystemLook.sheet, 12.0, border: ring),
       onTap: fn()
         browser.select(index)
         browser.overview = false

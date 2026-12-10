@@ -286,12 +286,12 @@ export class MonthView extends View
     local tall = (height - head) / (weeks as float)
     local first = showing.first()
     local today = Date.today()
-    local names = TextStyle(Look.dimText, 11.0)
-    local number = TextStyle(Look.text, 13.0)
-    local other = TextStyle(Look.faintText, 13.0)
+    local names = TextStyle(SystemLook.dimText, 11.0)
+    local number = TextStyle(SystemLook.text, 13.0)
+    local other = TextStyle(SystemLook.faintText, 13.0)
     local onToday = TextStyle(Color(1.0, 1.0, 1.0), 13.0)
-    local line = TextStyle(Look.text, 11.0)
-    local dim = TextStyle(Look.dimText, 11.0)
+    local line = TextStyle(SystemLook.text, 11.0)
+    local dim = TextStyle(SystemLook.dimText, 11.0)
     local lineHeight = Math.floor(line.lineHeight() + 4.0) as float
 
     -- The days' names, the week's first first; shorter where the
@@ -321,7 +321,7 @@ export class MonthView extends View
           Graphics.rectangle("fill", left, top, wide, tall)
         end
         if date.equals(showing.day) then
-          Look.chosen.apply()
+          SystemLook.button.apply()
           Graphics.rectangle("fill", left, top, wide, tall)
         end
 
@@ -335,7 +335,7 @@ export class MonthView extends View
         local nx = left + wide - across - 9.0
         local ny = top + 6.0
         if date.equals(today) then
-          Look.accent.apply()
+          SystemLook.accent.apply()
           local r = Math.max(across, style.lineHeight()) / 2.0 + 3.0
           Graphics.circle(
             "fill",
@@ -377,7 +377,7 @@ export class MonthView extends View
             end
             if room <= 0 then
               -- No room for a line: a dot says there is something.
-              Look.accent.apply()
+              SystemLook.accent.apply()
               Graphics.circle("fill", left + 10.0, top + 14.0, 3.0)
             else
               dim.draw(
@@ -392,7 +392,7 @@ export class MonthView extends View
     end
 
     -- The lines between the days.
-    Look.rule.apply()
+    SystemLook.rule.apply()
     for row = 0, weeks - 1 do
       local top = MonthView.snap(y + head + (row as float) * tall)
       Graphics.rectangle("fill", x, top, width, 1.0)
@@ -430,7 +430,7 @@ export class MonthView extends View
       )
       return
     end
-    Look.accent.apply()
+    SystemLook.accent.apply()
     Graphics.circle("fill", x + 7.0, y + height / 2.0, 3.0)
     local time = event.time()
     local tx = x + 14.0

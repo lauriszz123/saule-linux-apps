@@ -3,27 +3,13 @@
 
 from uikit import Color, Touch, TextStyle, ThemeData
 from "wmapi" import SystemLook
+from "systemui" import Metrics
 
 export class Look
-  static window: Color = Color(0.15, 0.15, 0.17)
-  static desk: Color = Color(0.11, 0.11, 0.13)
-  static bar: Color = Color(0.19, 0.19, 0.21)
-  static hairline: Color = Color(0.0, 0.0, 0.0, 0.45)
-  static rule: Color = Color(1.0, 1.0, 1.0, 0.14)
-  static text: Color = Color(0.95, 0.95, 0.97)
-  static dimText: Color = Color(1.0, 1.0, 1.0, 0.55)
-  static warning: Color = Color(1.0, 0.72, 0.42)
-  static accent: Color = Color(0.25, 0.48, 0.90)
-  static link: Color = Color(0.45, 0.66, 1.0)
-  static button: Color = Color(1.0, 1.0, 1.0, 0.10)
-  static buttonOn: Color = Color(1.0, 1.0, 1.0, 0.26)
-  static well: Color = Color(0.0, 0.0, 0.0, 0.28)
-  static card: Color = Color(0.19, 0.19, 0.21)
-  static edge: Color = Color(1.0, 1.0, 1.0, 0.10)
 
   -- On a tablet (uikit's `Touch`), sized for a finger: the type is larger
   -- by itself there, and the bars round it are taller.
-  static barHeight: float = Touch.pick(40.0, 48.0)
+  static barHeight: float = Metrics.barHeight
 
   -- A window narrower than this leaves the document's name out of the
   -- bar.
@@ -61,33 +47,14 @@ export class Look
 
   static fn theme() -> ThemeData
     return ThemeData(
-      background: Look.window,
-      surface: Look.card,
-      border: Look.edge,
-      text: Look.text,
-      textMuted: Look.dimText,
-      primary: Look.accent,
-      body: TextStyle(Look.text, 13.0)
+      background: SystemLook.window,
+      surface: SystemLook.sheet,
+      border: SystemLook.edge,
+      text: SystemLook.text,
+      textMuted: SystemLook.dimText,
+      primary: SystemLook.accent,
+      body: TextStyle(SystemLook.text, 13.0)
     )
   end
 
-  -- The desktop's look (uikit's `SystemLook`): called when the app
-  -- starts and whenever the person changes it.
-  static fn follow() -> nil
-    Look.window = SystemLook.window
-    Look.desk = SystemLook.sidebar
-    Look.bar = SystemLook.bar
-    Look.hairline = SystemLook.hairline
-    Look.rule = SystemLook.rule
-    Look.text = SystemLook.text
-    Look.dimText = SystemLook.dimText
-    Look.warning = SystemLook.warning
-    Look.accent = SystemLook.accent
-    Look.link = SystemLook.link
-    Look.button = SystemLook.button
-    Look.buttonOn = SystemLook.buttonOn
-    Look.well = SystemLook.well
-    Look.card = SystemLook.sheet
-    Look.edge = SystemLook.edge
-  end
 end

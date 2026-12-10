@@ -2,6 +2,7 @@
 
 from uikit import *
 from theme import Style
+from "wmapi" import SystemLook
 
 export class PaneTitle extends View
   title: string
@@ -12,6 +13,6 @@ export class PaneTitle extends View
   end
 
   fn body(context: BuildContext) -> View
-    return Text(self.title).font(20.0).foregroundStyle(Style.text)
+    return Text(self.title).font(20.0).foregroundStyle(SystemLook.text)
   end
 end

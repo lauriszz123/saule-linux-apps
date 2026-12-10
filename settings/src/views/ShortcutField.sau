@@ -39,22 +39,22 @@ export class ShortcutField extends View
 
   fn body(context: BuildContext) -> View
     local theme = Theme.of(context)
-    local inside: View = Shortcut(self.keys, color: Style.text, size: 11.0)
+    local inside: View = Shortcut(self.keys, color: SystemLook.text, size: 11.0)
     local ring: Color? = nil
     if self.recording then
       local hint = "Type the new shortcut"
-      local colour = Style.dimText
+      local colour = SystemLook.dimText
       if self.problem != "" then
         hint = self.problem
-        colour = Style.warning
+        colour = SystemLook.warning
       end
       inside = Text(hint).font(12.0).foregroundStyle(colour)
       ring = theme.primary
     elseif #self.keys == 0 then
-      inside = Text("None").font(12.0).foregroundStyle(Style.dimText)
+      inside = Text("None").font(12.0).foregroundStyle(SystemLook.dimText)
     end
 
-    local fill = Style.track
+    local fill = SystemLook.button
     if self.changed and not self.recording then
       fill = theme.primary.withAlpha(0.18)
     end

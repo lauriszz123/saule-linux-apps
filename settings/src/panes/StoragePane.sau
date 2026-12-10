@@ -143,7 +143,7 @@ export class StoragePane extends View
   -- it with the colours named under it, and a line about it below.
   static fn volume(report: StorageReport, volume: StorageVolume) -> View
     local used = StorageReport.bytes(volume.total - volume.free)
-    local name = Text(volume.name).font(15.0).foregroundStyle(Style.text)
+    local name = Text(volume.name).font(15.0).foregroundStyle(SystemLook.text)
     local amount = Text(
       used .. " of " .. StorageReport.bytes(volume.total) .. " used"
     )
@@ -153,7 +153,7 @@ export class StoragePane extends View
       children: {
         name,
         Spacer(),
-        amount.font(13.0).foregroundStyle(Style.dimText),
+        amount.font(13.0).foregroundStyle(SystemLook.dimText),
       }
     )
 
@@ -172,7 +172,7 @@ export class StoragePane extends View
 
     local free = Text(StorageReport.bytes(volume.free) .. " available")
     Table.insert(legend, Spacer())
-    Table.insert(legend, free.font(11.0).foregroundStyle(Style.dimText))
+    Table.insert(legend, free.font(11.0).foregroundStyle(SystemLook.dimText))
     local foot = HStack(alignment: center, spacing: 14.0, children: legend)
 
     local fill = StackAlignment.Fill
@@ -182,14 +182,14 @@ export class StoragePane extends View
       children: {head, bar, foot}
     )
     local card = inside.padding(insets: EdgeInsets.all(16.0)).background(
-      Style.card,
+      SystemLook.card,
       Style.cardRadius
     )
 
-    local colour = Style.dimText
+    local colour = SystemLook.dimText
     local about = StoragePane.about(report, volume)
     if volume.kind == "memory" and not report.persistent then
-      colour = Style.warning
+      colour = SystemLook.warning
     end
     local note = Text(about).font(11.0).foregroundStyle(colour).lineLimit(2)
     local under = note.padding(insets: EdgeInsets.only(left: 4.0, right: 4.0))
@@ -248,7 +248,7 @@ export class StoragePane extends View
       CategoryIcon.colour(name),
       SystemLook.corner(4.0)
     )
-    local label = Text(name).font(11.0).foregroundStyle(Style.dimText)
+    local label = Text(name).font(11.0).foregroundStyle(SystemLook.dimText)
     return HStack(
       alignment: StackAlignment.Center,
       spacing: 5.0,
@@ -286,18 +286,18 @@ export class StoragePane extends View
       return nil
     end
     local list = VStack(alignment: StackAlignment.Fill, children: rows)
-    return list.background(Style.card, Style.cardRadius)
+    return list.background(SystemLook.card, Style.cardRadius)
   end
 
   -- One kind: its icon and name, and its size on the right.
   static fn kind(name: string, bytes: integer) -> View
     local icon = CategoryIcon(name).frame(width: 26.0, height: 26.0)
-    local label = Text(name).font(13.0).foregroundStyle(Style.text)
+    local label = Text(name).font(13.0).foregroundStyle(SystemLook.text)
     local size = Text(StoragePane.amount(bytes)).font(13.0)
     local line = HStack(
       alignment: StackAlignment.Center,
       spacing: 12.0,
-      children: {icon, label, Spacer(), size.foregroundStyle(Style.dimText)}
+      children: {icon, label, Spacer(), size.foregroundStyle(SystemLook.dimText)}
     )
     local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 9.0)
     return line.padding(insets: inset)
@@ -305,7 +305,7 @@ export class StoragePane extends View
 
   -- Between two kinds, starting where their names do.
   static fn hairline() -> View
-    local line = Spacer().frame(height: 1.0).background(Style.hairline)
+    local line = Spacer().frame(height: 1.0).background(SystemLook.rule)
     return line.padding(insets: EdgeInsets.only(left: 52.0))
   end
 
@@ -339,7 +339,7 @@ export class StoragePane extends View
     local rows: table<View> = {}
     for fact in facts do
       if fact[2] != "" then
-        local value = Text(fact[2]).font(13.0).foregroundStyle(Style.dimText)
+        local value = Text(fact[2]).font(13.0).foregroundStyle(SystemLook.dimText)
         Table.insert(rows, Row(fact[1], value))
       end
     end

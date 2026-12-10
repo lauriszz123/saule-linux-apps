@@ -29,7 +29,6 @@ class Main
     -- `SystemLook`).
     SystemLook.listen(fn()
       Look.follow()
-      FilePanel.follow()
     end)
     -- The smallest its window is laid out at as it should be.
     WmApp.minimumSize(320.0, 220.0)

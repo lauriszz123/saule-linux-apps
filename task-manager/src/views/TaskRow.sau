@@ -76,13 +76,13 @@ export class TaskRow extends View
     local task = self.task
     local fill: Color? = nil
     if self.chosen then
-      fill = Look.chosen
+      fill = SystemLook.chosen
     elseif self.striped then
-      fill = Look.stripe
+      fill = SystemLook.stripe
     end
-    local dim = Look.dimText
+    local dim = SystemLook.dimText
     if self.chosen then
-      dim = Look.text
+      dim = SystemLook.text
     end
 
     local cells: table<View> = {}
@@ -111,7 +111,7 @@ export class TaskRow extends View
     local ink = dim
     local size = 12.0
     if column.strong then
-      ink = Look.text
+      ink = SystemLook.text
       size = 13.0
     end
     if column.name == "status" then

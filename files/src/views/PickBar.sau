@@ -52,7 +52,7 @@ export class PickBar extends View
       away = "Move to Trash"
     end
     local row = HStack(alignment: StackAlignment.Center, spacing: 4.0) do
-      word(all, Look.accent, #browser.entries > 0, fn()
+      word(all, SystemLook.accent, #browser.entries > 0, fn()
         if every then
           browser.choose("")
         else
@@ -60,13 +60,13 @@ export class PickBar extends View
         end
       end)
       Spacer().expanded()
-      word("Duplicate", Look.accent, any and not browser.inTrash(), fn()
+      word("Duplicate", SystemLook.accent, any and not browser.inTrash(), fn()
         browser.duplicate()
       end)
-      word("Copy", Look.accent, any, fn()
+      word("Copy", SystemLook.accent, any, fn()
         browser.copy(false)
       end)
-      word("Cut", Look.accent, any, fn()
+      word("Cut", SystemLook.accent, any, fn()
         browser.copy(true)
       end)
       Spacer().expanded()
@@ -74,10 +74,10 @@ export class PickBar extends View
         browser.trash()
       end)
     end
-    local line = Spacer().frame(height: 1.0).background(Look.hairline)
+    local line = Spacer().frame(height: 1.0).background(SystemLook.hairline)
     return VStack(alignment: StackAlignment.Fill) do
       show(line)
-      row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0)).frame(height: PickBar.height).background(Look.bar)
+      row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0)).frame(height: PickBar.height).background(SystemLook.bar)
     end
   end
 end

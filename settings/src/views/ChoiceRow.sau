@@ -3,6 +3,7 @@
 
 from uikit import *
 from theme import Style
+from "wmapi" import SystemLook
 
 export class ChoiceRow extends View
   label: string
@@ -17,9 +18,9 @@ export class ChoiceRow extends View
   end
 
   fn body(context: BuildContext) -> View
-    local label = Text(self.label).font(13.0).foregroundStyle(Style.text).lineLimit(1)
-    local value = Text(self.value).font(13.0).foregroundStyle(Style.dimText).lineLimit(1)
-    local chevron = Text("›").font(16.0).foregroundStyle(Style.dimText)
+    local label = Text(self.label).font(13.0).foregroundStyle(SystemLook.text).lineLimit(1)
+    local value = Text(self.value).font(13.0).foregroundStyle(SystemLook.dimText).lineLimit(1)
+    local chevron = Text("›").font(16.0).foregroundStyle(SystemLook.dimText)
     local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
       label.expanded()
       show(value)

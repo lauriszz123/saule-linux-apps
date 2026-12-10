@@ -22,7 +22,7 @@ class Main
     -- The desktop's look, now and whenever it changes (uikit's
     -- `SystemLook`).
     SystemLook.listen(fn()
-      Look.follow()
+      -- Nothing to take: every colour is read from the look itself.
     end)
     -- The smallest its window is laid out at as it should be.
     WmApp.minimumSize(420.0, 360.0)

@@ -11,10 +11,15 @@ and remove, as root, with pkg.
 ]]
 
 from StoreApp import StoreApp
-from "wmapi" import WmApp
+from Style import Style
+from "wmapi" import SystemLook, WmApp
 
 class Main
   static fn main()
+    -- The desktop's look, now and whenever it changes.
+    SystemLook.listen(fn()
+      Style.follow()
+    end)
     -- The smallest its window is laid out at as it should be.
     WmApp.minimumSize(480.0, 360.0)
     StoreApp().run()

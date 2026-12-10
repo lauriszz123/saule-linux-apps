@@ -5,7 +5,8 @@
 from uikit import *
 from model import CalendarEvent, Draft
 from Look import Look
-from "wmapi" import Sheet, SystemLook
+from "wmapi" import SystemLook
+from "systemui" import Sheet
 
 export class EventSheet extends View
   draft: Draft
@@ -32,9 +33,9 @@ export class EventSheet extends View
 
   -- A small button that steps the time.
   static fn step(label: string, onPressed: Action) -> View
-    local text = Text(label).font(13.0).foregroundStyle(Look.text)
+    local text = Text(label).font(13.0).foregroundStyle(SystemLook.text)
     local face = text.centered().frame(width: 26.0, height: 24.0).background(
-      Look.button,
+      SystemLook.button,
       SystemLook.corner(6.0)
     )
     return GestureArea(child: face, onTap: onPressed, key: label)
@@ -51,17 +52,17 @@ export class EventSheet extends View
     if changing then
       heading = "Edit Event"
     end
-    local title = Text(heading).font(14.0).foregroundStyle(Look.text)
+    local title = Text(heading).font(14.0).foregroundStyle(SystemLook.text)
     local day = Text(Look.weekday(draft.date) .. ", " .. draft.date.describe())
 
     local field = TextField(
       value: draft.title,
       placeholder: "Title",
-      style: TextStyle(Look.text, 13.0),
-      placeholderStyle: TextStyle(Look.dimText, 13.0),
-      background: Look.well,
-      border: Look.edge,
-      focusBorder: Look.accent,
+      style: TextStyle(SystemLook.text, 13.0),
+      placeholderStyle: TextStyle(SystemLook.dimText, 13.0),
+      background: SystemLook.well,
+      border: SystemLook.edge,
+      focusBorder: SystemLook.accent,
       padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 6.0),
       radius: SystemLook.corner(6.0),
       autofocus: true,
@@ -101,11 +102,11 @@ export class EventSheet extends View
       sizing: StackSize.Fit,
       spacing: 6.0
     ) do
-      Text("Time").font(13.0).foregroundStyle(Look.dimText)
+      Text("Time").font(13.0).foregroundStyle(SystemLook.dimText)
       Spacer().frame(width: 6.0)
       show(EventSheet.step("−", shift(-60)))
       show(EventSheet.step("‹", shift(-5)))
-      clock.foregroundStyle(Look.text).centered().frame(width: 58.0)
+      clock.foregroundStyle(SystemLook.text).centered().frame(width: 58.0)
       show(EventSheet.step("›", shift(5)))
       show(EventSheet.step("+", shift(60)))
     end
@@ -114,8 +115,8 @@ export class EventSheet extends View
     local cancel = Button(
       label: "Cancel",
       onPressed: onCancel,
-      color: Look.button,
-      textColor: Look.text,
+      color: SystemLook.button,
+      textColor: SystemLook.text,
       padding: inset
     )
     local keep = "Add"
@@ -125,16 +126,16 @@ export class EventSheet extends View
     local done = Button(
       label: keep,
       onPressed: onDone,
-      color: Look.accent,
-      textColor: Look.text,
+      color: SystemLook.accent,
+      textColor: SystemLook.text,
       padding: inset,
       enabled: draft.ready()
     )
     local delete = Button(
       label: "Delete",
       onPressed: self.onDelete,
-      color: Look.button,
-      textColor: Look.warning,
+      color: SystemLook.button,
+      textColor: SystemLook.warning,
       padding: inset
     )
     local buttons = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
@@ -152,7 +153,7 @@ export class EventSheet extends View
       spacing: 10.0
     ) do
       show(title)
-      day.font(12.0).foregroundStyle(Look.dimText)
+      day.font(12.0).foregroundStyle(SystemLook.dimText)
       show(field)
       allDay.aligned(Alignment.centerLeft())
       if not draft.allDay then

@@ -43,9 +43,9 @@ export class MeterCard extends View
   end
 
   fn body(context: BuildContext) -> View
-    local title = Text(self.title).font(12.0).foregroundStyle(Look.dimText)
-    local value = Text(self.value).font(24.0).foregroundStyle(Look.text)
-    local caption = Text(self.caption).font(12.0).foregroundStyle(Look.dimText)
+    local title = Text(self.title).font(12.0).foregroundStyle(SystemLook.dimText)
+    local value = Text(self.value).font(24.0).foregroundStyle(SystemLook.text)
+    local caption = Text(self.caption).font(12.0).foregroundStyle(SystemLook.dimText)
     local figure = HStack(alignment: StackAlignment.Trailing, spacing: 6.0) do
       value.lineLimit(1)
       caption.lineLimit(1).padding(insets: EdgeInsets.only(bottom: 4.0))
@@ -54,13 +54,13 @@ export class MeterCard extends View
 
     local parts: table<View> = {title.lineLimit(1), figure}
     if self.note != "" then
-      local note = Text(self.note).font(12.0).foregroundStyle(Look.dimText)
+      local note = Text(self.note).font(12.0).foregroundStyle(SystemLook.dimText)
       Table.insert(parts, note.lineLimit(4))
     else
       Table.insert(parts, Graph(self.history, self.room, self.colour))
       for fact in self.facts do
-        local name = Text(fact[1]).font(12.0).foregroundStyle(Look.dimText)
-        local said = Text(fact[2]).font(12.0).foregroundStyle(Look.text)
+        local name = Text(fact[1]).font(12.0).foregroundStyle(SystemLook.dimText)
+        local said = Text(fact[2]).font(12.0).foregroundStyle(SystemLook.text)
         Table.insert(parts, HStack(alignment: StackAlignment.Center) do
           name.lineLimit(1)
           Spacer()
@@ -74,6 +74,6 @@ export class MeterCard extends View
       spacing: 8.0,
       children: parts
     )
-    return column.padding(14.0).background(Look.card, SystemLook.corner(10.0), border: Look.edge)
+    return column.padding(14.0).background(SystemLook.sheet, SystemLook.corner(10.0), border: SystemLook.edge)
   end
 end

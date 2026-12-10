@@ -6,6 +6,7 @@ from "fileskit" import Drive, Drives, FileIcon, Place, Places
 from model import Browser
 from Look import Look
 from Sidebar import Sidebar
+from "systemui" import SourceRow
 from "wmapi" import SystemLook
 
 export class PlaceList extends View
@@ -47,11 +48,20 @@ export class PlaceList extends View
       inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 10.0)
     end
     local scroll = ScrollView(child: list.padding(insets: inset))
-    return scroll.background(Look.sidebar)
+    return scroll.background(SystemLook.sidebar)
+  end
+
+  -- A place's symbol: in the link colour, and the text's on a row
+  -- picked in dark, where the accent under it would swallow it.
+  static fn tint(picked: boolean) -> Color
+    if picked and not SystemLook.light then
+      return SystemLook.text
+    end
+    return SystemLook.link
   end
 
   static fn heading(title: string) -> View
-    local text = Text(title).font(Look.smallSize).foregroundStyle(Look.dimText)
+    local text = Text(title).font(Look.smallSize).foregroundStyle(SystemLook.dimText)
     return text.padding(insets: EdgeInsets.only(left: 6.0, bottom: 3.0))
   end
 
@@ -61,7 +71,7 @@ export class PlaceList extends View
     local refresh = self.refresh
     local fill: Color? = nil
     if browser.folder == drive.path or String.starts(browser.folder, drive.path .. "/") then
-      fill = Look.place
+      fill = SystemLook.buttonOn
     end
     local go = fn()
       browser.go(drive.path)
@@ -80,25 +90,23 @@ export class PlaceList extends View
       end
       refresh()
     end
-    local compact = browser.compact
-    local name = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      FileIcon("disk", Look.glyph).frame(width: Look.placeIcon, height: Look.placeIcon)
-      if not compact then
-        Text(drive.label).font(Look.placeSize).foregroundStyle(Look.text).lineLimit(1)
-        Spacer()
-      end
-    end
-    local mark = Text("⏏").font(Look.placeSize - 1.0).foregroundStyle(Look.dimText)
-    local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: Look.placePad)
-    -- With no room for the mark that ejects, the drive is ejected from
-    -- the wider window.
-    local row = HStack(alignment: StackAlignment.Center, spacing: 4.0) do
-      GestureArea(child: name, onTap: go).expanded()
-      if not compact then
-        GestureArea(child: mark.padding(insets: EdgeInsets.symmetric(horizontal: 4.0)), onTap: eject)
-      end
-    end
-    return row.padding(insets: inset).background(fill, SystemLook.corner(6.0))
+    local mark = Text("⏏").font(Look.placeSize - 1.0).foregroundStyle(SystemLook.dimText)
+    local ejecting = GestureArea(
+      child: mark.padding(insets: EdgeInsets.symmetric(horizontal: 4.0)),
+      onTap: eject
+    ).help("Eject")
+    return SourceRow(
+      drive.label,
+      go,
+      glyph: FileIcon("disk", PlaceList.tint(fill != nil)),
+      selected: fill != nil,
+      trailing: ejecting,
+      compact: browser.compact,
+      size: Look.placeSize,
+      glyphSize: Look.placeIcon,
+      pad: Look.placePad,
+      key: "drive:" .. drive.path
+    )
   end
 
   local fn row(place: Place) -> View
@@ -106,25 +114,23 @@ export class PlaceList extends View
     local refresh = self.refresh
     local fill: Color? = nil
     if browser.folder == place.path then
-      fill = Look.place
+      fill = SystemLook.buttonOn
     end
-    local compact = browser.compact
-    local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      FileIcon(place.kind, Look.glyph).frame(width: Look.placeIcon, height: Look.placeIcon)
-      if not compact then
-        Text(place.title).font(Look.placeSize).foregroundStyle(Look.text)
-      end
-      Spacer()
-    end
-    local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: Look.placePad)
     local go = fn()
       browser.go(place.path)
       Sidebar.chosen()
       refresh()
     end
-    return GestureArea(
-      child: row.padding(insets: inset).background(fill, SystemLook.corner(6.0)),
-      onTap: go
+    return SourceRow(
+      place.title,
+      go,
+      glyph: FileIcon(place.kind, PlaceList.tint(fill != nil)),
+      selected: fill != nil,
+      compact: browser.compact,
+      size: Look.placeSize,
+      glyphSize: Look.placeIcon,
+      pad: Look.placePad,
+      key: "place:" .. place.path
     )
   end
 end

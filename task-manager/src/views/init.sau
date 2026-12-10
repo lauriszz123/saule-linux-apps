@@ -2,7 +2,6 @@
 
 export from Look import *
 export from Said import *
-export from Segments import *
 export from Graph import *
 export from MeterCard import *
 export from OverviewPane import *

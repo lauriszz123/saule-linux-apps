@@ -4,6 +4,7 @@ from uikit import *
 from "wmapi" import WmApp
 from model import Listing, Monitor
 from views import Look, TaskWindow
+from "wmapi" import SystemLook
 
 export class TaskManagerApp extends App
   monitor: Monitor
@@ -27,7 +28,7 @@ export class TaskManagerApp extends App
       width: 760,
       height: 480,
       backgroundOf: fn() -> Color
-        return Look.window
+        return SystemLook.window
       end
     ) do
       TaskWindow(self.monitor, self.listing)

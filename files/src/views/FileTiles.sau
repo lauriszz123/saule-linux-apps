@@ -35,15 +35,15 @@ export class FileTile extends View
     local iconFill: Color? = nil
     local nameFill: Color? = nil
     if chosen then
-      iconFill = Look.place
-      nameFill = Look.chosen
+      iconFill = SystemLook.buttonOn
+      nameFill = SystemLook.chosen
     end
     local size = Look.tileIcon
     local icon = FileIcon(kind).frame(width: size, height: size).padding(
       4.0
     ).background(iconFill, SystemLook.corner(8.0))
 
-    local text = Text(entry.name).font(Look.detailSize).foregroundStyle(Look.text)
+    local text = Text(entry.name).font(Look.detailSize).foregroundStyle(SystemLook.text)
     local centred = text.lineLimit(2).multilineTextAlignment(TextAlign.Center)
     local inset = EdgeInsets.symmetric(horizontal: 5.0, vertical: 1.0)
     local name: View = centred.padding(insets: inset).background(nameFill, SystemLook.corner(4.0))

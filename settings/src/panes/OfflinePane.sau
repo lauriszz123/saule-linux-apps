@@ -5,6 +5,7 @@ from uikit import *
 from model import SystemSettings
 from theme import Style
 from views import PaneTitle
+from "wmapi" import SystemLook
 
 export class OfflinePane extends View
   settings: SystemSettings
@@ -21,7 +22,7 @@ export class OfflinePane extends View
     local retried = self.retried
     local explain = "Settings requires the Saule window manager."
     local cause = Text(settings.problem).font(12.0).foregroundStyle(
-      Style.dimText
+      SystemLook.dimText
     )
     local retry = fn()
       settings.connect()
@@ -30,9 +31,9 @@ export class OfflinePane extends View
 
     return VStack(alignment: StackAlignment.Leading, spacing: 12.0) do
       PaneTitle("Not Connected")
-      Text(explain).font(13.0).foregroundStyle(Style.text)
+      Text(explain).font(13.0).foregroundStyle(SystemLook.text)
       Text("No window manager is available in this session.").font(13.0).foregroundStyle(
-        Style.text
+        SystemLook.text
       )
       show(cause)
       Button(label: "Try Again", onPressed: retry)

@@ -30,22 +30,22 @@ export class DocumentTabs extends View
     for i = 1, #tabs.documents do
       Table.insert(items, self.tab(i).expanded())
     end
-    local add = Text("+").font(15.0).foregroundStyle(Look.dimText).centered().frame(width: 28.0)
+    local add = Text("+").font(15.0).foregroundStyle(SystemLook.dimText).centered().frame(width: 28.0)
     local onAdd = self.onAdd
     Table.insert(items, GestureArea(child: add, onTap: onAdd))
     local row = HStack(alignment: StackAlignment.Fill, spacing: 4.0, children: items)
     local inset = EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0)
-    return row.padding(insets: inset).frame(height: 32.0).background(Look.bar)
+    return row.padding(insets: inset).frame(height: 32.0).background(SystemLook.bar)
   end
 
   local fn tab(index: integer) -> View
     local document = self.tabs.documents[index]!
     local front = index == self.tabs.shown
     local fill: Color? = nil
-    local ink = Look.dimText
+    local ink = SystemLook.dimText
     if front then
-      fill = Look.page
-      ink = Look.text
+      fill = SystemLook.page
+      ink = SystemLook.text
     end
     local onShow = self.onShow
     local onClose = self.onClose

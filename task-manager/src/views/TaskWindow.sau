@@ -19,7 +19,9 @@ from TaskBar import TaskBar
 from OverviewPane import OverviewPane
 from TaskList import TaskList
 from TaskMenus import TaskMenus
-from "wmapi" import Alert, DeviceForm, SheetButton
+from "wmapi" import DeviceForm
+from "systemui" import Alert, Appear, EmptyState, Presence, SheetButton
+from "wmapi" import SystemLook
 
 export class TaskWindow extends View
   monitor: Monitor
@@ -122,11 +124,10 @@ export class TaskWindow extends View
       space = GestureArea(child: content, onTap: none)
     end
 
-    local line = Spacer().frame(height: 1.0).background(Look.hairline)
+    -- Each view arrives as it is chosen, rather than replacing the last.
     local window = VStack(alignment: StackAlignment.Fill) do
       TaskBar(monitor, listing, narrow, refresh)
-      show(line)
-      space.expanded()
+      Appear(space, id: TaskBar.tabName(listing.tab)).expanded()
       TaskWindow.foot(monitor, listing, tasks)
     end
 
@@ -135,9 +136,11 @@ export class TaskWindow extends View
     if listing.asking != 0 and asked == nil then
       listing.asking = 0
     end
+    local sheet: View? = nil
     if asked != nil then
-      Table.insert(layers, TaskWindow.question(monitor, listing, asked!, refresh))
+      sheet = TaskWindow.question(monitor, listing, asked!, refresh)
     end
+    Table.insert(layers, Presence(sheet, key: "sheet"))
 
     local keys = fn(e: KeyEvent) -> boolean
       local handled = TaskWindow.key(monitor, listing, tasks, e)
@@ -205,19 +208,7 @@ export class TaskWindow extends View
   end
 
   static fn message(title: string, detail: string) -> View
-    local said = Text(title).font(14.0).foregroundStyle(Look.text)
-    local more = Text(detail).font(12.0).foregroundStyle(Look.dimText)
-    local column = VStack(
-      alignment: StackAlignment.Center,
-      sizing: StackSize.Fit,
-      spacing: 6.0
-    ) do
-      show(said)
-      if detail != "" then
-        show(more)
-      end
-    end
-    return column.centered()
+    return EmptyState(title, detail: detail)
   end
 
   -- Along the foot: how much there is of what is listed, and at the
@@ -241,9 +232,9 @@ export class TaskWindow extends View
     elseif listing.tab == Tab.Startup then
       left = Said.count(#tasks, "service", "services")
     end
-    local ink = Look.dimText
+    local ink = SystemLook.dimText
     if TaskWindow.notice != "" then
-      ink = Look.warning
+      ink = SystemLook.warning
     end
     local right = ""
     if monitor.ready then
@@ -253,11 +244,11 @@ export class TaskWindow extends View
     end
     local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
       Text(left).font(11.0).foregroundStyle(ink).lineLimit(1).expanded()
-      Text(right).font(11.0).foregroundStyle(Look.dimText).lineLimit(1)
+      Text(right).font(11.0).foregroundStyle(SystemLook.dimText).lineLimit(1)
     end
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
     return row.padding(insets: inset).frame(height: Look.footHeight).background(
-      Look.bar
+      SystemLook.bar
     )
   end
 

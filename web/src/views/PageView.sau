@@ -14,6 +14,7 @@ import webengine
 from uikit import *
 from model import Browser, Tab
 from Look import Look
+from "wmapi" import SystemLook
 
 export class PageView extends View
   browser: Browser
@@ -153,7 +154,7 @@ export class PageView extends View
 
   fn paint(el: Element, x: float, y: float) -> nil
     local tab = self.browser.tab()
-    if Look.light then
+    if SystemLook.light then
       Graphics.setColor(1.0, 1.0, 1.0, 1.0)
     else
       Graphics.setColor(0.12, 0.12, 0.13, 1.0)

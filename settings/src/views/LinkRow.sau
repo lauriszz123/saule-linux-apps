@@ -5,6 +5,7 @@ from uikit import *
 from model import Pane
 from theme import Style
 from PaneIcon import PaneIcon
+from "wmapi" import SystemLook
 
 export class LinkRow extends View
   pane: Pane
@@ -17,10 +18,10 @@ export class LinkRow extends View
   end
 
   fn body(context: BuildContext) -> View
-    local chevron = Text("›").font(16.0).foregroundStyle(Style.dimText)
+    local chevron = Text("›").font(16.0).foregroundStyle(SystemLook.dimText)
     local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
       PaneIcon(self.pane).frame(width: 22.0, height: 22.0)
-      Text(self.pane.title()).font(13.0).foregroundStyle(Style.text)
+      Text(self.pane.title()).font(13.0).foregroundStyle(SystemLook.text)
       Spacer()
       show(chevron)
     end

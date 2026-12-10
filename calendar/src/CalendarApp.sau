@@ -4,6 +4,7 @@ from uikit import *
 from "wmapi" import WmApp
 from model import Events, Showing
 from views import CalendarWindow, Look
+from "wmapi" import SystemLook
 
 export class CalendarApp extends App
   events: Events
@@ -22,7 +23,7 @@ export class CalendarApp extends App
       width: 860,
       height: 580,
       backgroundOf: fn() -> Color
-        return Look.window
+        return SystemLook.window
       end
     ) do
       CalendarWindow(self.events, self.showing)

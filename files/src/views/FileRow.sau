@@ -42,15 +42,15 @@ export class FileRow extends View
     -- In Select, a picked row is tinted, its ring filled (`Picks.mark`),
     -- as iPadOS Files shows it.
     if chosen and browser.selecting then
-      fill = Look.accent.withAlpha(0.22)
+      fill = SystemLook.accent.withAlpha(0.22)
     elseif chosen then
-      fill = Look.chosen
+      fill = SystemLook.chosen
     elseif self.striped then
-      fill = Look.stripe
+      fill = SystemLook.stripe
     end
-    local dim = Look.dimText
+    local dim = SystemLook.dimText
     if chosen and not browser.selecting then
-      dim = Look.text
+      dim = SystemLook.text
     end
 
     local kind = "document"
@@ -60,7 +60,7 @@ export class FileRow extends View
       size = "--"
     end
     local name: View = Text(entry.name).font(Look.nameSize).foregroundStyle(
-      Look.text
+      SystemLook.text
     ).lineLimit(1)
     if browser.renaming == entry.path then
       name = NameField(browser, refresh, size: Look.nameSize)
@@ -82,9 +82,9 @@ export class FileRow extends View
       )
     end
     local glyph = Look.rowIcon - 4.0
-    local dots = Look.glyph
+    local dots = SystemLook.link
     if chosen then
-      dots = Look.text
+      dots = SystemLook.text
     end
     local more = GestureArea(
       child: ToolGlyph("more", dots).frame(width: glyph, height: glyph),

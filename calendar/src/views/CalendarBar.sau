@@ -4,7 +4,8 @@
 from uikit import *
 from model import Showing
 from Look import Look
-from "wmapi" import BarButton
+from "systemui" import AppBar, BarButton, Metrics
+from "wmapi" import SystemLook
 
 export class CalendarBar extends View
   showing: Showing
@@ -28,30 +29,26 @@ export class CalendarBar extends View
       named = String.sub(named, 1, 3)
     end
     local said = named .. " " .. month.year
-    local name = Text(said).font(15.0).foregroundStyle(Look.text)
+    local name = Text(said).font(Metrics.heading).foregroundStyle(SystemLook.text)
 
-    local row = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+    return AppBar() do
       BarButton("Today", fn()
         showing.today()
         refresh()
       end)
-      BarButton("‹", fn()
+      BarButton("Previous Month", fn()
         showing.turn(-1)
         refresh()
-      end, key: "before")
-      BarButton("›", fn()
+      end, icon: Icons.chevronLeft, key: "before")
+      BarButton("Next Month", fn()
         showing.turn(1)
         refresh()
-      end, key: "after")
+      end, icon: Icons.chevronRight, key: "after")
       Clip(child: name.lineLimit(1).centered()).expanded()
-      BarButton("+", fn()
+      BarButton("New Event", fn()
         showing.compose()
         refresh()
-      end, key: "new")
+      end, icon: Icons.add, key: "new")
     end
-    local inset = EdgeInsets.symmetric(horizontal: 10.0)
-    return row.padding(insets: inset).frame(height: Look.barHeight).background(
-      Look.bar
-    )
   end
 end

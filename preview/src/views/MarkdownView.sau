@@ -32,7 +32,7 @@ export class Quoted extends SingleChildView
   end
 
   fn paint(el: Element, x: float, y: float) -> nil
-    Look.rule.apply()
+    SystemLook.rule.apply()
     Graphics.rectangle("fill", x, y + 1.0, 3.0, el.size.height - 2.0, 1.5)
     el.paintChildren(x, y)
   end
@@ -94,7 +94,7 @@ export class MarkdownView extends View
     close()
     if #parts == 0 then
       local none = Text("This document is empty.").font(13.0)
-      Table.insert(parts, none.foregroundStyle(Look.dimText))
+      Table.insert(parts, none.foregroundStyle(SystemLook.dimText))
     end
     local column = VStack(
       alignment: StackAlignment.Fill,
@@ -113,7 +113,7 @@ export class MarkdownView extends View
   end
 
   static fn line() -> View
-    return Spacer().frame(height: 1.0).background(Look.rule)
+    return Spacer().frame(height: 1.0).background(SystemLook.rule)
   end
 
   -- One block as a view.
@@ -138,18 +138,18 @@ export class MarkdownView extends View
       return RichText(block.runs, id)
     end
     if block.kind == BlockKind.Quote then
-      return Quoted(RichText(block.runs, id, 14.0, Look.dimText))
+      return Quoted(RichText(block.runs, id, 14.0, SystemLook.dimText))
     end
     if block.kind == BlockKind.Rule then
       return MarkdownView.line()
     end
     if block.kind == BlockKind.Code then
-      local style = TextStyle(Look.text, 12.0, TextStyle.fixedFace())
+      local style = TextStyle(SystemLook.text, 12.0, TextStyle.fixedFace())
       local code = Text(block.text, style)
-      return code.padding(12.0).background(Look.well, SystemLook.corner(6.0))
+      return code.padding(12.0).background(SystemLook.well, SystemLook.corner(6.0))
     end
     if block.kind == BlockKind.Item then
-      local mark = Text(block.marker).font(14.0).foregroundStyle(Look.dimText)
+      local mark = Text(block.marker).font(14.0).foregroundStyle(SystemLook.dimText)
       local indent = 4.0 + (block.level as float) * 20.0
       return HStack(alignment: StackAlignment.Leading, spacing: 8.0) do
         Spacer().frame(width: indent)
@@ -193,7 +193,7 @@ export class MarkdownView extends View
       end
       local shown = HStack(alignment: StackAlignment.Leading, children: cells)
       if r == 1 then
-        Table.insert(rows, shown.background(Look.well))
+        Table.insert(rows, shown.background(SystemLook.well))
       else
         Table.insert(rows, shown)
       end
@@ -203,7 +203,7 @@ export class MarkdownView extends View
       sizing: StackSize.Fit,
       children: rows
     )
-    return grid.background(nil, SystemLook.corner(6.0), border: Look.rule)
+    return grid.background(nil, SystemLook.corner(6.0), border: SystemLook.rule)
   end
 
   -- A picture named in the document: shown where it can be read, and
@@ -222,6 +222,6 @@ export class MarkdownView extends View
       alt = "Picture"
     end
     local said = Text("[" .. alt .. "]").font(13.0)
-    return said.foregroundStyle(Look.dimText)
+    return said.foregroundStyle(SystemLook.dimText)
   end
 end

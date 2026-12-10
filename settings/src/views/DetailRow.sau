@@ -4,6 +4,7 @@
 
 from uikit import *
 from theme import Style
+from "wmapi" import SystemLook
 
 export class DetailRow extends View
   title: string
@@ -19,8 +20,8 @@ export class DetailRow extends View
 
   fn body(context: BuildContext) -> View
     local words = VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
-      Text(self.title).font(13.0).foregroundStyle(Style.text).lineLimit(1)
-      Text(self.detail).font(11.0).foregroundStyle(Style.dimText).lineLimit(1)
+      Text(self.title).font(13.0).foregroundStyle(SystemLook.text).lineLimit(1)
+      Text(self.detail).font(11.0).foregroundStyle(SystemLook.dimText).lineLimit(1)
     end
     local control = self.control
     local row = HStack(alignment: StackAlignment.Center, spacing: 12.0) do

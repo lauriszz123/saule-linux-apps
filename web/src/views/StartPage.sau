@@ -11,6 +11,7 @@
 from uikit import *
 from model import Address, Browser
 from Look import Look
+from "wmapi" import SystemLook
 
 export class StartPage extends View
   browser: Browser
@@ -50,7 +51,7 @@ export class StartPage extends View
       note = "Web is being installed. Pages open once it's ready."
     end
     if note != "" then
-      Table.insert(sections, Text(note).font(Look.textSize).foregroundStyle(Look.dimText))
+      Table.insert(sections, Text(note).font(Look.textSize).foregroundStyle(SystemLook.dimText))
     end
     if #favourites > 0 then
       Table.insert(sections, StartPage.heading("Favorites"))
@@ -66,7 +67,7 @@ export class StartPage extends View
   end
 
   static fn heading(title: string) -> View
-    return Text(title).font(20.0).foregroundStyle(Look.text).padding(insets: EdgeInsets.symmetric(horizontal: 6.0))
+    return Text(title).font(20.0).foregroundStyle(SystemLook.text).padding(insets: EdgeInsets.symmetric(horizontal: 6.0))
   end
 
   -- `cells` in rows of `columns`.
@@ -96,7 +97,7 @@ export class StartPage extends View
       .centered()
       .frame(width: StartPage.tileSize, height: StartPage.tileSize)
       .background(Look.tile, StartPage.tileSize * 0.22)
-    local label = Text(name).font(Look.smallSize).foregroundStyle(Look.text).lineLimit(2)
+    local label = Text(name).font(Look.smallSize).foregroundStyle(SystemLook.text).lineLimit(2)
       .multilineTextAlignment(TextAlign.Center)
     local cell = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 6.0) do
       show(square)

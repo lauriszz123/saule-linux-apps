@@ -4,6 +4,7 @@
 from shine import Graphics
 from uikit import *
 from ClockLook import ClockLook
+from "wmapi" import SystemLook
 
 export class ClockFace extends View
   hours: integer
@@ -31,9 +32,9 @@ export class ClockFace extends View
       local cx = x + width / 2.0
       local cy = y + height / 2.0
       local r = size / 2.0 - 4.0
-      ClockLook.well.apply()
+      SystemLook.well.apply()
       Graphics.circle("fill", cx, cy, r)
-      ClockLook.faint.apply()
+      SystemLook.faintText.apply()
       Graphics.setLineWidth(1.5)
       Graphics.circle("line", cx, cy, r)
 
@@ -43,10 +44,10 @@ export class ClockFace extends View
         local inner = r * 0.88
         if i % 3 == 0 then
           inner = r * 0.80
-          ClockLook.text.apply()
+          SystemLook.text.apply()
           Graphics.setLineWidth(2.5)
         else
-          ClockLook.dimText.apply()
+          SystemLook.dimText.apply()
           Graphics.setLineWidth(1.5)
         end
         Graphics.line(
@@ -71,7 +72,7 @@ export class ClockFace extends View
       end
       local minute = (minutes as float) + (seconds as float) / 60.0
       local hour = ((hours % 12) as float) + minute / 60.0
-      ClockLook.text.apply()
+      SystemLook.text.apply()
       hand(hour / 12.0, 0.50, 4.5)
       hand(minute / 60.0, 0.76, 3.0)
       ClockLook.accent.apply()

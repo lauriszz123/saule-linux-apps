@@ -8,6 +8,7 @@ from model import Browser
 from Look import Look
 from Picks import Picks
 from FileRow import FileRow
+from "wmapi" import SystemLook
 
 export class FileList extends View
   browser: Browser
@@ -81,7 +82,7 @@ export class FileList extends View
       end
     end
     local inset = EdgeInsets.symmetric(horizontal: 16.0)
-    local line = Spacer().frame(height: 1.0).background(Look.hairline)
+    local line = Spacer().frame(height: 1.0).background(SystemLook.hairline)
     return VStack(alignment: StackAlignment.Fill) do
       row.padding(insets: inset).frame(height: Look.headHeight)
       show(line)
@@ -92,9 +93,9 @@ export class FileList extends View
     local browser = self.browser
     local refresh = self.refresh
     local said = title
-    local ink = Look.dimText
+    local ink = SystemLook.dimText
     if browser.by == by then
-      ink = Look.text
+      ink = SystemLook.text
       if browser.ascending then
         said = title .. "  ▴"
       else

@@ -25,7 +25,7 @@ class Main
     -- The desktop's look, now and whenever it changes (uikit's
     -- `SystemLook`).
     SystemLook.listen(fn()
-      Look.follow()
+      -- Nothing to take: every colour is read from the look itself.
     end)
     -- Each frame paints only what changed in it (uikit's
     -- `AppLoop.partial`): a scrolled list, not the sidebar, the bars and

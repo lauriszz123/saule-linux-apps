@@ -17,6 +17,7 @@ from model import Pane
 from theme import Style
 from SidebarRow import SidebarRow
 from PaneTitle import PaneTitle
+from "wmapi" import SystemLook
 
 export class Sidebar extends View
   open: Pane
@@ -141,6 +142,6 @@ export class Sidebar extends View
     local list = VStack(alignment: fill, spacing: 2.0, children: rows)
     local inset = EdgeInsets.symmetric(horizontal: 10.0, vertical: 14.0)
     local scroll = ScrollView(child: list.padding(insets: inset))
-    return scroll.background(Style.sidebar)
+    return scroll.background(SystemLook.sidebar)
   end
 end

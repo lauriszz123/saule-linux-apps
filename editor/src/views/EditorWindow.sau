@@ -27,7 +27,8 @@ from SettingsSheet import SettingsSheet
 from DocumentTabs import DocumentTabs
 from FindSheet import FindSheet, FindState
 from EditorMenus import EditorMenus
-from "wmapi" import Alert, SheetButton
+from "systemui" import Alert, Presence, SheetButton
+from "wmapi" import SystemLook
 
 -- What the window is in the middle of, beyond the documents.
 export class EditorState
@@ -257,10 +258,8 @@ export class EditorWindow extends View
       command,
       key: "page:" .. tostring(document.id)
     )
-    local line = Spacer().frame(height: 1.0).background(Look.hairline)
     local window = VStack(alignment: StackAlignment.Fill) do
       show(toolbar)
-      show(line)
       if #tabs.documents > 1 then
         DocumentTabs(tabs, fn(index: integer)
           tabs.show(index)
@@ -272,6 +271,8 @@ export class EditorWindow extends View
     end
 
     local layers: table<View> = {window}
+    -- One sheet at a time, held in a `Presence`, so each goes as it came.
+    local sheet: View? = nil
     if state.asking then
       -- Saved, then on; a document with no file is asked where first,
       -- and what was to follow waits for that.
@@ -295,7 +296,7 @@ export class EditorWindow extends View
         state.next = ""
         refresh()
       end
-      Table.insert(layers, Alert(
+      sheet = Alert(
         "Do you want to save the changes made to “" .. document.title() .. "”?",
         "Your changes will be lost if you don't save them.",
         {
@@ -304,12 +305,12 @@ export class EditorWindow extends View
         },
         onCancel: cancel,
         aside: SheetButton("Don't Save", discard, width: 104.0)
-      ))
+      )
     elseif state.settingsShown then
-      Table.insert(layers, SettingsSheet(settings, refresh, fn()
+      sheet = SettingsSheet(settings, refresh, fn()
         state.settingsShown = false
         refresh()
-      end))
+      end)
     elseif state.findShown then
       local done = fn()
         state.findShown = false
@@ -323,7 +324,7 @@ export class EditorWindow extends View
         end
         refresh()
       end
-      Table.insert(layers, FindSheet(tabs, document.folder(), state.find, refresh, done, go))
+      sheet = FindSheet(tabs, document.folder(), state.find, refresh, done, go)
     elseif panel.shown then
       local chosen = fn(path: string)
         if panel.saving then
@@ -339,8 +340,9 @@ export class EditorWindow extends View
       local cancelled = fn()
         state.next = ""
       end
-      Table.insert(layers, FilePanel(panel, chosen, cancelled, refresh))
+      sheet = FilePanel(panel, chosen, cancelled, refresh)
     end
+    Table.insert(layers, Presence(sheet, key: "sheet"))
     local all = ZStack(children: layers)
     local keys = KeyboardListener(onKeyDown: command, child: all)
     return Theme(data: Look.theme(), child: keys)
@@ -349,10 +351,10 @@ export class EditorWindow extends View
   -- Where the document is kept, or what just went wrong.
   static fn foot(document: Document) -> View
     local said = document.path
-    local ink = Look.dimText
+    local ink = SystemLook.dimText
     if document.problem != "" then
       said = document.problem
-      ink = Look.warning
+      ink = SystemLook.warning
     elseif said == "" then
       said = "Not saved yet"
     end
@@ -363,7 +365,7 @@ export class EditorWindow extends View
     end
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
     return row.padding(insets: inset).frame(height: Look.footHeight).background(
-      Look.bar
+      SystemLook.bar
     )
   end
 end

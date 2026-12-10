@@ -4,6 +4,7 @@ from uikit import *
 from "wmapi" import WmApp
 from model import Document
 from views import Look, PreviewWindow
+from "wmapi" import SystemLook
 
 export class PreviewApp extends App
   document: Document
@@ -35,7 +36,7 @@ export class PreviewApp extends App
       width: 820,
       height: 560,
       backgroundOf: fn() -> Color
-        return Look.window
+        return SystemLook.window
       end
     ) do
       PreviewWindow(self.document)

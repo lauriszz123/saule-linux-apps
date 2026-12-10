@@ -3,6 +3,7 @@
 
 from uikit import *
 from theme import Style
+from "wmapi" import SystemLook
 
 export class BackLink extends View
   to: string
@@ -31,7 +32,7 @@ export class BackLink extends View
 
   fn body(context: BuildContext) -> View
     local inset = EdgeInsets.symmetric(vertical: Touch.pick(2.0, 12.0))
-    local label = Text("‹  " .. self.to).font(13.0).foregroundStyle(Style.dimText)
+    local label = Text("‹  " .. self.to).font(13.0).foregroundStyle(SystemLook.dimText)
     local link = GestureArea(child: label.padding(insets: inset), onTap: self.go)
     return HStack(alignment: StackAlignment.Center) do
       show(link)

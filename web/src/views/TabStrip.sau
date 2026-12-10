@@ -5,6 +5,7 @@
 from uikit import *
 from model import Browser, Tab
 from Look import Look
+from "wmapi" import SystemLook
 
 export class TabStrip extends View
   browser: Browser
@@ -70,12 +71,12 @@ export class TabStrip extends View
     local tab = browser.tabs[index]
     local shown = index == browser.current
     local close = GestureArea(
-      child: Icon(Icons.close, size: Look.smallSize + 3.0, color: Look.dimText).frame(width: Look.stripHeight, height: Look.stripHeight),
+      child: Icon(Icons.close, size: Look.smallSize + 3.0, color: SystemLook.dimText).frame(width: Look.stripHeight, height: Look.stripHeight),
       onTap: fn()
         browser.closeTab(index)
       end
     )
-    local ink = Look.dimText.lerp(Look.text, lit)
+    local ink = SystemLook.dimText.lerp(SystemLook.text, lit)
     local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
       if shown then
         show(close)

@@ -19,9 +19,11 @@ from uikit import *
 from "wmapi" import KeyAction, KeyActions, TouchLayouts
 from model import SystemSettings
 from theme import Style
-from views import BackLink, Field, Group, PaneTitle, Row, RowButton, Said, Segmented, SliderControl
+from views import BackLink, Field, Group, PaneTitle, Row, RowButton, Said, SliderControl
+from "systemui" import Segmented
 from views import ShortcutField, ChoiceRow
 from TouchKeyboardPane import TouchKeyboardPane
+from "wmapi" import SystemLook
 
 export class KeyboardPane extends View
   settings: SystemSettings
@@ -110,7 +112,7 @@ export class KeyboardPane extends View
     local now = KeyActions.split(settings.keys.mod ?? "")
     local modRows: table<View> = {
       Row("Modifier key", mod),
-      Row("Current", Shortcut(now, color: Style.text, size: 11.0)),
+      Row("Current", Shortcut(now, color: SystemLook.text, size: 11.0)),
     }
 
     local rows = fn(actions: table<KeyAction>) -> table<View>
@@ -423,7 +425,7 @@ export class KeyboardPane extends View
       for key in keys do
         Table.insert(all, key)
       end
-      return Shortcut(all, color: Style.dimText, size: 11.0)
+      return Shortcut(all, color: SystemLook.dimText, size: 11.0)
     end
     local rows: table<View> = {
       Row("Focus window in direction", with({"arrows"})),
@@ -439,7 +441,7 @@ export class KeyboardPane extends View
   static fn footer(restore: Action) -> View
     local how = "Click a shortcut, then press the new key combination."
     local help = how .. " Press Escape to cancel or Backspace to restore the default."
-    local text = Text(help).font(12.0).foregroundStyle(Style.dimText)
+    local text = Text(help).font(12.0).foregroundStyle(SystemLook.dimText)
     return HStack(alignment: StackAlignment.Center, spacing: 12.0) do
       text.expanded()
       Button(label: "Restore Defaults", onPressed: restore)

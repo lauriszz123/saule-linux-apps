@@ -9,6 +9,7 @@ from uikit import *
 from "fileskit" import Folder, Places, Said
 from model import Browser
 from Look import Look
+from "wmapi" import SystemLook
 
 export class PathBar extends View
   browser: Browser
@@ -37,7 +38,7 @@ export class PathBar extends View
     local roomy = browser.width <= 0.0 or browser.width >= 280.0
 
     if self.notice != "" then
-      local said = Text(self.notice).font(Look.smallSize).foregroundStyle(Look.warning)
+      local said = Text(self.notice).font(Look.smallSize).foregroundStyle(SystemLook.warning)
       Table.insert(parts, said.lineLimit(1))
     else
       -- From the top down: "/", then each folder on the way.
@@ -60,12 +61,12 @@ export class PathBar extends View
       for i = first, #steps do
         local path = steps[i]
         if i > first then
-          local mark = Text("›").font(Look.smallSize).foregroundStyle(Look.dimText)
+          local mark = Text("›").font(Look.smallSize).foregroundStyle(SystemLook.dimText)
           Table.insert(parts, mark)
         end
-        local ink = Look.dimText
+        local ink = SystemLook.dimText
         if i == #steps then
-          ink = Look.text
+          ink = SystemLook.text
         end
         local name = Text(Places.title(path)).font(Look.smallSize).foregroundStyle(ink)
         local go = fn()
@@ -85,7 +86,7 @@ export class PathBar extends View
       count = "This folder cannot be opened"
     end
     if roomy or not browser.readable then
-      local counted = Text(count).font(Look.smallSize).foregroundStyle(Look.dimText)
+      local counted = Text(count).font(Look.smallSize).foregroundStyle(SystemLook.dimText)
       Table.insert(parts, counted.lineLimit(1))
     end
 
@@ -96,7 +97,7 @@ export class PathBar extends View
     )
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
     return row.padding(insets: inset).frame(height: Look.footHeight).background(
-      Look.bar
+      SystemLook.bar
     )
   end
 end

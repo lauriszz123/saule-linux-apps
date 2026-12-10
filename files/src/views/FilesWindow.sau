@@ -38,7 +38,9 @@ from PathBar import PathBar
 from Menus import Menus
 from FilesMenus import FilesMenus
 from NameField import NameField
-from "wmapi" import Alert, DeviceForm, SheetButton
+from "wmapi" import DeviceForm
+from "systemui" import Alert, EmptyState, Presence, SheetButton
+from "wmapi" import SystemLook
 
 export class FilesWindow extends View
   browser: Browser
@@ -195,14 +197,14 @@ export class FilesWindow extends View
     end
     -- Nothing in it: said, in the middle, rather than an empty page.
     if #browser.entries == 0 then
-      local nothing = "No Items"
+      local nothing = EmptyState("No Items")
       if String.trim(browser.query) != "" then
-        nothing = "No Results"
+        nothing = EmptyState(
+          "No Results",
+          detail: "Nothing in this folder is called “" .. String.trim(browser.query) .. "”."
+        )
       end
-      content = ZStack(children: {
-        content,
-        Text(nothing).font(15.0).foregroundStyle(Look.dimText).centered(),
-      })
+      content = ZStack(children: {content, nothing})
     end
     -- A press on the folder's own space chooses nothing; a right click
     -- there brings the folder's menu.
@@ -255,10 +257,8 @@ export class FilesWindow extends View
       end
     )
 
-    local line = Spacer().frame(height: 1.0).background(Look.hairline)
     local folder = VStack(alignment: StackAlignment.Fill) do
       FilesBar(browser, refresh)
-      show(line)
       space.expanded()
       if browser.selecting then
         PickBar(browser, refresh)
@@ -267,7 +267,7 @@ export class FilesWindow extends View
       end
       -- On a tablet nothing is kept under the line along its foot.
       if Look.tablet then
-        Spacer().frame(height: DeviceForm.homeBar).background(Look.bar)
+        Spacer().frame(height: DeviceForm.homeBar).background(SystemLook.bar)
       end
     end
     local window: View = HStack(alignment: StackAlignment.Fill) do
@@ -279,9 +279,11 @@ export class FilesWindow extends View
     end
 
     local layers: table<View> = {window}
+    local sheet: View? = nil
     if browser.asking != "" then
-      Table.insert(layers, FilesWindow.question(browser, refresh))
+      sheet = FilesWindow.question(browser, refresh)
     end
+    Table.insert(layers, Presence(sheet, key: "sheet"))
 
     local keys = fn(e: KeyEvent) -> boolean
       local handled = FilesWindow.key(browser, e)
@@ -313,7 +315,7 @@ export class FilesWindow extends View
           Sidebar.close()
         end
       )
-      local edge = Spacer().frame(width: 1.0).background(Look.hairline)
+      local edge = Spacer().frame(width: 1.0).background(SystemLook.hairline)
       local panel = HStack(alignment: StackAlignment.Fill) do
         places.expanded()
         show(edge)

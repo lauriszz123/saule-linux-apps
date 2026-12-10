@@ -6,7 +6,9 @@ from uikit import *
 from "wmapi" import MachineInfo
 from model import SystemSettings
 from theme import Style
-from views import Group, PaneTitle, Row, Said, Segmented
+from views import Group, PaneTitle, Row, Said
+from "systemui" import Segmented
+from "wmapi" import SystemLook
 
 export class BatteryPane extends View
   settings: SystemSettings
@@ -134,14 +136,14 @@ export class BatteryPane extends View
     elseif not machine.charging and charge <= 20 then
       colour = Color(0.98, 0.70, 0.25)
     end
-    local amount = Text(tostring(charge) .. "%").font(22.0).foregroundStyle(Style.text)
-    local said = Text(doing).font(12.0).foregroundStyle(Style.dimText)
+    local amount = Text(tostring(charge) .. "%").font(22.0).foregroundStyle(SystemLook.text)
+    local said = Text(doing).font(12.0).foregroundStyle(SystemLook.dimText)
     local head = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
       show(amount)
       show(said)
       Spacer()
     end
-    local bar = ProgressTrack(value: (charge as float) / 100.0, height: 8.0, color: colour, track: Style.track)
+    local bar = ProgressTrack(value: (charge as float) / 100.0, height: 8.0, color: colour, track: SystemLook.button)
     local both = VStack(alignment: StackAlignment.Fill, spacing: 8.0) do
       show(head)
       show(bar)

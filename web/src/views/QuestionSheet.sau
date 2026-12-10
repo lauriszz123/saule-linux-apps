@@ -2,9 +2,10 @@
 -- yes or no, a line to type, or whether to leave a page with changes.
 
 from uikit import *
-from "wmapi" import Alert, Sheet, SheetButton
+from "systemui" import Alert, Sheet, SheetButton
 from model import Browser, PageQuestion
 from Look import Look
+from "wmapi" import SystemLook
 
 export class QuestionSheet extends View
   browser: Browser
@@ -57,7 +58,7 @@ export class QuestionSheet extends View
           show(TextButton("OK", send, accent: true))
         end
         local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 12.0) do
-          Text(question.message).font(Look.textSize).foregroundStyle(Look.text)
+          Text(question.message).font(Look.textSize).foregroundStyle(SystemLook.text)
           show(field)
           show(buttons)
         end
@@ -82,7 +83,7 @@ export class TextButton extends View
   end
 
   fn body(context: BuildContext) -> View
-    local ink = Look.text
+    local ink = SystemLook.text
     local fill = Look.field
     if self.accent then
       ink = Color(1.0, 1.0, 1.0)

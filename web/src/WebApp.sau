@@ -4,6 +4,7 @@ from uikit import *
 from "wmapi" import WmApp
 from model import Browser
 from views import BrowserWindow, Look
+from "wmapi" import SystemLook
 
 export class WebApp extends App
   browser: Browser
@@ -33,7 +34,7 @@ export class WebApp extends App
       width: 1024,
       height: 720,
       backgroundOf: fn() -> Color
-        return Look.window
+        return SystemLook.window
       end
     ) do
       BrowserWindow(self.browser)

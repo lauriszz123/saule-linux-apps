@@ -9,7 +9,9 @@
 from uikit import *
 from model import SystemSettings
 from theme import Style
-from views import Group, PaneTitle, Row, Said, Segmented, SliderControl
+from views import Group, PaneTitle, Row, Said, SliderControl
+from "systemui" import Segmented
+from "wmapi" import SystemLook
 
 export class MousePane extends View
   settings: SystemSettings
@@ -83,7 +85,7 @@ export class MousePane extends View
     local host = MousePane.hostName(settings.info.host)
     if host != "" then
       local said = "Pointer speed is controlled by " .. host .. " while running in a window."
-      local note = Text(said).font(12.0).foregroundStyle(Style.dimText)
+      local note = Text(said).font(12.0).foregroundStyle(SystemLook.dimText)
       Table.insert(pointerRows, MousePane.noteRow(note))
     end
 

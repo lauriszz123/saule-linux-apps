@@ -4,6 +4,7 @@ from uikit import *
 from "wmapi" import WmApp
 from model import Tabs
 from views import EditorWindow, Look
+from "wmapi" import SystemLook
 
 export class EditorApp extends App
   tabs: Tabs
@@ -50,7 +51,7 @@ export class EditorApp extends App
       width: 640,
       height: 460,
       backgroundOf: fn() -> Color
-        return Look.page
+        return SystemLook.page
       end
     ) do
       EditorWindow(self.tabs)

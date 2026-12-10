@@ -5,6 +5,7 @@ from shine import Graphics, Keyboard
 from uikit import *
 from model import Picture, Viewing
 from Look import Look
+from "wmapi" import SystemLook
 
 -- The drawing itself: it fills what it is given, and says back to
 -- `viewing` what fitted and how far there is to move.
@@ -37,7 +38,7 @@ export class PictureCanvas extends View
     local width = el.size.width
     local height = el.size.height
     local margin = Look.margin
-    Look.desk.apply()
+    SystemLook.sidebar.apply()
     Graphics.rectangle("fill", x, y, width, height)
     if picture.width <= 0 or picture.height <= 0 then
       return

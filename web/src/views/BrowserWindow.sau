@@ -28,6 +28,8 @@ from TabOverview import TabOverview
 from FindBar import FindBar
 from QuestionSheet import QuestionSheet
 from AddressField import AddressField
+from "wmapi" import SystemLook
+from "systemui" import Presence
 
 export class BrowserWindow extends View
   browser: Browser
@@ -180,7 +182,7 @@ export class BrowserWindow extends View
       if #browser.tabs > 1 then
         Table.insert(column, TabStrip(browser))
       end
-      Table.insert(column, Spacer().frame(height: 1.0).background(Look.hairline))
+      Table.insert(column, Spacer().frame(height: 1.0).background(SystemLook.hairline))
     end
     Table.insert(column, ZStack(children: layers).expanded())
     -- Find on Page rises into its place at the foot, and sinks out of it.
@@ -193,11 +195,14 @@ export class BrowserWindow extends View
     end
     local window: View = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fill, spacing: 0.0, children: column)
 
+    -- The page's question, or nothing: held in a `Presence`, so an
+    -- answered one goes as it came.
     local question = browser.question
+    local sheet: View? = nil
     if question != nil then
-      window = ZStack(children: {window, QuestionSheet(browser, question!)})
+      sheet = QuestionSheet(browser, question!)
     end
-    return window
+    return ZStack(children: {window, Presence(sheet, key: "sheet")})
   end
 
   -- The shown tab's picture on its way between the page and its card in
@@ -355,7 +360,7 @@ export class BrowserWindow extends View
       end
     )
     local column = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 10.0) do
-      Text(why).font(Look.textSize + 2.0).foregroundStyle(Look.text)
+      Text(why).font(Look.textSize + 2.0).foregroundStyle(SystemLook.text)
       show(reload)
     end
     return column.centered().background(Look.start)

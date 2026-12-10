@@ -6,7 +6,8 @@
 from uikit import *
 from model import Settings
 from Look import Look
-from "wmapi" import BarButton, Sheet, SystemLook
+from "wmapi" import SystemLook
+from "systemui" import BarButton, Sheet
 
 export class SettingsSheet extends View
   settings: Settings
@@ -47,7 +48,7 @@ export class SettingsSheet extends View
       BarButton("A−", set(fn()
         settings.resize(-1.0)
       end))
-      points.foregroundStyle(Look.text).frame(width: 40.0)
+      points.foregroundStyle(SystemLook.text).frame(width: 40.0)
       BarButton("A+", set(fn()
         settings.resize(1.0)
       end))
@@ -58,12 +59,12 @@ export class SettingsSheet extends View
       changed()
     end)
 
-    local title = Text("Editor Settings").font(15.0).foregroundStyle(Look.text)
+    local title = Text("Editor Settings").font(15.0).foregroundStyle(SystemLook.text)
     local done = Button(
       label: "Done",
       onPressed: onDone,
-      color: Look.accent,
-      textColor: Look.text,
+      color: SystemLook.accent,
+      textColor: SystemLook.text,
       padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
       autofocus: true
     )
@@ -89,7 +90,7 @@ export class SettingsSheet extends View
 
   -- A name at the left, what sets it at the right.
   static fn row(name: string, control: View) -> View
-    local label = Text(name).font(13.0).foregroundStyle(Look.text)
+    local label = Text(name).font(13.0).foregroundStyle(SystemLook.text)
     return HStack(alignment: StackAlignment.Center) do
       show(label)
       Spacer()

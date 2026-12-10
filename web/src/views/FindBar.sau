@@ -6,6 +6,7 @@ from uikit import *
 from model import Browser
 from Look import Look
 from Glyph import Glyph
+from "wmapi" import SystemLook
 
 export class FindBar extends View
   browser: Browser
@@ -20,8 +21,8 @@ export class FindBar extends View
     local field = TextField(
       value: browser.sought,
       placeholder: "Find on Page",
-      style: TextStyle(Look.text, Look.textSize),
-      placeholderStyle: TextStyle(Look.dimText, Look.textSize),
+      style: TextStyle(SystemLook.text, Look.textSize),
+      placeholderStyle: TextStyle(SystemLook.dimText, Look.textSize),
       background: Look.field,
       border: Color(0.0, 0.0, 0.0, 0.0),
       focusBorder: Look.accent,
@@ -58,12 +59,12 @@ export class FindBar extends View
     )
     local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
       field.frame(width: 260.0, height: Look.fieldHeight)
-      Text(said).font(Look.smallSize + 1.0).foregroundStyle(Look.dimText)
+      Text(said).font(Look.smallSize + 1.0).foregroundStyle(SystemLook.dimText)
       Spacer()
       show(up)
       show(down)
       show(done)
     end
-    return row.padding(insets: EdgeInsets.symmetric(horizontal: 12.0)).frame(height: Look.barHeight).background(Look.bar)
+    return row.padding(insets: EdgeInsets.symmetric(horizontal: 12.0)).frame(height: Look.barHeight).background(SystemLook.bar)
   end
 end

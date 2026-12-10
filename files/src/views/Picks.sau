@@ -11,6 +11,7 @@ from model import Browser
 from Look import Look
 from Menus import Menus
 from ToolGlyph import ToolGlyph
+from "wmapi" import SystemLook
 
 export class Picks
   static fn ctrl() -> boolean
@@ -70,10 +71,10 @@ export class Picks
   -- The ring of Select, picked or not.
   static fn mark(browser: Browser, entry: Entry, size: float) -> View
     local kind = "unpicked"
-    local colour = Look.dimText
+    local colour = SystemLook.dimText
     if browser.isPicked(entry.path) then
       kind = "picked"
-      colour = Look.accent
+      colour = SystemLook.accent
     end
     return ToolGlyph(kind, colour).frame(width: size, height: size)
   end

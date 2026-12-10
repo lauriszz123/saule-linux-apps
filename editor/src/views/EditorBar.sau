@@ -8,7 +8,8 @@
 from uikit import *
 from model import Document
 from Look import Look
-from "wmapi" import BarButton
+from "systemui" import AppBar, BarButton
+from "wmapi" import SystemLook
 
 export class EditorBar extends View
   document: Document
@@ -54,11 +55,11 @@ export class EditorBar extends View
 
   fn body(context: BuildContext) -> View
     local document = self.document
-    local name = Text(document.title()).font(13.0).foregroundStyle(Look.text)
+    local name = Text(document.title()).font(13.0).foregroundStyle(SystemLook.text)
     local title: table<View> = {name.lineLimit(1)}
     if document.edited() then
       local edited = Text("— Edited").font(13.0)
-      Table.insert(title, edited.foregroundStyle(Look.dimText))
+      Table.insert(title, edited.foregroundStyle(SystemLook.dimText))
     end
     local named = HStack(
       alignment: StackAlignment.Center,
@@ -88,16 +89,12 @@ export class EditorBar extends View
     -- lie over the buttons at its sides.
     local middle = Clip(child: named.centered())
     local compact = self.compact
-    local bar = HStack(alignment: centre, spacing: 8.0) do
+    return AppBar(height: Look.barHeight, spacing: 8.0) do
       show(left)
       middle.expanded()
       if not compact then
         show(right)
       end
     end
-    local inset = EdgeInsets.symmetric(horizontal: 10.0)
-    return bar.padding(insets: inset).frame(height: Look.barHeight).background(
-      Look.bar
-    )
   end
 end

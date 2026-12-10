@@ -10,6 +10,7 @@ from model import SystemSettings
 from theme import Style
 from views import Field, Group, PaneTitle, Row, RowButton, Said
 from NetworkPane import NetworkPane
+from "wmapi" import SystemLook
 
 export class WifiPane extends View
   settings: SystemSettings
@@ -171,12 +172,12 @@ export class WifiPane extends View
     end
     Table.insert(words, WifiPane.strength(network.signal))
 
-    local name = Text(network.name).font(13.0).foregroundStyle(Style.text)
+    local name = Text(network.name).font(13.0).foregroundStyle(SystemLook.text)
     local said = Text(String.join(" · ", words)).font(12.0)
     local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
       show(name)
       Spacer()
-      said.foregroundStyle(Style.dimText)
+      said.foregroundStyle(SystemLook.dimText)
     end
     local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 11.0)
     return GestureArea(child: row.padding(insets: inset), onTap: choose)

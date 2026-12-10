@@ -11,6 +11,7 @@ from uikit import *
 from model import Address, Browser
 from Look import Look
 from Glyph import Glyph
+from "wmapi" import SystemLook
 
 export class AddressField extends View
   browser: Browser
@@ -86,9 +87,9 @@ export class AddressField extends View
     if said == "" then
       said = "Search or enter website name"
     end
-    local ink = Look.text
+    local ink = SystemLook.text
     if tab.blank() then
-      ink = Look.dimText
+      ink = SystemLook.dimText
     end
     -- Cut short, with an ellipsis, to the room between "aA" and the
     -- reload button (and the lock): a tablet upright has a narrow field.
@@ -101,7 +102,7 @@ export class AddressField extends View
     local middle = HStack(alignment: StackAlignment.Center, spacing: 5.0) do
       Spacer()
       if secure then
-        Icon(Icons.lock, size: Look.textSize, color: Look.dimText)
+        Icon(Icons.lock, size: Look.textSize, color: SystemLook.dimText)
       end
       Text(said).font(Look.textSize).foregroundStyle(ink).lineLimit(1)
       Spacer()
@@ -113,14 +114,14 @@ export class AddressField extends View
 
     local reload = Glyph(Icons.refresh, fn()
       browser.reloadOrStop()
-    end, enabled: page != nil, size: Look.glyph - 4.0, colour: Look.text)
+    end, enabled: page != nil, size: Look.glyph - 4.0, colour: SystemLook.text)
     if loading then
       reload = Glyph(Icons.close, fn()
         browser.reloadOrStop()
-      end, size: Look.glyph - 4.0, colour: Look.text)
+      end, size: Look.glyph - 4.0, colour: SystemLook.text)
     end
     local menu = GestureArea(
-      child: Text("aA").font(Look.textSize).foregroundStyle(Look.text).centered().frame(width: Look.button, height: Look.fieldHeight),
+      child: Text("aA").font(Look.textSize).foregroundStyle(SystemLook.text).centered().frame(width: Look.button, height: Look.fieldHeight),
       onTap: self.onMenu
     )
 
@@ -149,8 +150,8 @@ export class AddressField extends View
     local field = TextField(
       value: browser.typed,
       placeholder: "Search or enter website name",
-      style: TextStyle(Look.text, Look.textSize),
-      placeholderStyle: TextStyle(Look.dimText, Look.textSize),
+      style: TextStyle(SystemLook.text, Look.textSize),
+      placeholderStyle: TextStyle(SystemLook.dimText, Look.textSize),
       background: Look.field,
       border: Color(0.0, 0.0, 0.0, 0.0),
       focusBorder: Look.accent,

@@ -9,6 +9,7 @@
 from uikit import *
 from model import Address, Browser
 from Look import Look
+from "wmapi" import SystemLook
 
 export class Suggestions extends View
   browser: Browser
@@ -28,9 +29,9 @@ export class Suggestions extends View
       return Spacer().frame(width: 1.0, height: 1.0)
     end
     local search = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-      Icon(Icons.search, size: Look.glyph - 4.0, color: Look.dimText)
-      Text(typed).font(Look.textSize).foregroundStyle(Look.text).lineLimit(1).expanded()
-      Text("Google Search").font(Look.smallSize).foregroundStyle(Look.dimText)
+      Icon(Icons.search, size: Look.glyph - 4.0, color: SystemLook.dimText)
+      Text(typed).font(Look.textSize).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
+      Text("Google Search").font(Look.smallSize).foregroundStyle(SystemLook.dimText)
     end
     Table.insert(rows, Suggestions.row(search, fn()
       browser.load(Address.searchPrefix .. Address.encode(typed))
@@ -43,15 +44,15 @@ export class Suggestions extends View
       end
       local address = visit.address
       local line = VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, spacing: 2.0) do
-        Text(title).font(Look.textSize).foregroundStyle(Look.text).lineLimit(1)
-        Text(Address.site(address)).font(Look.smallSize).foregroundStyle(Look.dimText).lineLimit(1)
+        Text(title).font(Look.textSize).foregroundStyle(SystemLook.text).lineLimit(1)
+        Text(Address.site(address)).font(Look.smallSize).foregroundStyle(SystemLook.dimText).lineLimit(1)
       end
       Table.insert(rows, Suggestions.row(line, fn()
         browser.load(address)
       end))
     end
     local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0, children: rows)
-    return list.frame(width: self.width).background(Look.card, 12.0, border: Look.edge)
+    return list.frame(width: self.width).background(SystemLook.sheet, 12.0, border: SystemLook.edge)
   end
 
   static fn row(content: View, chosen: Action) -> View

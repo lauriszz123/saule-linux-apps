@@ -5,6 +5,8 @@ from uikit import *
 from "wmapi" import WmApp
 from Store import Store
 from StoreView import StoreView
+from Style import Style
+from "wmapi" import SystemLook
 
 export class StoreApp extends App
   store: Store
@@ -16,7 +18,14 @@ export class StoreApp extends App
   end
 
   fn body() -> Scene
-    return WindowGroup(title: "App Store", width: 640, height: 600) do
+    return WindowGroup(
+      title: "App Store",
+      width: 640,
+      height: 600,
+      backgroundOf: fn() -> Color
+        return SystemLook.window
+      end
+    ) do
       StoreView(self.store)
     end
   end

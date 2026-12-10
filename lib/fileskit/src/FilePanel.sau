@@ -22,6 +22,7 @@ from Said import Said
 from FileOps import FileOps
 from FileIcon import FileIcon
 from "wmapi" import SystemLook
+from "systemui" import Sheet
 
 export class PanelState
   -- Whether the panel is up, and whether it asks where to save rather
@@ -140,16 +141,6 @@ export class FilePanel extends View
   static width: float = 520.0
   static listHeight: float = 220.0
 
-  static card: Color = Color(0.17, 0.17, 0.19)
-  static edge: Color = Color(1.0, 1.0, 1.0, 0.14)
-  static well: Color = Color(0.0, 0.0, 0.0, 0.22)
-  static chosen: Color = Color(0.25, 0.48, 0.90)
-  static text: Color = Color(0.95, 0.95, 0.97)
-  static dim: Color = Color(1.0, 1.0, 1.0, 0.55)
-  static warning: Color = Color(1.0, 0.72, 0.42)
-  static quiet: Color = Color(1.0, 1.0, 1.0, 0.14)
-  static screen: Color = Color(0.0, 0.0, 0.0, 0.35)
-
   fn init(
     state: PanelState,
     onDone: ValueChanged<string>,
@@ -192,7 +183,7 @@ export class FilePanel extends View
     Table.insert(items, FilePanel.list(state, finish, refresh))
     if state.problem != "" then
       local said = Text(state.problem).font(11.0)
-      Table.insert(items, said.foregroundStyle(FilePanel.warning))
+      Table.insert(items, said.foregroundStyle(SystemLook.warning))
     end
     Table.insert(items, FilePanel.foot(state, finish, cancel))
 
@@ -202,49 +193,22 @@ export class FilePanel extends View
       spacing: 10.0,
       children: items
     )
-    local card = column.padding(16.0).background(
-      FilePanel.card,
-      SystemLook.corner(12.0),
-      border: FilePanel.edge
-    )
-    local keys = fn(e: KeyEvent) -> boolean
-      if e.key == "escape" then
-        cancel()
-        return true
-      end
-      return false
-    end
-    -- The window behind is dimmed and takes no press while the panel
-    -- is up.
-    local nothing = fn()
-    end
-    local held = GestureArea(
-      child: card.frame(width: FilePanel.width),
-      onTap: nothing
-    )
-    local over = held.centered().background(FilePanel.screen)
-    local screen = GestureArea(
-      child: over,
-      onTap: nothing,
-      onSecondaryTap: nothing,
-      onScroll: fn(dx: float, dy: float) -> boolean
-        return true
-      end
-    )
-    return Focus(child: screen, modal: true, onKeyDown: keys)
+    -- A sheet over the window, as every app's questions are: it comes
+    -- down over the dimmed window and goes back up when answered.
+    return Sheet(column, cancel, width: FilePanel.width)
   end
 
   -- "Save As:" and the name's field.
   static fn naming(state: PanelState, finish: Action, refresh: Action) -> View
-    local label = Text("Save As:").font(13.0).foregroundStyle(FilePanel.text)
+    local label = Text("Save As:").font(13.0).foregroundStyle(SystemLook.text)
     local field = TextField(
       value: state.name,
       placeholder: "Name",
-      style: TextStyle(FilePanel.text, 13.0),
-      placeholderStyle: TextStyle(FilePanel.dim, 13.0),
-      background: FilePanel.well,
-      border: FilePanel.edge,
-      focusBorder: FilePanel.chosen,
+      style: TextStyle(SystemLook.text, 13.0),
+      placeholderStyle: TextStyle(SystemLook.dimText, 13.0),
+      background: SystemLook.well,
+      border: SystemLook.edge,
+      focusBorder: SystemLook.chosen,
       padding: EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0),
       radius: SystemLook.corner(6.0),
       autofocus: true,
@@ -271,7 +235,7 @@ export class FilePanel extends View
       refresh()
     end, 18.0)
     local title = Text(Places.title(state.folder)).font(14.0)
-    local parts: table<View> = {up, title.foregroundStyle(FilePanel.text), Spacer()}
+    local parts: table<View> = {up, title.foregroundStyle(SystemLook.text), Spacer()}
     for place in Places.favourites() do
       local path = place.path
       Table.insert(parts, FilePanel.link(place.title, fn()
@@ -287,7 +251,7 @@ export class FilePanel extends View
   end
 
   static fn link(title: string, action: Action, size: float) -> View
-    local label = Text(title).font(size).foregroundStyle(FilePanel.dim)
+    local label = Text(title).font(size).foregroundStyle(SystemLook.dimText)
     local inset = EdgeInsets.symmetric(horizontal: 4.0, vertical: 1.0)
     return GestureArea(child: label.padding(insets: inset), onTap: action)
   end
@@ -298,7 +262,7 @@ export class FilePanel extends View
   static fn list(state: PanelState, finish: Action, refresh: Action) -> View
     local entries = state.entries
     local well: View = Text("This folder is empty.").font(12.0).foregroundStyle(
-      FilePanel.dim
+      SystemLook.dimText
     ).padding(16.0).centered()
     if #entries > 0 then
       -- Only the rows that show are built, and choosing one builds
@@ -325,7 +289,7 @@ export class FilePanel extends View
       )
     end
     return well.frame(height: FilePanel.listHeight).background(
-      FilePanel.well,
+      SystemLook.well,
       SystemLook.corner(8.0)
     )
   end
@@ -340,18 +304,18 @@ export class FilePanel extends View
   ) -> View
     local fill: Color? = nil
     if entry.path == state.chosen then
-      fill = FilePanel.chosen
+      fill = SystemLook.chosen
     end
     local kind = "document"
     if entry.folder then
       kind = "folder"
     end
-    local name = Text(entry.name).font(13.0).foregroundStyle(FilePanel.text)
+    local name = Text(entry.name).font(13.0).foregroundStyle(SystemLook.text)
     local date = Text(Said.date(entry.modified)).font(11.0)
     local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
       FileIcon(kind).frame(width: 18.0, height: 18.0)
       name.lineLimit(1).expanded()
-      date.foregroundStyle(FilePanel.dim)
+      date.foregroundStyle(SystemLook.dimText)
     end
     local inset = EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0)
     local choose = fn()
@@ -382,15 +346,15 @@ export class FilePanel extends View
     local back = Button(
       label: "Cancel",
       onPressed: cancel,
-      color: FilePanel.quiet,
-      textColor: FilePanel.text,
+      color: SystemLook.button,
+      textColor: SystemLook.text,
       padding: inset
     )
     local onward = Button(
       label: title,
       onPressed: finish,
-      color: FilePanel.chosen,
-      textColor: FilePanel.text,
+      color: SystemLook.chosen,
+      textColor: SystemLook.text,
       padding: inset,
       enabled: ready
     )
@@ -401,17 +365,4 @@ export class FilePanel extends View
     end
   end
 
-  -- The desktop's look (uikit's `SystemLook`): called when the app
-  -- starts and whenever the person changes it.
-  static fn follow() -> nil
-    FilePanel.card = SystemLook.sheet
-    FilePanel.edge = SystemLook.edge
-    FilePanel.well = SystemLook.well
-    FilePanel.chosen = SystemLook.chosen
-    FilePanel.text = SystemLook.text
-    FilePanel.dim = SystemLook.dimText
-    FilePanel.warning = SystemLook.warning
-    FilePanel.quiet = SystemLook.button
-    FilePanel.screen = SystemLook.screen
-  end
 end

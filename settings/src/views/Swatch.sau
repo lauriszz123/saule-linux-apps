@@ -4,6 +4,7 @@
 import shine
 from uikit import *
 from theme import Style
+from "wmapi" import SystemLook
 
 export class Swatch extends View
   colour: Color
@@ -28,7 +29,7 @@ export class Swatch extends View
     Graphics.circle("fill", cx, cy, s * 0.36)
 
     if self.chosen then
-      Style.text.apply()
+      SystemLook.text.apply()
       Graphics.setLineWidth(1.5)
       Graphics.circle("line", cx, cy, s * 0.48)
     end

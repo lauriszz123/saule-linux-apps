@@ -28,6 +28,7 @@ from panes import BatteryPane, NotificationsPane, ProgramUpdatesPane, RegionPane
 from panes import WifiPane, LinuxAppsPane
 from "wmapi" import SystemLook
 from SettingsMenus import SettingsMenus
+from "systemui" import Appear
 
 export class SettingsWindow extends View
   settings: SystemSettings
@@ -191,20 +192,21 @@ export class SettingsWindow extends View
     local accent = Presets.find(Presets.accents, settings.options.accent)
     local layout: View = HStack(alignment: StackAlignment.Fill) do
       Sidebar(open, machine, openPane).frame(width: Style.sidebarWidth)
-      pane.padding(Style.padding).expanded()
+      Appear(pane, id: open.title()).padding(Style.padding).expanded()
     end
     -- Too narrow for both side by side (a tablet held upright, a window
     -- tiled into a third): the list, its names and all, or the pane.
     if narrow then
       if listing.flag(true) and settings.connected() then
-        layout = Sidebar(open, machine, openPane, stacked: true)
+        -- The list and each pane arrive in one another's place.
+        layout = Appear(Sidebar(open, machine, openPane, stacked: true), id: "panes")
       else
-        layout = pane.padding(Style.padding / 2.0)
+        layout = Appear(pane.padding(Style.padding / 2.0), id: open.title())
       end
     end
     return Theme(
       data: Style.theme(SystemLook.accent),
-      child: layout.background(Style.window)
+      child: layout.background(SystemLook.window)
     )
   end
 

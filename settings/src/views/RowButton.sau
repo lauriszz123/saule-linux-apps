@@ -4,6 +4,7 @@
 
 from uikit import *
 from theme import Style
+from "wmapi" import SystemLook
 
 export class RowButton extends View
   label: string
@@ -19,7 +20,7 @@ export class RowButton extends View
     local button = Button(
       label: self.label,
       onPressed: self.onPressed,
-      color: Style.segment,
+      color: SystemLook.buttonOn,
       textSize: 12.0,
       padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0)
     )

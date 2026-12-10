@@ -33,7 +33,7 @@ export class Graph extends View
     local room = Math.max(self.room, 1)
     local colour = self.colour
     local paint = fn(x: float, y: float, width: float, height: float)
-      Look.well.apply()
+      SystemLook.well.apply()
       Graphics.rectangle("fill", x, y, width, height, SystemLook.corner(6.0))
       -- A gap of a point between bars, each a whole number of points
       -- wide, so that every bar is as sharp as the next.

@@ -25,7 +25,8 @@ import shine
 from uikit import *
 from "wmapi" import SystemLook, TouchLayout, TouchLayouts, TouchSettings, TouchKey, TouchRow, TouchPage, TouchFrame
 from theme import Style
-from views import BackLink, Field, Group, PaneTitle, Row, RowButton, Said, Segmented, SliderControl
+from views import BackLink, Field, Group, PaneTitle, Row, RowButton, Said, SliderControl
+from "systemui" import Segmented
 
 export class TouchKeyboardPane extends View
   -- The way back to the Keyboard pane; none where this is the pane (a
@@ -203,14 +204,14 @@ export class TouchKeyboardPane extends View
 
   static fn layoutRow(name: string, said: string, toggle: View, open: Action) -> View
     local text = GestureArea(child: HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      Text(name).font(13.0).foregroundStyle(Style.text).lineLimit(1)
-      Text(said).font(12.0).foregroundStyle(Style.dimText).lineLimit(1)
+      Text(name).font(13.0).foregroundStyle(SystemLook.text).lineLimit(1)
+      Text(said).font(12.0).foregroundStyle(SystemLook.dimText).lineLimit(1)
       Spacer()
     end, onTap: open)
     local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
       text.expanded()
       show(toggle)
-      show(GestureArea(child: Text("›").font(16.0).foregroundStyle(Style.dimText), onTap: open))
+      show(GestureArea(child: Text("›").font(16.0).foregroundStyle(SystemLook.dimText), onTap: open))
     end
     local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 7.0)
     return row.padding(insets: inset).frame(minHeight: Style.rowHeight)
@@ -404,7 +405,7 @@ export class TouchKeyboardPane extends View
           close()
         end))
       end
-      Text(note.text("")).font(12.0).foregroundStyle(Style.dimText).lineLimit(1).expanded()
+      Text(note.text("")).font(12.0).foregroundStyle(SystemLook.dimText).lineLimit(1).expanded()
       show(Button(label: "Save", onPressed: save))
     end
     Table.insert(items, buttons)

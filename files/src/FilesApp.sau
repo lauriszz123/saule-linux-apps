@@ -5,6 +5,7 @@ from "fileskit" import Places
 from "wmapi" import DeviceForm, WmApp
 from model import Browser
 from views import FilesWindow, Look
+from "wmapi" import SystemLook
 
 export class FilesApp extends App
   browser: Browser
@@ -66,7 +67,7 @@ export class FilesApp extends App
       width: 780,
       height: 470,
       backgroundOf: fn() -> Color
-        return Look.window
+        return SystemLook.window
       end
     ) do
       FilesWindow(self.browser)

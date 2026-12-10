@@ -13,7 +13,7 @@ from uikit import *
 from "wmapi" import WmApp, SystemLook
 from ClockLook import ClockLook
 from ClockFace import ClockFace
-from Segments import Segments
+from "systemui" import AppBar, Appear, Segmented
 from Stopwatch import Stopwatch
 from Countdown import Countdown
 from ClockMenus import ClockMenus
@@ -40,11 +40,11 @@ export class Pill extends View
   end
 
   fn body(context: BuildContext) -> View
-    local ink = ClockLook.text
+    local ink = SystemLook.text
     local fill = self.fill
     if not self.enabled then
       ink = Color(1.0, 1.0, 1.0, 0.3)
-      fill = ClockLook.button
+      fill = SystemLook.button
     end
     local label = Text(self.label).font(14.0).foregroundStyle(ink)
     local face = label.centered().frame(width: 104.0, height: 36.0).background(
@@ -121,17 +121,18 @@ export class ClockWindow extends View
     local refresh = fn()
       revision.set(revision.int(0) + 1)
     end
-    local tabs = Segments(
-      {"Clock", "Stopwatch", "Timer"},
+    local tabs = Segmented(
       {"clock", "stopwatch", "timer"},
+      {"Clock", "Stopwatch", "Timer"},
       ClockWindow.tab,
       fn(name: string)
         ClockWindow.tab = name
         refresh()
       end
     )
-    local bar = tabs.centered().frame(height: 40.0).background(ClockLook.bar)
-    local line = Spacer().frame(height: 1.0).background(ClockLook.hairline)
+    local bar = AppBar() do
+      tabs.centered().expanded()
+    end
 
     local content: View = ClockWindow.clock()
     if ClockWindow.tab == "stopwatch" then
@@ -140,10 +141,10 @@ export class ClockWindow extends View
       content = ClockWindow.timerPane(refresh)
     end
 
+    -- Each view arrives as it is chosen, rather than replacing the last.
     local window = VStack(alignment: StackAlignment.Fill) do
       show(bar)
-      show(line)
-      content.expanded()
+      Appear(content, id: ClockWindow.tab).expanded()
     end
     local keys = fn(e: KeyEvent) -> boolean
       local handled = ClockWindow.key(e)
@@ -162,11 +163,11 @@ export class ClockWindow extends View
     local minutes = (Os.date("%M") as integer?) ?? 0
     local seconds = (Os.date("%S") as integer?) ?? 0
     local time = Text(Os.date("%H:%M:%S")).font(34.0).foregroundStyle(
-      ClockLook.text
+      SystemLook.text
     )
     local today = Date.today()
     local said = ClockLook.weekdays[today.weekday() + 1] .. ", " .. today.describe()
-    local day = Text(said).font(13.0).foregroundStyle(ClockLook.dimText)
+    local day = Text(said).font(13.0).foregroundStyle(SystemLook.dimText)
     return VStack(alignment: StackAlignment.Center, spacing: 6.0) do
       ClockFace(hours, minutes, seconds).padding(18.0).expanded()
       show(time)
@@ -180,10 +181,10 @@ export class ClockWindow extends View
     local now = Timer.getTime()
     local elapsed = stopwatch.elapsed(now)
     local time = Text(Stopwatch.said(elapsed)).font(46.0).foregroundStyle(
-      ClockLook.text
+      SystemLook.text
     )
 
-    local second = Pill("Reset", ClockLook.button, fn()
+    local second = Pill("Reset", SystemLook.button, fn()
       stopwatch.reset()
       refresh()
     end, enabled: elapsed > 0.0)
@@ -192,7 +193,7 @@ export class ClockWindow extends View
       refresh()
     end)
     if stopwatch.running then
-      second = Pill("Lap", ClockLook.button, fn()
+      second = Pill("Lap", SystemLook.button, fn()
         stopwatch.lap(Timer.getTime())
         refresh()
       end)
@@ -214,17 +215,17 @@ export class ClockWindow extends View
     local rows: table<View> = {}
     for i = #stopwatch.laps, 1, -1 do
       local name = Text("Lap " .. i).font(13.0).foregroundStyle(
-        ClockLook.dimText
+        SystemLook.dimText
       )
       local took = Text(Stopwatch.said(stopwatch.lapTime(i))).font(13.0)
       local fill: Color? = nil
       if i % 2 == 0 then
-        fill = ClockLook.stripe
+        fill = SystemLook.stripe
       end
       Table.insert(rows, HStack(alignment: StackAlignment.Center) do
         show(name)
         Spacer()
-        took.foregroundStyle(ClockLook.text)
+        took.foregroundStyle(SystemLook.text)
       end.padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 5.0)).background(
         fill,
         SystemLook.corner(5.0)
@@ -248,7 +249,7 @@ export class ClockWindow extends View
     local countdown = ClockWindow.countdown
     local now = Timer.getTime()
     local left = countdown.remaining(now)
-    local ink = ClockLook.text
+    local ink = SystemLook.text
     if countdown.finished then
       ink = ClockLook.accent
     end
@@ -266,11 +267,11 @@ export class ClockWindow extends View
           said = "1 hr"
         end
         local on = countdown.length == minutes * 60
-        local fill = ClockLook.button
+        local fill = SystemLook.button
         if on then
-          fill = ClockLook.buttonOn
+          fill = SystemLook.buttonOn
         end
-        local label = Text(said).font(12.0).foregroundStyle(ClockLook.text)
+        local label = Text(said).font(12.0).foregroundStyle(SystemLook.text)
         local inset = EdgeInsets.symmetric(horizontal: 7.0, vertical: 5.0)
         Table.insert(
           choices,
@@ -289,10 +290,10 @@ export class ClockWindow extends View
         if by < 0 then
           sign = "− 1 min"
         end
-        local label = Text(sign).font(12.0).foregroundStyle(ClockLook.text)
+        local label = Text(sign).font(12.0).foregroundStyle(SystemLook.text)
         local inset = EdgeInsets.symmetric(horizontal: 9.0, vertical: 5.0)
         return GestureArea(
-          child: label.padding(insets: inset).background(ClockLook.button, SystemLook.corner(6.0)),
+          child: label.padding(insets: inset).background(SystemLook.button, SystemLook.corner(6.0)),
           onTap: fn()
             countdown.set(Math.max(countdown.length + by, 60))
             refresh()
@@ -317,11 +318,11 @@ export class ClockWindow extends View
       end
     elseif countdown.finished then
       setting = Text("The timer has finished.").font(13.0).foregroundStyle(
-        ClockLook.dimText
+        SystemLook.dimText
       )
     end
 
-    local second = Pill("Reset", ClockLook.button, fn()
+    local second = Pill("Reset", SystemLook.button, fn()
       countdown.reset()
       refresh()
     end, enabled: countdown.begun())

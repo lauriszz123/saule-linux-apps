@@ -10,6 +10,7 @@ from model import Browser
 from Look import Look
 from Glyph import Glyph
 from AddressField import AddressField
+from "wmapi" import SystemLook
 
 export class WebBar extends View
   browser: Browser
@@ -115,6 +116,6 @@ export class WebBar extends View
       Table.insert(layers, Positioned(child: Motion(child: right, opacity: faded), right: 8.0, top: 0.0, bottom: 0.0, width: side, key: "right"))
     end
     Table.insert(layers, Positioned(child: row, left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, key: "row"))
-    return ZStack(children: layers).frame(height: Look.barHeight).background(Look.bar)
+    return ZStack(children: layers).frame(height: Look.barHeight).background(SystemLook.bar)
   end
 end

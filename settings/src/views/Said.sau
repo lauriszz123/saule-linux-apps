@@ -3,7 +3,8 @@
 from uikit import *
 from "wmapi" import MachineInfo
 from theme import Style
-from Row import Row
+from "systemui" import Group, Row
+from "wmapi" import SystemLook
 
 export class Said extends View
   words: string
@@ -14,7 +15,7 @@ export class Said extends View
   end
 
   fn body(context: BuildContext) -> View
-    return Text(self.words).font(13.0).foregroundStyle(Style.dimText)
+    return Text(self.words).font(13.0).foregroundStyle(SystemLook.dimText)
   end
 
   -- Words under a group, inset as a group's heading is: what a setting
@@ -29,14 +30,7 @@ export class Said extends View
   end
 
   static fn note(words: string, warning: boolean = false) -> View
-    local colour = Style.dimText
-    if warning then
-      colour = Style.warning
-    end
-    -- Wrapped as far as it goes: capped at three lines, a note that
-    -- told what Low power mode does ended halfway through on a tablet.
-    local text = Text(words).font(11.0).foregroundStyle(colour)
-    return text.padding(insets: EdgeInsets.only(left: 4.0, right: 4.0))
+    return Group.note(words, warning)
   end
 
   -- The devices of `kind` as rows: where each is, and what it calls
