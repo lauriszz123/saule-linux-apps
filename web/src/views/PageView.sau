@@ -21,6 +21,26 @@ export class PageView extends View
   -- What has the keyboard when the page does.
   static node: FocusNode = FocusNode()
 
+  -- A finger: where it was last told to the page, and, let go of, the
+  -- page it was on and where, told a frame later (`tick`). WebKit's
+  -- flick goes on as fast as the finger went: the way it went over the
+  -- last moments, over the time between the first of them and the
+  -- finger's lifting. Lifted in the frame of its last move, the time of
+  -- that move was lost, and with a frame or two (a slow page) the flick
+  -- went on twice as fast, or as fast, by chance. A frame on, the time
+  -- is the move's own.
+  static touchedX: float = 0.0
+  static touchedY: float = 0.0
+  static lifted: WebPage? = nil
+  static liftX: float = 0.0
+  static liftY: float = 0.0
+  -- Two fingers pinching: the page scaled as a picture is (`magnify`),
+  -- the first finger's touch taken back from the page so it does not
+  -- scroll it too, and its moves kept from it until it lifts.
+  static pinching: boolean = false
+  -- What the finger tells the page, printed (SAULE_WEB_TOUCH=1).
+  static saysTouches: boolean = Os.getenv("SAULE_WEB_TOUCH") == "1"
+
   fn init(browser: Browser, key: string? = nil)
     self.super(key)
     self.browser = browser
@@ -37,6 +57,7 @@ export class PageView extends View
   end
 
   fn tick(el: Element, dt: float) -> nil
+    PageView.lift()
     local browser = self.browser
     local page = browser.shownPage()
     if page == nil then
@@ -61,6 +82,26 @@ export class PageView extends View
     end
     page!.presented()
     el.markNeedsPaint()
+  end
+
+  -- The finger told to `page`, and kept as where it was last told.
+  static fn touch(page: WebPage, kind: string, x: float, y: float) -> nil
+    PageView.touchedX = x
+    PageView.touchedY = y
+    page.touch(kind, 0, x, y)
+    if PageView.saysTouches then
+      print(String.format("touch %s %.1f %.1f at %.3f", kind, x, y, Os.clock()))
+    end
+  end
+
+  -- A finger let go of in the frame before, told now.
+  static fn lift() -> nil
+    local page = PageView.lifted
+    if page == nil then
+      return
+    end
+    PageView.lifted = nil
+    PageView.touch(page!, "up", PageView.liftX, PageView.liftY)
   end
 
   -- The frame in the page's memory: a new picture over new memory, or
@@ -147,18 +188,20 @@ export class PageView extends View
           return false
         end
         el.data.scratch.held = true
+        PageView.pinching = false
         PageView.node.requestFocus()
         page!.focus(true)
         if Touch.on() then
-          page!.touch("down", 0, x, y)
+          PageView.lift()
+          PageView.touch(page!, "down", x, y)
         else
           page!.pointer("down", x, y, event.button)
         end
         return true
       case PointerKind.Move then
         if Touch.on() then
-          if held then
-            page!.touch("move", 0, x, y)
+          if held and not PageView.pinching and (x != PageView.touchedX or y != PageView.touchedY) then
+            PageView.touch(page!, "move", x, y)
           end
         elseif inside or held then
           page!.pointer("move", x, y, 0)
@@ -169,8 +212,19 @@ export class PageView extends View
           return false
         end
         el.data.scratch.held = false
+        if PageView.pinching then
+          PageView.pinching = false
+          return true
+        end
         if Touch.on() then
-          page!.touch("up", 0, x, y)
+          -- Where it left, then let go of a frame later.
+          if x != PageView.touchedX or y != PageView.touchedY then
+            PageView.touch(page!, "move", x, y)
+          end
+          PageView.lifted = page
+          PageView.liftX = x
+          PageView.liftY = y
+          Repaint.requestMarked()
         else
           page!.pointer("up", x, y, event.button)
         end
@@ -185,7 +239,17 @@ export class PageView extends View
         if not inside then
           return false
         end
-        page!.setZoom(Math.clamp(page!.zoom * event.scrollX, 0.5, 3.0))
+        if held and Touch.on() and not PageView.pinching then
+          PageView.lift()
+          PageView.touch(page!, "cancel", PageView.touchedX, PageView.touchedY)
+        end
+        if held then
+          PageView.pinching = true
+        end
+        -- An engine from before magnifying lays the page out larger.
+        if not page!.magnify(event.scrollX, x, y) then
+          page!.setZoom(Math.clamp(page!.zoom * event.scrollX, 0.5, 3.0))
+        end
         return true
       case _ then
         return false

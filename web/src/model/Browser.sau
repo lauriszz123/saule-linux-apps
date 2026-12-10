@@ -8,12 +8,13 @@
 
 import shine
 import webengine
-from uikit import AppLoop
+from uikit import AppLoop, Touch
 from Address import Address
 from Favorites import Favorites
 from History import History
 from Kept import Kept
 from Tab import Tab
+from "wmapi" import SystemLook
 
 -- A page's question: an alert, a yes or no, a line to type, or whether
 -- to leave a page with changes.
@@ -152,8 +153,19 @@ export class Browser
     self.waiting = false
     local node = ""
     local held = Os.exists(Kept.folder() .. "/cpu") or Os.getenv("SAULE_WEB_CPU") == "1"
-    if not held and Graphics.getRenderer() != "" and Os.exists("/dev/dri/renderD128") then
+    local chip = Graphics.getRenderer()
+    if not held and chip != "" and Os.exists("/dev/dri/renderD128") then
       node = "/dev/dri/renderD128"
+      -- A chip with only OpenGL ES 2 puts pages together but cannot
+      -- paint them: WebKit's painter's shaders are past it.
+      if String.starts(chip, "OpenGL ES 2") then
+        Os.setenv("SAULE_WEB_PAINT", "cpu")
+      end
+    end
+    -- A tablet's pages are told of a touchscreen and no mouse (see the
+    -- engine's `sw_start`).
+    if Touch.on() then
+      Os.setenv("SAULE_WEB_TOUCH", "1")
     end
     local data = Kept.folder() .. "/engine"
     Os.mkdir(data, true)
@@ -166,6 +178,9 @@ export class Browser
     end
     self.started = true
     self.gpu = Web.gpu()
+    -- Pages in the system's look: dark where it is (Appearance's Dark,
+    -- or Automatic at night), as Safari's follow it.
+    Web.setDark(not SystemLook.light)
     AppLoop.wakeOn(fn() -> table<integer>
       return Web.fds()
     end, fn() -> float

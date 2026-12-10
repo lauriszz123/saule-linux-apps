@@ -16,14 +16,18 @@ are drawn by WPE WebKit, in this process, through `webengine`
 ]]
 
 from WebApp import WebApp
-from "wmapi" import SystemLook
+from "wmapi" import SystemLook, WmApp
 from views import Look
+import webengine
 
 class Main
   static fn main()
     SystemLook.listen(fn()
       Look.follow()
+      Web.setDark(not SystemLook.light)
     end)
+    -- The smallest its window is laid out at as it should be.
+    WmApp.minimumSize(360.0, 300.0)
     WebApp().run()
   end
 end

@@ -325,7 +325,7 @@ export class BrowserWindow extends View
       MenuItem("Clear History", fn()
         browser.history.clear()
         browser.say("History cleared.")
-      end),
+      end, destructive: true),
     }
     local origin = absoluteOf(context.element())
     local left = origin.dx + (width - Look.barFieldWidth(width)) / 2.0
