@@ -15,6 +15,7 @@ export enum Pane
   General,
   Displays,
   Appearance,
+  Accessibility,
   Windows,
   Wallpaper,
   Password,
@@ -41,6 +42,7 @@ export enum Pane
       case Pane.General then "General"
       case Pane.Displays then "Displays"
       case Pane.Appearance then "Appearance"
+      case Pane.Accessibility then "Accessibility"
       case Pane.Windows then "Desktop & Windows"
       case Pane.Wallpaper then "Wallpaper"
       case Pane.Password then "Login Password"

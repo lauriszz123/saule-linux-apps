@@ -162,10 +162,6 @@ export class AppearancePane extends View
       Table.insert(windowRows, Row("Shadow size", shadowSize))
     end
 
-    local glass = Toggle(value: options.reduceTransparency, onChanged: fn(on: boolean)
-      options.reduceTransparency = on
-      changed()
-    end)
     local blur = SliderControl(options.glassBlur, 0.0, 40.0, 2.0, " px", fn(v: float)
       options.glassBlur = v
       changed()
@@ -178,17 +174,12 @@ export class AppearancePane extends View
       options.lockBlur = on
       changed()
     end)
-    local glassRows: table<View> = {Row("Reduce transparency", glass)}
-    if not options.reduceTransparency then
-      Table.insert(glassRows, Row("Blur", blur))
-      Table.insert(glassRows, Row("Tint", tint))
-      Table.insert(glassRows, Row("Soften the lock screen wallpaper", lock))
-    end
+    local glassRows: table<View> = {
+      Row("Blur", blur),
+      Row("Tint", tint),
+      Row("Soften the lock screen wallpaper", lock),
+    }
 
-    local motion = Toggle(value: options.reduceMotion, onChanged: fn(on: boolean)
-      options.reduceMotion = on
-      changed()
-    end)
     local speed = Segmented(
       {"slower", "normal", "faster"},
       {"Slower", "Normal", "Faster"},
@@ -198,10 +189,6 @@ export class AppearancePane extends View
         changed()
       end
     )
-    local motionRows: table<View> = {Row("Reduce motion", motion)}
-    if not options.reduceMotion then
-      Table.insert(motionRows, Row("Animation speed", speed))
-    end
 
     local families = AppearancePane.fonts()
     local fontNames: table<string> = {"Default"}
@@ -227,15 +214,6 @@ export class AppearancePane extends View
       end
     )
 
-    local size = Segmented(
-      {"smaller", "default", "larger", "largest"},
-      {"Smaller", "Default", "Larger", "Largest"},
-      options.textSize,
-      fn(choice: string)
-        options.textSize = choice
-        changed()
-      end
-    )
 
     local theme = Segmented(
       {"modern", "aqua", "slate", "retro"},
@@ -257,15 +235,15 @@ export class AppearancePane extends View
       end
     )
 
-    local fontNote = "Menus, windows and apps use this font and size. Terminal has its own, in Terminal's settings."
+    local fontNote = "Menus, windows and apps use this font; its size is set in Accessibility. Terminal has its own, in Terminal's settings."
     local glassTitle = "Menu Bar, Dock and Menus"
-    local glassNote = "The menu bar, the Dock and menus are frosted glass: what is behind them is blurred and tinted. Reduce transparency makes them solid, which is also faster on slower computers."
-    local motionNote = "Reduce motion opens, closes and moves windows and menus without animating."
+    local glassNote = "The menu bar, the Dock and menus are frosted glass: what is behind them is blurred and tinted. To make them solid, turn on Reduce transparency in Accessibility."
+    local motionNote = "To open, close and move windows and menus without animating, turn on Reduce motion in Accessibility."
     if tablet then
-      fontNote = "Apps use this font. Terminal has its own, in Terminal's settings."
+      fontNote = "Apps use this font; its size is set in Accessibility. Terminal has its own, in Terminal's settings."
       glassTitle = "Transparency"
-      glassNote = "The Dock, Control Centre and the keyboard are frosted glass: what is behind them is blurred and tinted. Reduce transparency makes them solid, which is also faster."
-      motionNote = "Reduce motion opens and closes apps without zooming."
+      glassNote = "The Dock, Control Centre and the keyboard are frosted glass: what is behind them is blurred and tinted. To make them solid, turn on Reduce transparency in Accessibility."
+      motionNote = "To open and close apps without zooming, turn on Reduce motion in Accessibility."
     end
     local items: table<View> = {
       PaneTitle("Appearance"),
@@ -276,7 +254,7 @@ export class AppearancePane extends View
       }),
       Said.note("Modern has frosted glass and soft corners. Aqua is glossy, with fine stripes. Slate is flat and solid, as Windows is, with its window buttons where a Mac has them. Retro is square and plain, with nothing see-through. Every app follows the theme, light or dark."),
       Group("Accent colour", accentRows),
-      Group("Text", {Row("Font", font), Row("Text size", size)}),
+      Group("Text", {Row("Font", font)}),
       Said.note(fontNote),
     }
     if not tablet then
@@ -298,9 +276,14 @@ export class AppearancePane extends View
       }))
       Table.insert(items, Said.note("Clear glass shows more of what is behind it. With the menu bar hidden, move the pointer to the top of the screen to show it."))
     end
-    Table.insert(items, Group(glassTitle, glassRows))
+    -- The glass and the motion, unless Accessibility has them off.
+    if not options.reduceTransparency then
+      Table.insert(items, Group(glassTitle, glassRows))
+    end
     Table.insert(items, Said.note(glassNote))
-    Table.insert(items, Group("Motion", motionRows))
+    if not options.reduceMotion then
+      Table.insert(items, Group("Motion", {Row("Animation speed", speed)}))
+    end
     Table.insert(items, Said.note(motionNote))
     return Said.pane(items)
   end

@@ -44,6 +44,7 @@ export class Sidebar extends View
       Pane.General,
       Pane.Displays,
       Pane.Appearance,
+      Pane.Accessibility,
       Pane.Windows,
       Pane.Wallpaper,
     },

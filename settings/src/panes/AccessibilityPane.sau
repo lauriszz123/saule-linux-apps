@@ -1,0 +1,107 @@
+-- Accessibility: what makes the desktop easier to see and to follow.
+-- Increase contrast and Reduce transparency for the display, Text Size
+-- for every app's text, and Reduce motion, as a Mac's Accessibility
+-- settings have them. Every app and the window manager follow each as
+-- it is changed.
+
+from uikit import *
+from "wmapi" import SystemLook
+from model import SystemSettings
+from views import Group, PaneTitle, Row, Said
+
+export class AccessibilityPane extends View
+  settings: SystemSettings
+  changed: Action
+
+  fn init(settings: SystemSettings, changed: Action, key: string? = nil)
+    self.super(key)
+    self.settings = settings
+    self.changed = changed
+  end
+
+  -- Which of `SystemLook.textSteps` a saved Text Size is, from 1.
+  static fn stepOf(saved: string) -> integer
+    local share = SystemLook.textScaleOf(saved)
+    local best = 1
+    local steps = SystemLook.textSteps
+    for i = 1, #steps do
+      if Math.abs(steps[i]! - share) < Math.abs(steps[best]! - share) then
+        best = i
+      end
+    end
+    return best
+  end
+
+  -- A step as it is read: "115%".
+  static fn percent(share: float) -> string
+    return tostring(Math.floor(share * 100.0 + 0.5)) .. "%"
+  end
+
+  fn body(context: BuildContext) -> View
+    local options = self.settings.options
+    local changed = self.changed
+    local tablet = self.settings.machine.tablet()
+    local steps = SystemLook.textSteps
+
+    local contrast = Toggle(value: options.increaseContrast, onChanged: fn(on: boolean)
+      options.increaseContrast = on
+      changed()
+    end)
+    local glass = Toggle(value: options.reduceTransparency, onChanged: fn(on: boolean)
+      options.reduceTransparency = on
+      changed()
+    end)
+    local motion = Toggle(value: options.reduceMotion, onChanged: fn(on: boolean)
+      options.reduceMotion = on
+      changed()
+    end)
+
+    -- Seven stops between a small A and a large one, as a Mac's Text
+    -- size is set; the size chosen written beside them.
+    local at = AccessibilityPane.stepOf(options.textSize)
+    local slider = Slider(
+      value: (at - 1) as float,
+      min: 0.0,
+      max: (#steps - 1) as float,
+      step: 1.0,
+      width: 150.0,
+      format: fn(v: float) -> string
+        return AccessibilityPane.percent(steps[Math.floor(v + 0.5) + 1]!)
+      end,
+      onChanged: fn(v: float)
+        local chosen = steps[Math.floor(v + 0.5) + 1]!
+        options.textSize = tostring(chosen)
+        changed()
+      end
+    )
+    local small = Text("A").font(11.0).foregroundStyle(SystemLook.dimText)
+    local large = Text("A").font(19.0).foregroundStyle(SystemLook.dimText)
+    local said = Text(AccessibilityPane.percent(steps[at]!)).font(12.0).foregroundStyle(SystemLook.dimText)
+    local size = HStack(alignment: StackAlignment.Center, spacing: 8.0, sizing: StackSize.Fit, children: {
+      small,
+      slider,
+      large,
+      said.frame(width: 40.0),
+    })
+
+    local transparencyNote = "Reduce transparency makes the menu bar, the Dock, menus and windows' glass solid, which is also faster on slower computers."
+    local motionNote = "Reduce motion opens, closes and moves windows and menus without animating."
+    if tablet then
+      transparencyNote = "Reduce transparency makes the Dock, Control Centre, the keyboard and apps' glass solid, which is also faster."
+      motionNote = "Reduce motion opens and closes apps without zooming."
+    end
+
+    return Said.pane({
+      PaneTitle("Accessibility"),
+      Group("Display", {
+        Row("Increase contrast", contrast),
+        Row("Reduce transparency", glass),
+      }),
+      Said.note("Increase contrast makes text, the edges of controls and glass stand out more. " .. transparencyNote),
+      Group("Text", {Row("Text size", size)}),
+      Said.note("Text in menus, windows and apps is shown at this size."),
+      Group("Motion", {Row("Reduce motion", motion)}),
+      Said.note(motionNote),
+    })
+  end
+end

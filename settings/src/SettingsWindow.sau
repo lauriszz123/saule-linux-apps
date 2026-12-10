@@ -17,7 +17,7 @@ from "wmapi" import Presets
 from model import Pane, SystemSettings
 from theme import Style
 from views import BackLink, PaneIcon, Sidebar
-from panes import AboutPane, AppearancePane, KeyboardPane, MousePane
+from panes import AboutPane, AppearancePane, AccessibilityPane, KeyboardPane, MousePane
 from panes import StoragePane
 from panes import OfflinePane
 from panes import WallpaperPane
@@ -258,6 +258,8 @@ export class SettingsWindow extends View
         pane = DisplaysPane(settings, refresh, changed)
       case Pane.Appearance then
         pane = AppearancePane(settings, changed)
+      case Pane.Accessibility then
+        pane = AccessibilityPane(settings, changed)
       case Pane.Windows then
         pane = WindowsPane(settings, changed)
       case Pane.Wallpaper then
