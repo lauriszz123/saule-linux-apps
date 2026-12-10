@@ -1,0 +1,56 @@
+-- Files dragged out of the window, to another app's (Editor, Preview) or
+-- to an app in the Dock: once the pointer, held down on a row or a tile,
+-- has gone far enough from where it pressed, what is picked (or that one
+-- alone, where it is not among them) is handed to the window manager,
+-- which carries it from there (`WmApp.drag`). On a computer only: a
+-- finger dragging over the list scrolls it.
+
+from "fileskit" import Entry, Folder
+from model import Browser
+from Look import Look
+from "wmapi" import WmApp
+
+export class Carry
+  -- How far, in points, the pointer goes before it drags.
+  static far: float = 8.0
+
+  -- Where the press began, local to what was pressed (-1 until the first
+  -- move says), and whether the drag has been handed on.
+  static local x: float = -1.0
+  static local y: float = -1.0
+  static local started: boolean = false
+
+  -- A press on a row or a tile: nothing dragged yet.
+  static fn pressed() -> nil
+    Carry.x = -1.0
+    Carry.y = -1.0
+    Carry.started = false
+  end
+
+  -- The pointer, still held after pressing on `entry`, now at (`x`, `y`).
+  static fn moved(browser: Browser, entry: Entry, x: float, y: float) -> nil
+    if Look.tablet or Carry.started or browser.renaming != "" then
+      return
+    end
+    if Carry.x < 0.0 then
+      Carry.x = x
+      Carry.y = y
+      return
+    end
+    local dx = x - Carry.x
+    local dy = y - Carry.y
+    if dx * dx + dy * dy < Carry.far * Carry.far then
+      return
+    end
+    Carry.started = true
+    local paths: table<string> = {entry.path}
+    if browser.picked[entry.path] == true then
+      paths = browser.pickedPaths()
+    end
+    local label = Folder.nameOf(paths[1]!)
+    if #paths > 1 then
+      label = tostring(#paths) .. " items"
+    end
+    WmApp.drag(paths, label)
+  end
+end

@@ -73,6 +73,12 @@ export class Browser
   -- Something to say once: what could not be done, or was.
   notice: string
 
+  -- What was just done that can be taken back: said once, at the foot
+  -- of the window (`toast`), with what was moved or made, each where it
+  -- is now and where it was ("" for a copy, taken back to the Trash).
+  toast: string
+  undoable: table<table<string>>
+
   -- Room left on the folder's disk, in bytes; -1 when not known.
   available: integer
 
@@ -114,6 +120,8 @@ export class Browser
     self.cutting = false
     self.asking = ""
     self.notice = ""
+    self.toast = ""
+    self.undoable = {}
     self.available = -1
     self.listed = ""
     self.stamp = 0
@@ -635,6 +643,7 @@ export class Browser
     local moving = self.cutting and paths == self.carried
     local problem = ""
     local gone = 0
+    local done: table<table<string>> = {}
     for path in paths do
       if not Os.exists(path) then
         gone += 1
@@ -642,13 +651,24 @@ export class Browser
         local said = ""
         if moving then
           said = FileOps.move(path, self.folder)
+          if FileOps.landed != "" then
+            Table.insert(done, {FileOps.landed, path})
+          end
         else
           said = FileOps.copy(path, self.folder)
+          if FileOps.landed != "" then
+            Table.insert(done, {FileOps.landed, ""})
+          end
         end
         if problem == "" then
           problem = said
         end
       end
+    end
+    if moving then
+      self.done(done, "Moved")
+    else
+      self.done(done, "Copied")
     end
     if moving then
       self.carried = {}
@@ -673,14 +693,67 @@ export class Browser
       return
     end
     local problem = ""
+    local done: table<table<string>> = {}
     for path in paths do
       local said = FileOps.duplicate(path)
+      if FileOps.landed != "" then
+        Table.insert(done, {FileOps.landed, ""})
+      end
       if problem == "" then
         problem = said
       end
     end
+    self.done(done, "Duplicated")
     self.notice = problem
     self.reload()
+  end
+
+  -- `done` (each where it is now, and where it was) said as `verb`
+  -- ("Moved", "Copied"), to be taken back with `undo`.
+  fn done(done: table<table<string>>, verb: string, where: string = "") -> nil
+    if #done == 0 then
+      return
+    end
+    -- Named as it was: in the Trash it may have had to take another.
+    local first = done[1]!
+    local named = first[2]!
+    if named == "" then
+      named = first[1]!
+    end
+    local what = "“" .. Folder.nameOf(named) .. "”"
+    if #done > 1 then
+      what = tostring(#done) .. " items"
+    end
+    self.toast = verb .. " " .. what .. where
+    self.undoable = done
+  end
+
+  -- Take back what was done last: each thing moved back where it was,
+  -- each copy made thrown away.
+  fn undo() -> nil
+    local problem = ""
+    local i = #self.undoable
+    while i >= 1 do
+      local pair = self.undoable[i]!
+      local now = pair[1]!
+      local was = pair[2]!
+      if Os.exists(now) then
+        local said = ""
+        if was == "" then
+          said = FileOps.trash(now)
+        else
+          said = FileOps.moveTo(now, was)
+        end
+        if problem == "" then
+          problem = said
+        end
+      end
+      i -= 1
+    end
+    self.undoable = {}
+    self.notice = problem
+    self.reload()
+    self.measure()
   end
 
   -- Throw everything picked away; in the Trash, ask before removing
@@ -710,12 +783,17 @@ export class Browser
       end
     end
     local problem = ""
+    local done: table<table<string>> = {}
     for path in paths do
       local said = FileOps.trash(path)
+      if FileOps.landed != "" then
+        Table.insert(done, {FileOps.landed, path})
+      end
       if problem == "" then
         problem = said
       end
     end
+    self.done(done, "Moved", " to the Trash")
     self.notice = problem
     self.choose(next)
     self.reload()

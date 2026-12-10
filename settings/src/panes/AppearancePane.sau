@@ -146,6 +146,16 @@ export class AppearancePane extends View
       end
     )
 
+    local size = Segmented(
+      {"smaller", "default", "larger", "largest"},
+      {"Smaller", "Default", "Larger", "Largest"},
+      options.textSize,
+      fn(choice: string)
+        options.textSize = choice
+        changed()
+      end
+    )
+
     local theme = Segmented(
       {"modern", "aqua", "retro"},
       {"Modern", "Aqua", "Retro"},
@@ -166,7 +176,7 @@ export class AppearancePane extends View
       end
     )
 
-    local fontNote = "Menus, windows and apps use this font. Terminal has its own, in Terminal's settings."
+    local fontNote = "Menus, windows and apps use this font and size. Terminal has its own, in Terminal's settings."
     local glassTitle = "Menu Bar, Dock and Menus"
     local glassNote = "The menu bar, the Dock and menus are frosted glass: what is behind them is blurred and tinted. Reduce transparency makes them solid, which is also faster on slower computers."
     local motionNote = "Reduce motion opens, closes and moves windows and menus without animating."
@@ -184,7 +194,7 @@ export class AppearancePane extends View
         "Accent colour",
         {Row(current.title, HStack(spacing: 4.0, children: swatches))}
       ),
-      Group("Text", {Row("Font", font)}),
+      Group("Text", {Row("Font", font), Row("Text size", size)}),
       Said.note(fontNote),
     }
     if not tablet then

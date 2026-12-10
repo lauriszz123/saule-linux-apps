@@ -7,6 +7,7 @@ from model import Listing, SortBy, Tab, Task
 from Look import Look
 from TaskRow import Column, TaskRow
 from "wmapi" import SystemLook
+from "systemui" import ContextMenu
 
 export class TaskList extends View
   listing: Listing
@@ -18,6 +19,8 @@ export class TaskList extends View
   refresh: Action
   -- What to say in place of the rows when there are none.
   empty: string
+  -- What a right-click on a row offers, if anything.
+  menu: (fn(Task, BuildContext) -> table<MenuItem>)?
 
   fn init(
     listing: Listing,
@@ -26,9 +29,11 @@ export class TaskList extends View
     sortable: boolean,
     refresh: Action,
     empty: string,
+    menu: (fn(Task, BuildContext) -> table<MenuItem>)? = nil,
     key: string? = nil
   )
     self.super(key)
+    self.menu = menu
     self.listing = listing
     self.tasks = tasks
     self.columns = columns
@@ -121,11 +126,21 @@ export class TaskList extends View
       end
     end
 
+    local menu = self.menu
     local row = fn(i: integer) -> View
       local task = tasks[i]
-      return TaskRow(task, columns, listing.chosen == task.pid, i % 2 == 0, fn()
+      local shown: View = TaskRow(task, columns, listing.chosen == task.pid, i % 2 == 0, fn()
         listing.chosen = task.pid
         refresh()
+      end)
+      if menu == nil then
+        return shown
+      end
+      -- A right-click chooses it, and says what can be done to it.
+      return ContextMenu(shown, items: fn() -> table<MenuItem>
+        listing.chosen = task.pid
+        refresh()
+        return menu!(task, context)
       end)
     end
     -- Everything a row shows, said as one text: a row that says what

@@ -5,10 +5,12 @@
 --
 --   [ notes.txt × ] [ todo.md • ] [ Untitled ]   +
 
+import shine
 from uikit import *
 from model import Tabs
 from Look import Look
 from "wmapi" import SystemLook
+from "systemui" import ContextMenu, Toast
 
 export class DocumentTabs extends View
   tabs: Tabs
@@ -28,7 +30,7 @@ export class DocumentTabs extends View
     local items: table<View> = {}
     local tabs = self.tabs
     for i = 1, #tabs.documents do
-      Table.insert(items, self.tab(i).expanded())
+      Table.insert(items, self.tab(i, context).expanded())
     end
     local add = Text("+").font(15.0).foregroundStyle(SystemLook.dimText).centered().frame(width: 28.0)
     local onAdd = self.onAdd
@@ -38,7 +40,7 @@ export class DocumentTabs extends View
     return row.padding(insets: inset).frame(height: 32.0).background(SystemLook.bar)
   end
 
-  local fn tab(index: integer) -> View
+  local fn tab(index: integer, context: BuildContext) -> View
     local document = self.tabs.documents[index]!
     local front = index == self.tabs.shown
     local fill: Color? = nil
@@ -65,8 +67,47 @@ export class DocumentTabs extends View
       name.expanded()
     end
     local shown = row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0)).background(fill, SystemLook.corner(6.0))
-    return GestureArea(child: shown, onTap: fn()
+    local area = GestureArea(child: shown, onTap: fn()
       onShow(index)
+    end)
+    local tabs = self.tabs
+    local onAdd = self.onAdd
+    -- A right-click: close it or the others, a new tab, or its path.
+    return ContextMenu(area, items: fn() -> table<MenuItem>
+      -- The others go only where none of them has changes to ask about.
+      local othersSaved = #tabs.documents > 1
+      for i = 1, #tabs.documents do
+        if i != index and tabs.documents[i]!.edited() then
+          othersSaved = false
+        end
+      end
+      local path = document.path
+      return {
+        MenuItem("Close Tab", fn()
+          onClose(index)
+        end),
+        MenuItem("Close Other Tabs", fn()
+          DocumentTabs.closeOthers(tabs, document.id)
+          onShow(tabs.shown)
+        end, enabled: othersSaved),
+        MenuItem("New Tab", onAdd),
+        MenuItem("Copy Path", fn()
+          Clipboard.set(path)
+          Toast.show(context, "Copied the path of “" .. document.title() .. "”")
+        end, enabled: path != ""),
+      }
     end, key: "tab:" .. tostring(document.id))
+  end
+
+  -- Every tab but the one with document `id` closed.
+  static fn closeOthers(tabs: Tabs, id: integer) -> nil
+    local i = #tabs.documents
+    while i >= 1 do
+      if tabs.documents[i]!.id != id then
+        tabs.close(i)
+      end
+      i -= 1
+    end
+    tabs.shown = 1
   end
 end

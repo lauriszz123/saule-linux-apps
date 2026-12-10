@@ -15,7 +15,7 @@ from model import Events, Showing
 from Look import Look
 from CalendarBar import CalendarBar
 from MonthView import MonthView
-from DayPanel import DayPanel
+from DayPanel import DayPanel, EventRow
 from EventSheet import EventSheet
 from CalendarMenus import CalendarMenus
 from "wmapi" import SystemLook
@@ -111,11 +111,12 @@ export class CalendarWindow extends View
         close()
       end, fn()
         local changed = draft!.event
-        if changed != nil then
-          events.remove(changed!)
-          showing.event = nil
-        end
         close()
+        if changed != nil then
+          showing.event = nil
+          -- Said, with an Undo, as a right-click's Delete is.
+          EventRow.delete(context, events, changed!, refresh)
+        end
       end, close, refresh)
     end
     Table.insert(layers, Presence(sheet, key: "sheet"))

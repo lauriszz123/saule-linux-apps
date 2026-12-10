@@ -1,6 +1,7 @@
 -- The sidebar: the places a person goes to by name, under two headings
 -- as a Mac's Finder has them. The one the window is in is lit.
 
+from shine import Clipboard
 from uikit import *
 from "fileskit" import Drive, Drives, FileIcon, Place, Places
 from model import Browser
@@ -105,6 +106,15 @@ export class PlaceList extends View
       size: Look.placeSize,
       glyphSize: Look.placeIcon,
       pad: Look.placePad,
+      menu: fn() -> table<MenuItem>
+        return {
+          MenuItem("Open", go),
+          MenuItem("Copy Path", fn()
+            Clipboard.set(drive.path)
+          end),
+          MenuItem("Eject", eject),
+        }
+      end,
       key: "drive:" .. drive.path
     )
   end
@@ -130,6 +140,14 @@ export class PlaceList extends View
       size: Look.placeSize,
       glyphSize: Look.placeIcon,
       pad: Look.placePad,
+      menu: fn() -> table<MenuItem>
+        return {
+          MenuItem("Open", go),
+          MenuItem("Copy Path", fn()
+            Clipboard.set(place.path)
+          end),
+        }
+      end,
       key: "place:" .. place.path
     )
   end

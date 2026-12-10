@@ -33,7 +33,7 @@ from AboutMenus import AboutMenus
 from SunMark import SunMark
 from SystemWatch import SystemWatch
 from "wmapi" import DeviceForm, SystemLook
-from "systemui" import Group, Row
+from "systemui" import Group, Row, Toast
 
 export class AboutView extends View
   watch: SystemWatch
@@ -138,7 +138,7 @@ export class AboutView extends View
   fn body(context: BuildContext) -> View
     local info = self.watch.info
     if DeviceForm.tablet() then
-      return AboutView.keyed(info, AboutView.tablet(info))
+      return AboutView.keyed(context, info, AboutView.tablet(info))
     end
     local text = SystemLook.text
     local dim = SystemLook.dimText
@@ -164,14 +164,15 @@ export class AboutView extends View
       show(facts)
       Spacer()
     end
-    return AboutView.keyed(info, column.background(SystemLook.window))
+    return AboutView.keyed(context, info, column.background(SystemLook.window))
   end
 
   -- `view`, with Ctrl+C (or Copy in the bar) copying the facts.
-  static fn keyed(info: SystemInfo, view: View) -> View
+  static fn keyed(context: BuildContext, info: SystemInfo, view: View) -> View
     local keys = fn(e: KeyEvent) -> boolean
       if e.command() and not e.shift and not e.alt and e.key == "c" then
         Clipboard.set(AboutView.copied(info))
+        Toast.show(context, "Copied this computer's details")
         return true
       end
       return false

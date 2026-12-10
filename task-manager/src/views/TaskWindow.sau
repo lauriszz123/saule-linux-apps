@@ -20,7 +20,7 @@ from OverviewPane import OverviewPane
 from TaskList import TaskList
 from TaskMenus import TaskMenus
 from "wmapi" import DeviceForm
-from "systemui" import Alert, Appear, EmptyState, Presence, SheetButton
+from "systemui" import Alert, Appear, EmptyState, Presence, SheetButton, Toast
 from "wmapi" import SystemLook
 
 export class TaskWindow extends View
@@ -182,6 +182,7 @@ export class TaskWindow extends View
         true,
         refresh,
         "No apps are open.",
+        menu: TaskWindow.menu(monitor, listing, refresh),
         key: "apps"
       )
     end
@@ -193,6 +194,7 @@ export class TaskWindow extends View
         true,
         refresh,
         "No matching processes.",
+        menu: TaskWindow.menu(monitor, listing, refresh),
         key: "processes"
       )
     end
@@ -205,6 +207,26 @@ export class TaskWindow extends View
       "No services are running.",
       key: "startup"
     )
+  end
+
+  -- What a right-click on a row offers: to quit it (asked first, as the
+  -- toolbar's button asks), where it is the person's to end, and its
+  -- process ID to copy.
+  static fn menu(monitor: Monitor, listing: Listing, refresh: Action) -> fn(Task, BuildContext) -> table<MenuItem>
+    return fn(task: Task, context: BuildContext) -> table<MenuItem>
+      local pid = task.pid
+      return {
+        MenuItem("Quit…", fn()
+          listing.chosen = pid
+          TaskWindow.ask(monitor, listing)
+          refresh()
+        end, enabled: monitor.mayEnd(task)),
+        MenuItem("Copy Process ID", fn()
+          Clipboard.set(tostring(pid))
+          Toast.show(context, "Copied process ID " .. tostring(pid))
+        end),
+      }
+    end
   end
 
   static fn message(title: string, detail: string) -> View

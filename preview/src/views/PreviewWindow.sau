@@ -13,7 +13,7 @@
 
 import shine
 from uikit import *
-from "fileskit" import FilePanel, PanelState
+from "fileskit" import FilePanel, Folder, PanelState
 from model import Apps, Document, Kind
 from Look import Look
 from PreviewBar import PreviewBar
@@ -21,7 +21,7 @@ from PictureView import PictureView
 from MarkdownView import MarkdownView
 from PreviewMenus import PreviewMenus
 from "wmapi" import SystemLook
-from "systemui" import Presence
+from "systemui" import ContextMenu, Presence, Toast
 
 export class PreviewWindow extends View
   document: Document
@@ -181,7 +181,43 @@ export class PreviewWindow extends View
       end
     end
 
-    local content = PreviewWindow.content(document, width, open, turn, refresh)
+    local shown = PreviewWindow.content(document, width, open, turn, refresh)
+    -- A right-click on what is open: its zoom, its pages, where it is.
+    local content = ContextMenu(shown, items: fn() -> table<MenuItem>
+      if document.path == "" then
+        return {MenuItem("Open…", open)}
+      end
+      local items: table<MenuItem> = {
+        MenuItem("Zoom In", fn()
+          zoom(1)
+        end),
+        MenuItem("Zoom Out", fn()
+          zoom(-1)
+        end),
+        MenuItem("Zoom to Fit", fn()
+          zoom(0)
+        end),
+      }
+      local pages = document.pages
+      if document.kind == Kind.Pdf and pages != nil then
+        Table.insert(items, MenuItem("Previous Page", fn()
+          turn(-1)
+        end, enabled: pages!.page > 1))
+        Table.insert(items, MenuItem("Next Page", fn()
+          turn(1)
+        end, enabled: pages!.page < pages!.count))
+      end
+      if document.kind == Kind.Markdown then
+        Table.insert(items, MenuItem("Edit in Editor", edit))
+      end
+      local path = document.path
+      Table.insert(items, MenuItem("Copy Path", fn()
+        Clipboard.set(path)
+        Toast.show(context, "Copied the path of “" .. Folder.nameOf(path) .. "”")
+      end))
+      Table.insert(items, MenuItem("Open…", open))
+      return items
+    end)
     local window = VStack(alignment: StackAlignment.Fill) do
       PreviewBar(document, narrow, open, zoom, turn, edit)
       content.expanded()

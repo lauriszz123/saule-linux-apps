@@ -8,6 +8,7 @@ from model import Browser
 from Look import Look
 from Menus import Menus
 from Picks import Picks
+from Carry import Carry
 from NameField import NameField
 from ToolGlyph import ToolGlyph
 from "wmapi" import SystemLook
@@ -140,8 +141,12 @@ export class FileRow extends View
         if Look.tablet then
           return
         end
+        Carry.pressed()
         Picks.pressed(browser, entry)
         refresh()
+      end,
+      onDragTo: fn(x: float, y: float)
+        Carry.moved(browser, entry, x, y)
       end,
       onDoubleTapAt: fn(x: float, y: float)
         if browser.selecting or Picks.ctrl() or Picks.shift() then

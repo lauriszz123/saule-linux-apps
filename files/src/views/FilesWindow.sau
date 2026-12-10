@@ -39,7 +39,7 @@ from Menus import Menus
 from FilesMenus import FilesMenus
 from NameField import NameField
 from "wmapi" import DeviceForm
-from "systemui" import Alert, EmptyState, Presence, SheetButton
+from "systemui" import Alert, EmptyState, Presence, SheetButton, Toast
 from "wmapi" import SystemLook
 
 export class FilesWindow extends View
@@ -182,6 +182,17 @@ export class FilesWindow extends View
     local revision = context.state("revision", 0)
     local refresh = fn()
       revision.set(revision.int(0) + 1)
+    end
+
+    -- Something just done that can be taken back: said at the foot of
+    -- the window, with an Undo.
+    if browser.toast != "" then
+      local done = browser.toast
+      browser.toast = ""
+      Toast.show(context, done, undo: fn()
+        browser.undo()
+        refresh()
+      end)
     end
 
     -- Something a moment ago could not be done: said at the foot.

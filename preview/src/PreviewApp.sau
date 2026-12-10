@@ -2,6 +2,7 @@
 
 from uikit import *
 from "wmapi" import WmApp
+from "fileskit" import Folder
 from model import Document
 from views import Look, PreviewWindow
 from "wmapi" import SystemLook
@@ -26,6 +27,17 @@ export class PreviewApp extends App
       local path = arguments[1] ?? ""
       if path != "" then
         document.pending = path
+      end
+    end)
+    -- Files dragged here from Files: the first that is not a folder takes
+    -- the place of the one shown.
+    WmApp.onDrop(fn(paths: table<string>, x: float, y: float)
+      for path in paths do
+        local entry = Folder.read(Folder.nameOf(path), path)
+        if entry != nil and not entry!.folder then
+          document.pending = path
+          return
+        end
       end
     end)
   end
