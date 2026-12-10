@@ -101,6 +101,18 @@ export class MousePane extends View
       end,
       format: "%.2f"
     )
+    -- Turned fast, the wheel goes further: 0% every notch as far.
+    local quick = SliderControl(
+      options.scrollAcceleration,
+      0.0,
+      100.0,
+      10.0,
+      "%",
+      fn(v: float)
+        options.scrollAcceleration = v
+        changed()
+      end
+    )
     local natural = Toggle(
       value: options.naturalScrolling,
       onChanged: fn(on: boolean)
@@ -110,6 +122,7 @@ export class MousePane extends View
     )
     local scrollRows: table<View> = {
       Row("Scroll speed", scroll),
+      Row("Scroll acceleration", quick),
       Row("Natural scrolling", natural),
     }
 
