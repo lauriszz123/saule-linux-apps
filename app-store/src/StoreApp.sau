@@ -1,0 +1,23 @@
+-- App Store as a uikit app: one window. Opened with a file (from Files),
+-- it asks to install that file first.
+
+from uikit import *
+from "wmapi" import WmApp
+from Store import Store
+from StoreView import StoreView
+
+export class StoreApp extends App
+  store: Store
+
+  fn init()
+    self.super()
+    self.store = Store(Os.args()[1] ?? "")
+    WmApp.describe("App Store", Project.version, "Apps to download and install.")
+  end
+
+  fn body() -> Scene
+    return WindowGroup(title: "App Store", width: 640, height: 600) do
+      StoreView(self.store)
+    end
+  end
+end

@@ -1,0 +1,374 @@
+-- App Store's window, as the iPad's: Discover, the apps offered on their
+-- shelves, each with Get (Open once installed); Installed, the apps there
+-- are, each with Open and Delete. Opened with a file, it asks first
+-- whether to install it, and says how that goes.
+
+from uikit import *
+from "wmapi" import InstalledApp, SystemLook
+from Catalog import Catalog, Offer
+from Store import Store
+from Style import Style
+
+export class StoreView extends View
+  store: Store
+
+  fn init(store: Store, key: string? = nil)
+    self.super(key)
+    self.store = store
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Ask again every `Store.every` seconds, and build again when what is
+  -- known, or what was asked here, changed.
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local store = self.store
+    local waited = ((bag.waited as float?) ?? 0.0) + dt
+    if waited >= Store.every then
+      waited = 0.0
+      local before = store.said()
+      store.refresh()
+      if store.said() != before then
+        store.dirty = true
+      end
+    end
+    bag.waited = waited
+    if store.dirty then
+      store.dirty = false
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local store = self.store
+    local fill = StackAlignment.Fill
+    local page: View = StoreView.lists(store)
+    if store.file != "" then
+      page = StoreView.fileSheet(store)
+    end
+    return page.background(Style.window)
+  end
+
+  -- Discover or Installed, under the title and the choice between them.
+  static fn lists(store: Store) -> View
+    local fill = StackAlignment.Fill
+    local pick = fn(tab: string)
+      store.tab = tab
+      store.dirty = true
+    end
+    local top = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
+      Text("App Store").font(22.0).foregroundStyle(Style.text).expanded()
+      StoreView.segmented({"discover", "installed"}, {"Discover", "Installed"}, store.tab, pick)
+    end
+    local items: table<View> = {top}
+    local failed = StoreView.failure(store)
+    if failed != nil then
+      Table.insert(items, failed!)
+    end
+    if store.tab == "installed" then
+      Table.insert(items, StoreView.installedGroup(store))
+    else
+      Table.insert(items, TextField(
+        value: store.search,
+        placeholder: "Search",
+        style: TextStyle(Style.text, 13.0),
+        placeholderStyle: TextStyle(Style.dimText, 13.0),
+        background: Style.track,
+        border: Style.hairline,
+        padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+        radius: SystemLook.corner(8.0),
+        onChanged: fn(text: string)
+          store.search = text
+          store.dirty = true
+        end
+      ))
+      local shown = 0
+      for shelf in Catalog.shelves do
+        local rows: table<View> = {}
+        for offer in Catalog.offers() do
+          if offer.shelf == shelf and StoreView.matches(offer, store.search) then
+            Table.insert(rows, StoreView.offerRow(store, offer))
+          end
+        end
+        if #rows > 0 then
+          shown += #rows
+          Table.insert(items, StoreView.group(shelf, rows))
+        end
+      end
+      if shown == 0 then
+        Table.insert(items, StoreView.note("No apps match “" .. store.search .. "”."))
+      end
+    end
+    local column = VStack(alignment: fill, spacing: 18.0, children: items)
+    return ScrollView(child: column.padding(20.0))
+  end
+
+  static fn matches(offer: Offer, search: string) -> boolean
+    if search == "" then
+      return true
+    end
+    local wanted = String.lower(search)
+    for text in {offer.name, offer.what, offer.shelf, offer.package} do
+      if String.contains(String.lower(text), wanted) then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- What went wrong last, said at the top.
+  static fn failure(store: Store) -> View?
+    if store.machine.appsState != "failed" or store.machine.appsDetail == "" then
+      return nil
+    end
+    return StoreView.note(store.machine.appsDetail, true)
+  end
+
+  static fn offerRow(store: Store, offer: Offer) -> View
+    local installed = store.installed(offer.package)
+    local control: View = StoreView.pill("Get", fn()
+      if not store.busy() then
+        store.install(offer.package)
+      end
+    end, store.busy())
+    if store.working("deb:" .. offer.package) then
+      control = StoreView.progress(store)
+    elseif installed != nil then
+      local app = installed!
+      control = StoreView.pill("Open", fn()
+        store.open(app)
+      end)
+    end
+    return StoreView.row(offer.name, offer.what, control, offer.package)
+  end
+
+  static fn installedGroup(store: Store) -> View
+    local rows: table<View> = {}
+    for app in store.machine.installedApps do
+      local each = app
+      local control: View = Spacer().frame(width: 1.0, height: 1.0)
+      if store.working(each.id) then
+        control = StoreView.progress(store)
+      else
+        control = HStack(spacing: 8.0, sizing: StackSize.Fit) do
+          StoreView.pill("Open", fn()
+            store.open(each)
+          end)
+          StoreView.pill("Delete", fn()
+            if not store.busy() then
+              store.remove(each.id)
+            end
+          end, store.busy(), Style.danger)
+        end
+      end
+      Table.insert(rows, StoreView.row(each.name, StoreView.kind(each), control, each.id .. each.entry))
+    end
+    if #rows == 0 then
+      return StoreView.note("No apps installed yet. Apps from Discover, and .deb and AppImage files opened in Files, appear here.")
+    end
+    return StoreView.group("Installed", rows)
+  end
+
+  -- Where an installed app came from, in a word.
+  static fn kind(app: InstalledApp) -> string
+    if String.starts(app.id, "appimage:") then
+      return "AppImage"
+    end
+    return "Ubuntu package"
+  end
+
+  -- Opened with a file: install it?, then how that goes.
+  static fn fileSheet(store: Store) -> View
+    local name = store.fileName()
+    local state = store.machine.appsState
+    local title = "Install “" .. name .. "”?"
+    local said = "The app will be added to the home screen and Spotlight."
+    local buttons: table<View> = {
+      StoreView.wideButton("Cancel", Style.segment, fn()
+        store.file = ""
+        store.dirty = true
+      end),
+      StoreView.wideButton("Install", Style.blue, fn()
+        store.installFile()
+      end),
+    }
+    if store.fileAsked then
+      if store.busy() then
+        title = "Installing “" .. name .. "”"
+        said = StoreView.progressWords(store)
+        buttons = {}
+      elseif state == "failed" then
+        title = "“" .. name .. "” couldn't be installed"
+        said = store.machine.appsDetail
+        buttons = {StoreView.wideButton("Done", Style.segment, fn()
+          store.file = ""
+          store.dirty = true
+        end)}
+      else
+        title = "“" .. name .. "” is installed"
+        said = "Open it here, from the home screen, or with Spotlight."
+        local newest: InstalledApp? = store.machine.installedApps[#store.machine.installedApps]
+        buttons = {StoreView.wideButton("Done", Style.segment, fn()
+          store.file = ""
+          store.dirty = true
+        end)}
+        if newest != nil then
+          local app = newest!
+          Table.insert(buttons, StoreView.wideButton("Open", Style.blue, fn()
+            store.open(app)
+            store.file = ""
+            store.dirty = true
+          end))
+        end
+      end
+    end
+    local row = HStack(alignment: StackAlignment.Fill, spacing: 10.0, children: buttons)
+    local items: table<View> = {
+      StoreView.tile(name, 72.0),
+      Text(title).font(17.0).foregroundStyle(Style.text).multilineTextAlignment(TextAlign.Center).lineLimit(2),
+      Text(said).font(12.0).foregroundStyle(Style.dimText).multilineTextAlignment(TextAlign.Center).lineLimit(3),
+    }
+    -- Not asked yet: the password, as a Mac asks for it before a
+    -- package is installed.
+    if not store.fileAsked and store.machine.hasPassword then
+      Table.insert(items, TextField(
+        value: store.password,
+        placeholder: "Password",
+        style: TextStyle(Style.text, 13.0),
+        placeholderStyle: TextStyle(Style.dimText, 13.0),
+        background: Style.track,
+        border: Style.hairline,
+        padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+        radius: SystemLook.corner(8.0),
+        width: 300.0,
+        obscure: true,
+        onChanged: fn(text: string)
+          store.password = text
+        end,
+        onSubmitted: fn(text: string)
+          store.password = text
+          store.installFile()
+        end
+      ))
+    end
+    Table.insert(items, Spacer().frame(height: 6.0))
+    Table.insert(items, row.frame(width: 300.0, height: 36.0))
+    local column = VStack(alignment: StackAlignment.Center, spacing: 10.0, sizing: StackSize.Fit, children: items)
+    return column.padding(24.0).centered()
+  end
+
+  static fn progressWords(store: Store) -> string
+    local steps = store.machine.appsSteps
+    if steps > 1 then
+      return "Package " .. tostring(store.machine.appsStep) .. " of " .. tostring(steps) .. "…"
+    end
+    if store.machine.appsState == "removing" then
+      return "Deleting…"
+    end
+    return "Downloading…"
+  end
+
+  static fn progress(store: Store) -> View
+    return Text(StoreView.progressWords(store)).font(12.0).foregroundStyle(Style.dimText)
+  end
+
+  -- One app: its tile, its name and what it is, and what can be done.
+  static fn row(name: string, what: string, control: View, key: string) -> View
+    local words = VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
+      Text(name).font(14.0).foregroundStyle(Style.text).lineLimit(1)
+      Text(what).font(11.0).foregroundStyle(Style.dimText).lineLimit(1)
+    end
+    local row = HStack(alignment: StackAlignment.Center, spacing: 12.0, key: key) do
+      StoreView.tile(name, Style.icon)
+      words.expanded()
+      show(control)
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0)
+    return row.padding(insets: inset).frame(minHeight: Style.rowHeight)
+  end
+
+  -- An app's tile before it is installed: its first letter on a colour
+  -- of its own.
+  static fn tile(name: string, size: float) -> View
+    local letter = String.upper(String.sub(name, 1, 1))
+    local text = Text(letter).font(size * 0.45).foregroundStyle(Color(1.0, 1.0, 1.0))
+    return text.centered().frame(width: size, height: size).background(StoreView.colour(name), size * 0.23)
+  end
+
+  static fn colour(name: string) -> Color
+    local colours: table<Color> = {
+      Color(0.18, 0.47, 0.92), Color(0.95, 0.42, 0.20), Color(0.20, 0.70, 0.40),
+      Color(0.62, 0.33, 0.85), Color(0.90, 0.25, 0.40), Color(0.10, 0.62, 0.70),
+      Color(0.85, 0.62, 0.10), Color(0.40, 0.45, 0.55),
+    }
+    local sum = 0
+    for i = 1, String.len(name) do
+      sum += String.byte(name, i) ?? 0
+    end
+    return colours[sum % #colours + 1]!
+  end
+
+  -- Get, Open or Delete: a pill, its words in `tint`; dimmed while
+  -- something else is being done.
+  static fn pill(label: string, onTap: Action, dim: boolean = false, tint: Color? = nil) -> View
+    local colour = tint ?? Style.blue
+    if dim then
+      colour = Style.dimText
+    end
+    local words = Text(label).font(13.0).foregroundStyle(colour)
+    local shown = words.padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 5.0)).background(Style.pill, 14.0)
+    return GestureArea(child: shown, onTap: onTap)
+  end
+
+  static fn wideButton(label: string, colour: Color, onTap: Action) -> View
+    local words = Text(label).font(13.0).foregroundStyle(Style.text).centered()
+    return GestureArea(child: words.background(colour, SystemLook.corner(8.0)), onTap: onTap).expanded()
+  end
+
+  static fn segmented(choices: table<string>, titles: table<string>, value: string, onChanged: ValueChanged<string>) -> View
+    local segments: table<View> = {}
+    for i = 1, #choices do
+      local choice = choices[i]
+      local fillColour: Color? = nil
+      if choice == value then
+        fillColour = Style.segment
+      end
+      local title = Text(titles[i]).font(12.0).foregroundStyle(Style.text)
+      local shown = title.padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 4.0)).background(fillColour, SystemLook.corner(5.0))
+      Table.insert(segments, GestureArea(child: shown, onTap: fn()
+        onChanged(choice)
+      end))
+    end
+    local row = HStack(spacing: 2.0, sizing: StackSize.Fit, children: segments)
+    return row.padding(2.0).background(Style.track, SystemLook.corner(7.0))
+  end
+
+  static fn group(heading: string, rows: table<View>) -> View
+    local fill = StackAlignment.Fill
+    local items: table<View> = {}
+    for i = 1, #rows do
+      if i > 1 then
+        local line = Spacer().frame(height: 1.0).background(Style.hairline)
+        Table.insert(items, line.padding(insets: EdgeInsets.only(left: 14.0 + Style.icon + 12.0)))
+      end
+      Table.insert(items, rows[i])
+    end
+    local card = VStack(alignment: fill, children: items)
+    local title = Text(heading).font(15.0).foregroundStyle(Style.text)
+    return VStack(alignment: fill, spacing: 8.0) do
+      title.padding(insets: EdgeInsets.only(left: 4.0))
+      card.background(Style.card, Style.radius)
+    end
+  end
+
+  static fn note(words: string, warning: boolean = false) -> View
+    local colour = Style.dimText
+    if warning then
+      colour = Style.warning
+    end
+    return Text(words).font(12.0).foregroundStyle(colour).lineLimit(3).padding(insets: EdgeInsets.only(left: 4.0, right: 4.0))
+  end
+end

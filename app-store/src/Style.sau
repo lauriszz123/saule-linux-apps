@@ -1,0 +1,22 @@
+-- App Store's colours and sizes, dark as Settings is.
+
+from uikit import Color, Touch
+
+export class Style
+  static window: Color = Color(0.15, 0.15, 0.17)
+  static card: Color = Color(1.0, 1.0, 1.0, 0.06)
+  static hairline: Color = Color(1.0, 1.0, 1.0, 0.09)
+  static text: Color = Color(0.95, 0.95, 0.97)
+  static dimText: Color = Color(1.0, 1.0, 1.0, 0.55)
+  static warning: Color = Color(1.0, 0.72, 0.42)
+  static track: Color = Color(1.0, 1.0, 1.0, 0.08)
+  static segment: Color = Color(1.0, 1.0, 1.0, 0.22)
+  -- The Get and Open buttons: a light pill with blue words, as the
+  -- iPad's App Store has.
+  static pill: Color = Color(1.0, 1.0, 1.0, 0.14)
+  static blue: Color = Color(0.25, 0.60, 1.0)
+  static danger: Color = Color(1.0, 0.33, 0.30)
+  static rowHeight: float = Touch.pick(52.0, 60.0)
+  static icon: float = Touch.pick(36.0, 44.0)
+  static radius: float = 10.0
+end

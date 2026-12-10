@@ -1,0 +1,22 @@
+--[[
+App Store: apps to download and install, the ones installed, and an app
+downloaded as a file (a `.deb` or an AppImage, opened from Files) to
+install, as a Mac installs one. Whatever it came as, an app installed is
+one app: on the home screen and in Spotlight, opened and deleted there or
+here.
+
+It asks the window manager (the `saule.wm` service, saule-wm's `wmapi`),
+which asks saule-system (saule-linux's `system/src/apps.rs`) to install
+and remove, as root, with pkg.
+]]
+
+from StoreApp import StoreApp
+from "wmapi" import WmApp
+
+class Main
+  static fn main()
+    -- The smallest its window is laid out at as it should be.
+    WmApp.minimumSize(480.0, 360.0)
+    StoreApp().run()
+  end
+end

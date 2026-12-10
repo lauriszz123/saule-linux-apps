@@ -1,0 +1,154 @@
+-- What App Store knows and does: the apps installed and how installing
+-- or removing one goes, asked of the window manager (`MachineInfo`)
+-- every `every` seconds; and what was asked here, sent to it.
+--
+-- With no window manager to ask (App Store run on its own) nothing is
+-- installed and nothing can be.
+
+from "wmapi" import InstalledApp, MachineInfo, WmService, WmSettings
+from log import Logger
+
+export class Store
+  static local log: Logger = Logger("app-store")
+
+  static every: float = 1.0
+
+  machine: MachineInfo
+  -- Which list is shown: "discover" or "installed".
+  tab: string = "discover"
+  -- What is searched for, as typed.
+  search: string = ""
+  -- A file to install (a `.deb` or AppImage), as App Store was opened
+  -- with it; "" once installed or turned down.
+  file: string = ""
+  -- The file was asked to be installed: shown until it is.
+  fileAsked: boolean = false
+  -- The person's password, as typed to install the file.
+  password: string = ""
+  -- What was asked last, to say how it went: the package or the file.
+  asked: string = ""
+  -- Something changed here: the window is built again.
+  dirty: boolean = true
+
+  local wm: WmSettings?
+  local warned: boolean
+
+  fn init(file: string)
+    self.machine = MachineInfo()
+    self.file = file
+    self.wm = nil
+    self.warned = false
+    self.refresh()
+  end
+
+  -- Ask again; what was known stays when the window manager can't be
+  -- reached.
+  fn refresh() -> nil
+    try
+      if self.wm == nil then
+        self.wm = WmSettings.connect(WmService.name)
+      end
+      self.machine = self.wm!.machine()
+      self.warned = false
+    catch e: Error
+      self.wm = nil
+      if not self.warned then
+        Store.log.warn("window manager unreachable", {reason: e})
+        self.warned = true
+      end
+    end
+  end
+
+  -- What `refresh` found, as words: built again only when it changes.
+  fn said() -> string
+    local parts: table<string> = {self.machine.appsState, self.machine.appsDetail}
+    Table.insert(parts, tostring(self.machine.appsStep) .. "/" .. tostring(self.machine.appsSteps))
+    for app in self.machine.installedApps do
+      Table.insert(parts, app.id .. "=" .. app.entry)
+    end
+    return String.join("\n", parts)
+  end
+
+  fn busy() -> boolean
+    local state = self.machine.appsState
+    return state == "installing" or state == "removing"
+  end
+
+  -- The app installed from `package`, if it is.
+  fn installed(package: string) -> InstalledApp?
+    for app in self.machine.installedApps do
+      if app.id == "deb:" .. package then
+        return app
+      end
+    end
+    return nil
+  end
+
+  -- Being installed or removed now: the id it goes by.
+  fn working(id: string) -> boolean
+    return self.busy() and self.machine.appsDetail == id
+  end
+
+  fn install(package: string) -> nil
+    self.asked = package
+    self.machine.appsState = "installing"
+    self.machine.appsDetail = "deb:" .. package
+    self.machine.appsStep = 0
+    self.machine.appsSteps = 0
+    self.send(fn(wm: WmSettings)
+      wm.installApp(package)
+    end)
+  end
+
+  fn installFile() -> nil
+    if self.file == "" then
+      return
+    end
+    local path = self.file
+    local password = self.password
+    self.password = ""
+    self.asked = path
+    self.fileAsked = true
+    self.machine.appsState = "installing"
+    self.machine.appsDetail = "file:" .. path
+    self.send(fn(wm: WmSettings)
+      wm.installAppFile(path, password)
+    end)
+  end
+
+  fn remove(id: string) -> nil
+    self.machine.appsState = "removing"
+    self.machine.appsDetail = id
+    self.send(fn(wm: WmSettings)
+      wm.removeApp(id)
+    end)
+  end
+
+  fn open(app: InstalledApp) -> nil
+    local entry = app.entry
+    self.send(fn(wm: WmSettings)
+      wm.openApp(entry)
+    end)
+  end
+
+  local fn send(ask: fn(WmSettings) -> nil) -> nil
+    self.dirty = true
+    try
+      if self.wm == nil then
+        self.wm = WmSettings.connect(WmService.name)
+      end
+      ask(self.wm!)
+    catch e: Error
+      self.wm = nil
+      self.machine.appsState = "failed"
+      self.machine.appsDetail = "App Store couldn't reach the system."
+      Store.log.warn("could not ask", {reason: e})
+    end
+  end
+
+  -- The file's name, without the folders before it.
+  fn fileName() -> string
+    local parts = String.split(self.file, "/")
+    return parts[#parts] ?? self.file
+  end
+end

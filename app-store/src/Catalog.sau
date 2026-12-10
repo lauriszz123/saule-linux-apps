@@ -1,0 +1,81 @@
+-- The apps offered: Ubuntu's, by their package names, each with its name,
+-- what it is, and the shelf it is on. Chosen for being desktop apps that
+-- come as packages (Firefox and Thunderbird are snaps in Ubuntu, and
+-- there is no snap here) and that run on Saule Linux's Linux apps bridge.
+
+export class Offer
+  package: string
+  name: string
+  shelf: string
+  what: string
+
+  fn init(package: string, name: string, shelf: string, what: string)
+    self.package = package
+    self.name = name
+    self.shelf = shelf
+    self.what = what
+  end
+end
+
+export class Catalog
+  -- The shelves, in the order shown.
+  static shelves: table<string> = {
+    "Productivity",
+    "Graphics & Photo",
+    "Music & Video",
+    "Games",
+    "Emulators",
+    "Education",
+    "Utilities",
+  }
+
+  static fn offers() -> table<Offer>
+    return {
+      Offer("libreoffice-writer", "LibreOffice Writer", "Productivity", "Word processor"),
+      Offer("libreoffice-calc", "LibreOffice Calc", "Productivity", "Spreadsheets"),
+      Offer("libreoffice-impress", "LibreOffice Impress", "Productivity", "Presentations"),
+      Offer("xournalpp", "Xournal++", "Productivity", "Handwritten notes and PDF annotation"),
+      Offer("calibre", "calibre", "Productivity", "E-book library and reader"),
+      Offer("foliate", "Foliate", "Productivity", "E-book reader"),
+      Offer("geany", "Geany", "Productivity", "Text editor for programming"),
+      Offer("gimp", "GIMP", "Graphics & Photo", "Image editor"),
+      Offer("inkscape", "Inkscape", "Graphics & Photo", "Vector graphics editor"),
+      Offer("krita", "Krita", "Graphics & Photo", "Digital painting"),
+      Offer("kolourpaint", "KolourPaint", "Graphics & Photo", "Simple painting"),
+      Offer("darktable", "darktable", "Graphics & Photo", "Photo editing for RAW pictures"),
+      Offer("shotwell", "Shotwell", "Graphics & Photo", "Photo library"),
+      Offer("blender", "Blender", "Graphics & Photo", "3D modelling and animation"),
+      Offer("vlc", "VLC", "Music & Video", "Plays almost any video or music"),
+      Offer("celluloid", "Celluloid", "Music & Video", "Video player"),
+      Offer("rhythmbox", "Rhythmbox", "Music & Video", "Music player"),
+      Offer("audacity", "Audacity", "Music & Video", "Audio recording and editing"),
+      Offer("lmms", "LMMS", "Music & Video", "Music production"),
+      Offer("kdenlive", "Kdenlive", "Music & Video", "Video editor"),
+      Offer("handbrake", "HandBrake", "Music & Video", "Video converter"),
+      Offer("supertuxkart", "SuperTuxKart", "Games", "Kart racing"),
+      Offer("supertux", "SuperTux", "Games", "Classic jump-and-run platformer"),
+      Offer("luanti", "Luanti", "Games", "Block-building sandbox"),
+      Offer("wesnoth", "The Battle for Wesnoth", "Games", "Turn-based strategy"),
+      Offer("openttd", "OpenTTD", "Games", "Transport tycoon simulation"),
+      Offer("neverball", "Neverball", "Games", "Tilt the floor to roll the ball"),
+      Offer("frozen-bubble", "Frozen Bubble", "Games", "Pop the coloured bubbles"),
+      Offer("gnome-mines", "Mines", "Games", "Clear the minefield"),
+      Offer("gnome-sudoku", "Sudoku", "Games", "Number puzzles"),
+      Offer("gnome-chess", "Chess", "Games", "Play chess"),
+      Offer("aisleriot", "AisleRiot Solitaire", "Games", "Card games"),
+      Offer("gnome-2048", "2048", "Games", "Slide the tiles to 2048"),
+      Offer("quadrapassel", "Quadrapassel", "Games", "Falling blocks"),
+      Offer("retroarch", "RetroArch", "Emulators", "Plays games of many consoles"),
+      Offer("fceux", "FCEUX", "Emulators", "NES and Famicom games"),
+      Offer("mgba-qt", "mGBA", "Emulators", "Game Boy Advance games"),
+      Offer("dosbox", "DOSBox", "Emulators", "Old DOS games and programs"),
+      Offer("scummvm", "ScummVM", "Emulators", "Classic adventure games"),
+      Offer("stellarium", "Stellarium", "Education", "Planetarium: the sky as it is tonight"),
+      Offer("tuxpaint", "Tux Paint", "Education", "Drawing for children"),
+      Offer("gnome-maps", "Maps", "Education", "Maps of the world"),
+      Offer("transmission-gtk", "Transmission", "Utilities", "Downloads torrents"),
+      Offer("filezilla", "FileZilla", "Utilities", "Copies files to and from servers"),
+      Offer("hexchat", "HexChat", "Utilities", "IRC chat"),
+    }
+  end
+end
