@@ -1,5 +1,6 @@
--- How dates are written, and the day a week starts on: in the menu bar,
--- on the lock screen, in the Calendar and wherever an app picks a date.
+-- The language, how dates are written, and the day a week starts on: in
+-- the menu bar, on the lock screen, in the Calendar and wherever an app
+-- picks a date. A language written right to left lays apps out mirrored.
 
 from uikit import *
 from model import SystemSettings
@@ -9,6 +10,10 @@ from "systemui" import Segmented
 export class RegionPane extends View
   settings: SystemSettings
   changed: Action
+
+  -- The languages there are, by code, and each named in itself.
+  static const codes: table<string> = {"en", "ar", "he", "fa", "ur"}
+  static const names: table<string> = {"English", "العربية", "עברית", "فارسی", "اردو"}
 
   fn init(settings: SystemSettings, changed: Action, key: string? = nil)
     self.super(key)
@@ -29,6 +34,20 @@ export class RegionPane extends View
         changed()
       end
     )
+    local named = "English"
+    for i = 1, #RegionPane.codes do
+      if RegionPane.codes[i] == options.language then
+        named = RegionPane.names[i]
+      end
+    end
+    local language = Picker(value: named, options: RegionPane.names, width: 160.0, onChanged: fn(name: string)
+      for i = 1, #RegionPane.names do
+        if RegionPane.names[i] == name then
+          options.language = RegionPane.codes[i]
+        end
+      end
+      changed()
+    end)
     local first = Segmented(
       {"monday", "sunday"},
       {"Monday", "Sunday"},
@@ -40,6 +59,8 @@ export class RegionPane extends View
     )
     return Said.pane({
       PaneTitle("Language & Region"),
+      Group("Language", {Row("Language", language)}),
+      Said.note("Apps opened after the change use the new language. Arabic, Hebrew, Persian and Urdu are written right to left, and apps are laid out from the right."),
       Group("Region", {Row("Date format", format), Row("First day of week", first)}),
       Said.note("The menu bar shows the new format at once. Apps opened after the change use it."),
     })
