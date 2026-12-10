@@ -22,7 +22,7 @@ export class Said extends View
   -- Where else the brightness is set: a tablet's Control Centre, a
   -- computer's keys.
   static fn brightnessKeys(machine: MachineInfo) -> string
-    if machine.tablet() then
+    if machine.tabletDevice() then
       return "Brightness can also be adjusted in Control Centre."
     end
     return "Brightness can also be adjusted with the keyboard's brightness keys."

@@ -15,7 +15,7 @@ It changes the window manager through the `saule.wm` service (saule-wm's
 
 from uikit import App
 from SettingsApp import SettingsApp
-from "wmapi" import SystemLook
+from "wmapi" import SystemLook, WmApp
 from theme import Style
 
 class Main
@@ -25,6 +25,8 @@ class Main
     SystemLook.listen(fn()
       Style.follow()
     end)
+    -- The smallest its window is laid out at as it should be.
+    WmApp.minimumSize(520.0, 360.0)
     SettingsApp().run()
   end
 end

@@ -16,26 +16,23 @@ from "wmapi" import MachineInfo
 from model import Pane
 from theme import Style
 from SidebarRow import SidebarRow
+from PaneTitle import PaneTitle
 
 export class Sidebar extends View
   open: Pane
   machine: MachineInfo
   onOpen: ValueChanged<Pane>
-  -- Icons alone, for a narrow window.
-  compact: boolean
+  -- The whole window, the panes opened over it one at a time (a narrow
+  -- window): titled, each row leading on (›), none lit, as iPhone's
+  -- Settings list is.
+  stacked: boolean
 
-  fn init(
-    open: Pane,
-    machine: MachineInfo,
-    onOpen: ValueChanged<Pane>,
-    compact: boolean = false,
-    key: string? = nil
-  )
+  fn init(open: Pane, machine: MachineInfo, onOpen: ValueChanged<Pane>, stacked: boolean = false, key: string? = nil)
     self.super(key)
     self.open = open
     self.machine = machine
     self.onOpen = onOpen
-    self.compact = compact
+    self.stacked = stacked
   end
 
   -- The panes, grouped, in the order they are listed.
@@ -67,6 +64,7 @@ export class Sidebar extends View
     Table.insert(out, Pane.DateTime)
     Table.insert(out, Pane.Update)
     Table.insert(out, Pane.Region)
+    Table.insert(out, Pane.ProgramUpdates)
     return out
   end
 
@@ -89,6 +87,7 @@ export class Sidebar extends View
       case Pane.Windows then not machine.tablet()
       case Pane.DateTime then machine.managed and machine.kept
       case Pane.Update then machine.managed and machine.version != ""
+      case Pane.ProgramUpdates then machine.managed
       case _ then true
     end
   end
@@ -112,8 +111,14 @@ export class Sidebar extends View
   end
 
   fn body(context: BuildContext) -> View
-    -- A pane General opens lights General.
-    local lit = self.open.parent() ?? self.open
+    -- A pane General opens lights General, and so does one opened from
+    -- one of those.
+    local lit: Pane = self.open
+    local up: Pane? = lit.parent()
+    while up != nil do
+      lit = up!
+      up = lit.parent()
+    end
 
     local rows: table<View> = {}
     for group in Sidebar.shown(self.machine) do
@@ -124,8 +129,12 @@ export class Sidebar extends View
         local open = fn()
           self.onOpen(pane)
         end
-        Table.insert(rows, SidebarRow(pane, pane == lit, open, self.compact))
+        Table.insert(rows, SidebarRow(pane, pane == lit and not self.stacked, open, leads: self.stacked))
       end
+    end
+
+    if self.stacked then
+      Table.insert(rows, PaneTitle("Settings").padding(insets: EdgeInsets.only(left: 8.0, bottom: 10.0)), 1)
     end
 
     local fill = StackAlignment.Fill

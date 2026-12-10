@@ -1,0 +1,78 @@
+-- Software Update's programs, one by one: each update found, with its
+-- version and size and a switch to leave it out, and the button that
+-- installs the ones left on. Opened from Software Update, as a Mac's
+-- "Details…".
+
+from uikit import *
+from "wmapi" import MachineInfo, WmSettings
+from model import SystemSettings
+from views import DetailRow, Group, InstallProgress, PaneTitle, Row, RowButton, Said
+from UpdatePane import UpdatePane
+
+export class ProgramUpdatesPane extends View
+  settings: SystemSettings
+  refresh: Action
+
+  fn init(settings: SystemSettings, refresh: Action, key: string? = nil)
+    self.super(key)
+    self.settings = settings
+    self.refresh = refresh
+  end
+
+  fn body(context: BuildContext) -> View
+    local settings = self.settings
+    local machine = settings.machine
+    local refresh = self.refresh
+    local installing = machine.packagesState == "installing"
+    local updates = machine.packageUpdates
+
+    local items: table<View> = {PaneTitle("Program Updates")}
+    if installing then
+      Table.insert(items, Group("Installing", {InstallProgress(machine)}))
+    end
+
+    local rows: table<View> = {}
+    if #updates == 0 then
+      Table.insert(rows, Row("All programs are up to date", Said("")))
+    else
+      if not installing then
+        -- All on, or all off: whichever is not so now.
+        local allOn = #UpdatePane.chosen(machine) == #updates
+        local words = "Select All"
+        if allOn then
+          words = "Deselect All"
+        end
+        local toggleAll = RowButton(words, fn()
+          for update in updates do
+            UpdatePane.skipped[update.name] = allOn
+          end
+          refresh()
+        end)
+        Table.insert(rows, Row(UpdatePane.chosenSaid(machine) .. " selected", toggleAll))
+      end
+      for update in updates do
+        local name = update.name
+        local detail = update.newVersion .. " · " .. UpdatePane.size(update.bytes)
+        local control: View = Said("")
+        if update.version == "" then
+          -- Needed by what is installed: goes in whatever is chosen.
+          detail = "Required · " .. detail
+        elseif not installing then
+          control = Toggle(value: not (UpdatePane.skipped[name] ?? false), onChanged: fn(next: boolean)
+            UpdatePane.skipped[name] = not next
+            refresh()
+          end)
+        elseif machine.packagesNow == name then
+          control = Said(tostring(machine.packagesPercent) .. "%")
+        end
+        Table.insert(rows, DetailRow(name, detail, control, key: name))
+      end
+      if not installing then
+        Table.insert(rows, UpdatePane.installRow(settings, refresh))
+      end
+    end
+    Table.insert(items, Group(UpdatePane.available(#updates), rows))
+    Table.insert(items, UpdatePane.programsNote(machine))
+    return Said.pane(items)
+  end
+end

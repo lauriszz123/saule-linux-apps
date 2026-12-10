@@ -11,21 +11,15 @@ export class SidebarRow extends View
   pane: Pane
   selected: boolean
   onOpen: Action
-  -- The icon alone, for a narrow window.
-  compact: boolean
+  -- Leading on to the pane (a ›), in a list the panes open over.
+  leads: boolean
 
-  fn init(
-    pane: Pane,
-    selected: boolean,
-    onOpen: Action,
-    compact: boolean = false,
-    key: string? = nil
-  )
+  fn init(pane: Pane, selected: boolean, onOpen: Action, leads: boolean = false, key: string? = nil)
     self.super(key)
     self.pane = pane
     self.selected = selected
     self.onOpen = onOpen
-    self.compact = compact
+    self.leads = leads
   end
 
   fn body(context: BuildContext) -> View
@@ -34,12 +28,12 @@ export class SidebarRow extends View
       fill = Theme.of(context).primary
     end
 
-    local compact = self.compact
     local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
       PaneIcon(self.pane).frame(width: Style.sidebarIcon, height: Style.sidebarIcon)
-      if not compact then
-        Text(self.pane.title()).font(13.0).foregroundStyle(Style.text)
-        Spacer()
+      Text(self.pane.title()).font(13.0).foregroundStyle(Style.text)
+      Spacer()
+      if self.leads then
+        Text("›").font(16.0).foregroundStyle(Style.dimText)
       end
     end
 

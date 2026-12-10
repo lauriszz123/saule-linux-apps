@@ -61,11 +61,11 @@ export class GeneralPane extends View
         editing.set(1)
       end, keep)
       local what = "computer"
-      if machine.tablet() then
+      if machine.tabletDevice() then
         what = "tablet"
       end
       local heading = "This Computer"
-      if machine.tablet() then
+      if machine.tabletDevice() then
         heading = "This Tablet"
       end
       Table.insert(items, Group(heading, {Row("Name", field)}))

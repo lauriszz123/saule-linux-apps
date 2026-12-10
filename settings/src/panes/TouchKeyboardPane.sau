@@ -1,0 +1,779 @@
+-- The touch keyboard, a page of the Keyboard pane on a tablet: its
+-- layouts (those the 🌐 key goes through, and the one fields and games
+-- start with), a new one made from another, and each one's editor.
+--
+--   ‹ Keyboard
+--   Touch Keyboard
+--   LAYOUTS
+--   Standard                     ●  ›
+--   Full                         ●  ›
+--   …
+--   DEFAULTS
+--   Typing                 [Standard]
+--   Games                    [Gaming]
+--   Show for Games                  ●
+--
+-- The editor shows the layout as it is drawn, at the tablet's width; a
+-- key tapped in it is the one changed below: what it shows, what it does
+-- (a character, a key, keys pressed together, a sequence of them, or one
+-- of the keyboard's own), how wide it is, and its accents. A pad's keys
+-- are placed on the screen and sized instead. Nothing is kept until it
+-- is saved: the file is the window manager's to read
+-- (`TouchLayouts`).
+
+import shine
+from uikit import *
+from "wmapi" import SystemLook, TouchLayout, TouchLayouts, TouchSettings, TouchKey, TouchRow, TouchPage, TouchFrame
+from theme import Style
+from views import BackLink, Field, Group, PaneTitle, Row, RowButton, Said, Segmented, SliderControl
+
+export class TouchKeyboardPane extends View
+  -- The way back to the Keyboard pane; none where this is the pane (a
+  -- tablet with no keyboard plugged in).
+  back: Action?
+
+  -- The layout being edited, a copy, and the name it was opened with;
+  -- the page shown, and the key chosen in it (its row and place, a pad's
+  -- by place alone).
+  static editing: TouchLayout? = nil
+  static editingName: string = ""
+  static page: string = ""
+  static row: integer = 0
+  static index: integer = 0
+
+  -- What a key's action can be, and what each is called.
+  static kinds: table<string> = {"text", "key", "keys", "macro", "special"}
+  static kindNames: table<string> = {"Character", "Key", "Shortcut", "Sequence", "Special"}
+
+  -- The keys a key can press, by the names the apps get.
+  static keyNames: table<string> = {
+    "escape", "return", "tab", "backspace", "delete", "insert", "space",
+    "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
+    "lshift", "lctrl", "lalt", "lwin",
+    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+    "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
+    "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+  }
+
+  fn init(back: Action? = nil, key: string? = nil)
+    self.super(key)
+    self.back = back
+  end
+
+  fn body(context: BuildContext) -> View
+    -- Bumped to build again after a change kept here, not in a state.
+    local tick = context.state("tick", 0)
+    local again = fn()
+      tick.set(tick.int(0) + 1)
+    end
+    if TouchKeyboardPane.editing != nil then
+      return self.editor(context, again)
+    end
+    return self.list(context, again)
+  end
+
+  -- ---- the list --------------------------------------------------
+
+  local fn list(context: BuildContext, again: Action) -> View
+    local layouts = TouchLayouts.all()
+    local settings = TouchLayouts.settings()
+    local newName = context.state("newName", "")
+    local startFrom = context.state("from", "Standard")
+    local save = fn()
+      TouchLayouts.saveSettings(settings)
+      again()
+    end
+
+    local rows: table<View> = {}
+    local names: table<string> = {}
+    local keyNames: table<string> = {}
+    for layout in layouts do
+      Table.insert(names, layout.name)
+      if not layout.pad() then
+        Table.insert(keyNames, layout.name)
+      end
+      local name = layout.name
+      local on = TouchKeyboardPane.has(settings.shown, name)
+      local toggle = Toggle(value: on, onChanged: fn(yes: boolean)
+        local next: table<string> = {}
+        for other in layouts do
+          local kept = TouchKeyboardPane.has(settings.shown, other.name)
+          if other.name == name then
+            kept = yes
+          end
+          if kept then
+            Table.insert(next, other.name)
+          end
+        end
+        settings.shown = next
+        save()
+      end)
+      local open = fn()
+        TouchKeyboardPane.open(layout)
+        again()
+      end
+      local said = "Keys"
+      if layout.pad() then
+        said = "Game Pad"
+      end
+      if layout.builtIn and TouchLayouts.changed(name) then
+        said ..= ", Edited"
+      end
+      Table.insert(rows, TouchKeyboardPane.layoutRow(name, said, toggle, open))
+    end
+
+    local typing = Picker(value: settings.typing, options: keyNames, width: 160.0, onChanged: fn(name: string)
+      settings.typing = name
+      save()
+    end)
+    local games = Picker(value: settings.games, options: names, width: 160.0, onChanged: fn(name: string)
+      settings.games = name
+      save()
+    end)
+    local auto = Toggle(value: settings.gamesPad, onChanged: fn(yes: boolean)
+      settings.gamesPad = yes
+      save()
+    end)
+
+    local create = fn()
+      local wanted = String.trim(newName.text(""))
+      if wanted == "" or TouchLayouts.named(wanted) != nil then
+        return
+      end
+      local base = TouchLayouts.named(startFrom.text("Standard")) ?? TouchLayouts.builtIns()[1]!
+      local made = base.copy(wanted)
+      made.builtIn = false
+      TouchLayouts.save(made)
+      if not TouchKeyboardPane.has(settings.shown, wanted) then
+        Table.insert(settings.shown, wanted)
+        TouchLayouts.saveSettings(settings)
+      end
+      newName.set("")
+      TouchKeyboardPane.open(made)
+      again()
+    end
+    local taken = TouchLayouts.named(String.trim(newName.text(""))) != nil
+    local makeRows: table<View> = {
+      Row("Name", Field(newName.text(""), "New Layout", fn(text: string)
+        newName.set(text)
+      end, wide: 160.0)),
+      Row("Start From", Picker(value: startFrom.text("Standard"), options: names, width: 160.0, onChanged: fn(name: string)
+        startFrom.set(name)
+      end)),
+      Row("", RowButton("Create", create)),
+    }
+
+    local items: table<View> = {}
+    if self.back != nil then
+      Table.insert(items, TouchKeyboardPane.backRow("Keyboard", self.back!))
+      Table.insert(items, PaneTitle("Touch Keyboard"))
+    else
+      Table.insert(items, PaneTitle("Keyboard"))
+    end
+    local rest: table<View> = {
+      Group("Layouts", rows),
+      Said.note("Tap the globe key on the keyboard to switch between the layouts that are on. Each app keeps the last layout used with it."),
+      Group("Defaults", {
+        Row("Typing", typing),
+        Row("Games", games),
+        Row("Show for Games", auto),
+      }),
+      Said.note("The games layout appears when a game opens and no keyboard is connected. Hide it with its keyboard key, and show it again with the keyboard button."),
+      Group("New Layout", makeRows),
+    }
+    for view in rest do
+      Table.insert(items, view)
+    end
+    if taken then
+      Table.insert(items, Said.note("A layout with this name already exists."))
+    end
+    local column = VStack(alignment: StackAlignment.Fill, spacing: 18.0, children: items)
+    return ScrollView(child: column.padding(insets: EdgeInsets.only(right: 8.0)))
+  end
+
+  static fn has(names: table<string>, name: string) -> boolean
+    for other in names do
+      if other == name then
+        return true
+      end
+    end
+    return false
+  end
+
+  static fn layoutRow(name: string, said: string, toggle: View, open: Action) -> View
+    local text = GestureArea(child: HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      Text(name).font(13.0).foregroundStyle(Style.text).lineLimit(1)
+      Text(said).font(12.0).foregroundStyle(Style.dimText).lineLimit(1)
+      Spacer()
+    end, onTap: open)
+    local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      text.expanded()
+      show(toggle)
+      show(GestureArea(child: Text("›").font(16.0).foregroundStyle(Style.dimText), onTap: open))
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 7.0)
+    return row.padding(insets: inset).frame(minHeight: Style.rowHeight)
+  end
+
+  static fn backRow(to: string, back: Action) -> View
+    return BackLink(to, back)
+  end
+
+  static fn open(layout: TouchLayout) -> nil
+    BackLink.inside(true)
+    local copy = layout.copy(layout.name)
+    copy.builtIn = layout.builtIn
+    TouchKeyboardPane.editing = copy
+    TouchKeyboardPane.editingName = layout.name
+    TouchKeyboardPane.page = ""
+    if #copy.pages > 0 then
+      TouchKeyboardPane.page = copy.pages[1]!.name
+    end
+    TouchKeyboardPane.row = 0
+    TouchKeyboardPane.index = 0
+  end
+
+  -- ---- the editor ------------------------------------------------
+
+  -- The key chosen, if any.
+  static fn chosen() -> TouchKey?
+    local layout = TouchKeyboardPane.editing
+    if layout == nil then
+      return nil
+    end
+    local page = layout!.page(TouchKeyboardPane.page)
+    if layout!.pad() then
+      return page.keys[TouchKeyboardPane.index]
+    end
+    if TouchKeyboardPane.row < 1 or TouchKeyboardPane.row > #page.rows then
+      return nil
+    end
+    return page.rows[TouchKeyboardPane.row]!.keys[TouchKeyboardPane.index]
+  end
+
+  local fn editor(context: BuildContext, again: Action) -> View
+    local layout = TouchKeyboardPane.editing!
+    local page = layout.page(TouchKeyboardPane.page)
+    local name = context.state("name", layout.name)
+    local note = context.state("note", "")
+    local close = fn()
+      TouchKeyboardPane.editing = nil
+      -- Back at the list: the pane's own page still, where Keyboard
+      -- opened it.
+      BackLink.inside(self.back != nil)
+      note.set("")
+      name.set("")
+      again()
+    end
+
+    local items: table<View> = {
+      TouchKeyboardPane.backRow("Touch Keyboard", close),
+      PaneTitle(layout.name),
+      TouchPreview(layout, page, TouchKeyboardPane.row, TouchKeyboardPane.index, fn(row: integer, index: integer)
+        TouchKeyboardPane.row = row
+        TouchKeyboardPane.index = index
+        again()
+      end, key: "preview"),
+    }
+
+    -- The layout's own: its name, its keys' height or a pad's opacity,
+    -- its pages.
+    local layoutRows: table<View> = {
+      Row("Name", Field(name.text(layout.name), "Name", fn(text: string)
+        name.set(text)
+      end, wide: 180.0)),
+    }
+    if layout.pad() then
+      Table.insert(layoutRows, Row("Opacity", SliderControl(layout.opacity * 100.0, 10.0, 100.0, 5.0, "%", fn(v: float)
+        layout.opacity = v / 100.0
+        again()
+      end)))
+    else
+      Table.insert(layoutRows, Row("Key Height", SliderControl(layout.height, 30.0, 70.0, 1.0, " pt", fn(v: float)
+        layout.height = v
+        again()
+      end, said: 48.0)))
+      local pageNames: table<string> = {}
+      for p in layout.pages do
+        Table.insert(pageNames, p.name)
+      end
+      Table.insert(layoutRows, Row("Page", Segmented(pageNames, pageNames, page.name, fn(chosen: string)
+        TouchKeyboardPane.page = chosen
+        TouchKeyboardPane.row = 0
+        TouchKeyboardPane.index = 0
+        again()
+      end)))
+      Table.insert(layoutRows, Row("", HStack(spacing: 8.0) do
+        show(RowButton("Add Page", fn()
+          local made = TouchPage("page" .. tostring(#layout.pages + 1))
+          made.rows = {TouchRow({TouchKey("a", "text:a")})}
+          Table.insert(layout.pages, made)
+          TouchKeyboardPane.page = made.name
+          again()
+        end))
+        if #layout.pages > 1 then
+          show(RowButton("Delete Page", fn()
+            local rest: table<TouchPage> = {}
+            for p in layout.pages do
+              if p.name != page.name then
+                Table.insert(rest, p)
+              end
+            end
+            layout.pages = rest
+            TouchKeyboardPane.page = rest[1]!.name
+            TouchKeyboardPane.row = 0
+            again()
+          end))
+        end
+        show(RowButton("Add Row", fn()
+          Table.insert(page.rows, TouchRow({TouchKey("a", "text:a")}))
+          TouchKeyboardPane.row = #page.rows
+          TouchKeyboardPane.index = 1
+          again()
+        end))
+      end))
+    end
+    Table.insert(items, Group("Layout", layoutRows))
+
+    -- The key chosen.
+    local key = TouchKeyboardPane.chosen()
+    if key != nil then
+      Table.insert(items, Group("Key", self.keyRows(layout, page, key!, again)))
+    elseif layout.pad() then
+      Table.insert(items, Said.note("Tap a button in the preview to change it."))
+    else
+      Table.insert(items, Said.note("Tap a key in the preview to change it."))
+    end
+    if layout.pad() then
+      Table.insert(items, Row("", RowButton("Add Button", fn()
+        local made = TouchKey("B", "key:x")
+        made.x = 0.5
+        made.y = 0.5
+        made.size = 0.12
+        Table.insert(page.keys, made)
+        TouchKeyboardPane.index = #page.keys
+        again()
+      end)))
+    end
+
+    -- Kept, as it was, or taken away.
+    local save = fn()
+      local wanted = String.trim(name.text(layout.name))
+      if wanted == "" then
+        note.set("Enter a name.")
+        return
+      end
+      if wanted != TouchKeyboardPane.editingName and TouchLayouts.named(wanted) != nil then
+        note.set("A layout with this name already exists.")
+        return
+      end
+      if layout.builtIn and wanted != TouchKeyboardPane.editingName then
+        note.set("A built-in layout keeps its name. Create a new layout to rename it.")
+        return
+      end
+      if wanted != TouchKeyboardPane.editingName then
+        TouchLayouts.remove(TouchKeyboardPane.editingName)
+        TouchKeyboardPane.renamed(TouchKeyboardPane.editingName, wanted)
+      end
+      layout.name = wanted
+      TouchKeyboardPane.editingName = wanted
+      if TouchLayouts.save(layout) then
+        note.set("Saved.")
+      else
+        note.set("The layout couldn't be saved.")
+      end
+      again()
+    end
+    local buttons = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      if layout.builtIn then
+        show(Button(label: "Restore Default", onPressed: fn()
+          TouchLayouts.remove(layout.name)
+          for builtIn in TouchLayouts.builtIns() do
+            if builtIn.name == layout.name then
+              TouchKeyboardPane.open(builtIn)
+            end
+          end
+          note.set("")
+          again()
+        end))
+      else
+        show(Button(label: "Delete Layout", onPressed: fn()
+          TouchLayouts.remove(TouchKeyboardPane.editingName)
+          TouchKeyboardPane.renamed(TouchKeyboardPane.editingName, "")
+          close()
+        end))
+      end
+      Text(note.text("")).font(12.0).foregroundStyle(Style.dimText).lineLimit(1).expanded()
+      show(Button(label: "Save", onPressed: save))
+    end
+    Table.insert(items, buttons)
+    local column = VStack(alignment: StackAlignment.Fill, spacing: 18.0, children: items)
+    return ScrollView(child: column.padding(insets: EdgeInsets.only(right: 8.0)))
+  end
+
+  -- The settings told of a layout renamed (or deleted, `to` "").
+  static fn renamed(old: string, to: string) -> nil
+    local settings = TouchLayouts.settings()
+    local shown: table<string> = {}
+    for name in settings.shown do
+      if name != old then
+        Table.insert(shown, name)
+      elseif to != "" then
+        Table.insert(shown, to)
+      end
+    end
+    settings.shown = shown
+    if settings.typing == old then
+      settings.typing = to
+      if to == "" then
+        settings.typing = "Standard"
+      end
+    end
+    if settings.games == old then
+      settings.games = to
+      if to == "" then
+        settings.games = "Gaming"
+      end
+    end
+    TouchLayouts.saveSettings(settings)
+  end
+
+  -- What a key's action is called in the editor: its kind, the
+  -- keyboard's own all "special".
+  static fn kindOf(key: TouchKey) -> string
+    local kind = key.kind()
+    match kind
+      case "text" then return kind
+      case "key" then return kind
+      case "keys" then return kind
+      case "macro" then return kind
+      case "dpad" then return kind
+      case _ then return "special"
+    end
+  end
+
+  -- The keyboard's own actions, and what each is called.
+  static fn specials(layout: TouchLayout) -> table<table<string>>
+    local out: table<table<string>> = {
+      {"shift", "Shift"},
+      {"next", "Next Layout"},
+      {"hide", "Hide Keyboard"},
+      {"mod:ctrl", "Control"},
+      {"mod:alt", "Option (Alt)"},
+      {"mod:super", "Super"},
+    }
+    for p in layout.pages do
+      Table.insert(out, {"page:" .. p.name, "Page: " .. p.name})
+    end
+    return out
+  end
+
+  local fn keyRows(layout: TouchLayout, page: TouchPage, key: TouchKey, again: Action) -> table<View>
+    local rows: table<View> = {}
+    local kind = TouchKeyboardPane.kindOf(key)
+    local value = key.value()
+    Table.insert(rows, Row("Label", Field(key.label, "Label", fn(text: string)
+      key.label = text
+      again()
+    end, wide: 180.0, key: "label")))
+
+    local kinds = TouchKeyboardPane.kinds
+    local kindNames = TouchKeyboardPane.kindNames
+    if layout.pad() then
+      kinds = {"key", "keys", "macro", "dpad", "special"}
+      kindNames = {"Key", "Keys", "Sequence", "Arrows", "Special"}
+    end
+    Table.insert(rows, Row("Action", Segmented(kinds, kindNames, kind, fn(chosen: string)
+      match chosen
+        case "text" then key.action = "text:" .. key.label
+        case "key" then key.action = "key:space"
+        case "keys" then key.action = "keys:lctrl+c"
+        case "macro" then key.action = "macro:text:" .. key.label
+        case "dpad" then key.action = "dpad:up,down,left,right"
+        case _ then key.action = "next"
+      end
+      again()
+    end)))
+
+    match kind
+      case "text" then
+        Table.insert(rows, Row("Types", Field(value, "Character", fn(text: string)
+          key.action = "text:" .. text
+          again()
+        end, wide: 180.0, key: "types")))
+        Table.insert(rows, Row("With Shift", Field(key.shifted, "Automatic", fn(text: string)
+          key.shifted = text
+          again()
+        end, wide: 180.0, key: "shifted")))
+        Table.insert(rows, Row("When Held", Field(key.more, "Accents, separated by spaces", fn(text: string)
+          key.more = text
+          again()
+        end, wide: 180.0, key: "more")))
+      case "key" then
+        Table.insert(rows, Row("Presses", Picker(value: value, options: TouchKeyboardPane.keyNames, width: 180.0, onChanged: fn(name: string)
+          key.action = "key:" .. name
+          again()
+        end)))
+      case "keys" then
+        Table.insert(rows, Row("Presses", Field(value, "lctrl+c", fn(text: string)
+          key.action = "keys:" .. String.lower(String.trim(text))
+          again()
+        end, wide: 180.0, key: "keys")))
+      case "macro" then
+        Table.insert(rows, Row("Steps", Field(value, "text:Hi, key:return", fn(text: string)
+          key.action = "macro:" .. text
+          again()
+        end, wide: 220.0, key: "macro")))
+      case "dpad" then
+        Table.insert(rows, Row("Up, Down, Left, Right", Field(value, "up,down,left,right", fn(text: string)
+          key.action = "dpad:" .. String.lower(String.trim(text))
+          again()
+        end, wide: 180.0, key: "dpad")))
+      case _ then
+        local specials = TouchKeyboardPane.specials(layout)
+        local titles: table<string> = {}
+        local current = ""
+        for pair in specials do
+          Table.insert(titles, pair[2]!)
+          if pair[1]! == key.action then
+            current = pair[2]!
+          end
+        end
+        Table.insert(rows, Row("Does", Picker(value: current, options: titles, width: 180.0, onChanged: fn(title: string)
+          for pair in specials do
+            if pair[2]! == title then
+              key.action = pair[1]!
+            end
+          end
+          again()
+        end)))
+    end
+    if kind == "keys" then
+      Table.insert(rows, Said.note("Key names joined with +, such as lctrl+lshift+t."))
+    elseif kind == "macro" then
+      Table.insert(rows, Said.note("Steps separated by commas: text:…, key:…, keys:…+…, wait:milliseconds."))
+    end
+
+    if layout.pad() then
+      Table.insert(rows, Row("Across", SliderControl(key.x * 100.0, 0.0, 100.0, 1.0, "%", fn(v: float)
+        key.x = v / 100.0
+        again()
+      end)))
+      Table.insert(rows, Row("Down", SliderControl(key.y * 100.0, 0.0, 100.0, 1.0, "%", fn(v: float)
+        key.y = v / 100.0
+        again()
+      end)))
+      Table.insert(rows, Row("Size", SliderControl(key.size * 100.0, 4.0, 50.0, 1.0, "%", fn(v: float)
+        key.size = v / 100.0
+        again()
+      end)))
+      Table.insert(rows, Row("Round", Toggle(value: key.round, onChanged: fn(yes: boolean)
+        key.round = yes
+        again()
+      end)))
+      if not key.round then
+        Table.insert(rows, Row("Width", SliderControl(key.width, 0.5, 4.0, 0.1, "×", fn(v: float)
+          key.width = v
+          again()
+        end, format: "%.1f")))
+      end
+      Table.insert(rows, Row("", RowButton("Delete Button", fn()
+        Table.remove(page.keys, TouchKeyboardPane.index)
+        TouchKeyboardPane.index = 0
+        again()
+      end)))
+      return rows
+    end
+
+    Table.insert(rows, Row("Width", SliderControl(key.width, 0.5, 8.0, 0.1, "×", fn(v: float)
+      key.width = v
+      again()
+    end, format: "%.1f")))
+    local row = page.rows[TouchKeyboardPane.row]!
+    local at = TouchKeyboardPane.index
+    Table.insert(rows, Row("", HStack(spacing: 8.0) do
+      show(RowButton("◀︎", fn()
+        if at > 1 then
+          local other = row.keys[at - 1]!
+          row.keys[at - 1] = key
+          row.keys[at] = other
+          TouchKeyboardPane.index = at - 1
+          again()
+        end
+      end))
+      show(RowButton("▶︎", fn()
+        if at < #row.keys then
+          local other = row.keys[at + 1]!
+          row.keys[at + 1] = key
+          row.keys[at] = other
+          TouchKeyboardPane.index = at + 1
+          again()
+        end
+      end))
+      show(RowButton("Add Key", fn()
+        local made = TouchKey("a", "text:a")
+        Table.insert(row.keys, made, at + 1)
+        TouchKeyboardPane.index = at + 1
+        again()
+      end))
+      show(RowButton("Delete Key", fn()
+        Table.remove(row.keys, at)
+        if #row.keys == 0 then
+          Table.remove(page.rows, TouchKeyboardPane.row)
+          TouchKeyboardPane.row = 0
+        end
+        TouchKeyboardPane.index = 0
+        again()
+      end))
+    end))
+    return rows
+  end
+end
+
+-- The layout as it is drawn, a key tapped chosen. Keys are a tablet's
+-- width (800 points, upright), scaled to fit; a pad is on a screen the
+-- tablet's shape, on its side.
+export class TouchPreview extends View
+  layout: TouchLayout
+  page: TouchPage
+  row: integer
+  index: integer
+  onChosen: fn(integer, integer) -> nil
+
+  static wide: float = 533.0
+
+  fn init(layout: TouchLayout, page: TouchPage, row: integer, index: integer, onChosen: fn(integer, integer) -> nil, key: string? = nil)
+    self.super(key)
+    self.layout = layout
+    self.page = page
+    self.row = row
+    self.index = index
+    self.onChosen = onChosen
+  end
+
+  -- The size it is drawn at, and how much smaller than the tablet's.
+  local fn drawn(width: float) -> table<float>
+    if self.layout.pad() then
+      local h = TouchPreview.wide * 0.625
+      local scale = Math.min(width / TouchPreview.wide, 1.0)
+      return {TouchPreview.wide, h, scale}
+    end
+    local tall = self.layout.tall()
+    local scale = Math.min(width / TouchPreview.wide, 1.0)
+    return {TouchPreview.wide, tall, scale}
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local d = self.drawn(constraints.maxWidth)
+    return constraints.constrain(Size(constraints.maxWidth, d[2]! * d[3]!))
+  end
+
+  local fn frames() -> table<TouchFrame>
+    local d = self.drawn(TouchPreview.wide)
+    return self.layout.frames(self.page, d[1]!, d[2]!)
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    if event.kind != PointerKind.Down or not inside then
+      return inside
+    end
+    local d = self.drawn(el.size.width)
+    local scale = d[3]!
+    local offset = (el.size.width - d[1]! * scale) / 2.0
+    local lx = (x - offset) / scale
+    local ly = y / scale
+    for f in self.frames() do
+      if f.contains(lx, ly) then
+        self.onChosen(f.row, f.index)
+        return true
+      end
+    end
+    return true
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local d = self.drawn(el.size.width)
+    local scale = d[3]!
+    local offset = x + (el.size.width - d[1]! * scale) / 2.0
+    local pad = self.layout.pad()
+    -- The glass behind: the keyboard's, or the screen a pad is over.
+    if pad then
+      Graphics.setColor(0.22, 0.30, 0.42, 1.0)
+    else
+      Graphics.setColor(0.17, 0.17, 0.19, 1.0)
+    end
+    Graphics.rectangle("fill", offset, y, d[1]! * scale, d[2]! * scale, 10.0)
+    for f in self.frames() do
+      local key = f.key
+      local left = offset + f.left * scale
+      local top = y + f.top * scale
+      local w = f.width * scale
+      local h = f.height * scale
+      local chosen = f.row == self.row and f.index == self.index
+      if pad then
+        Graphics.setColor(0.0, 0.0, 0.0, self.layout.opacity * 0.7)
+        if key.round then
+          Graphics.circle("fill", left + w / 2.0, top + h / 2.0, w / 2.0)
+        else
+          Graphics.rectangle("fill", left, top, w, h, Math.min(h / 2.0, 8.0))
+        end
+        Graphics.setColor(1.0, 1.0, 1.0, Math.max(self.layout.opacity, 0.35))
+      elseif key.special() then
+        Graphics.setColor(1.0, 1.0, 1.0, 0.11)
+      else
+        Graphics.setColor(1.0, 1.0, 1.0, 0.26)
+      end
+      if not pad then
+        Graphics.rectangle("fill", left, top, w, h, 4.0)
+      end
+      if chosen then
+        Graphics.setColor(SystemLook.accent.r, SystemLook.accent.g, SystemLook.accent.b, 1.0)
+        Graphics.setLineWidth(2.0)
+        if pad and key.round then
+          Graphics.circle("line", left + w / 2.0, top + h / 2.0, w / 2.0)
+        else
+          Graphics.rectangle("line", left, top, w, h, 4.0)
+        end
+      elseif pad then
+        Graphics.setLineWidth(1.5)
+        if key.round then
+          Graphics.circle("line", left + w / 2.0, top + h / 2.0, w / 2.0)
+        else
+          Graphics.rectangle("line", left, top, w, h, Math.min(h / 2.0, 8.0))
+        end
+      end
+      local label = key.label
+      if key.kind() == "dpad" then
+        label = "✛"
+      end
+      TouchPreview.text(label, left + w / 2.0, top + h / 2.0, Math.clamp(h * 0.42, 8.0, 18.0))
+    end
+  end
+
+  static fn text(label: string, cx: float, cy: float, size: float) -> nil
+    if label == "" then
+      return
+    end
+    -- The globe, drawn as the keyboard draws it: the system's fonts have
+    -- no emoji.
+    if label == "🌐" then
+      local r = size * 0.5
+      Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+      Graphics.setLineWidth(1.5)
+      Graphics.circle("line", cx, cy, r)
+      Graphics.ellipse("line", cx, cy, r * 0.45, r)
+      Graphics.line(cx - r, cy, cx + r, cy)
+      Graphics.line(cx, cy - r, cx, cy + r)
+      return
+    end
+    local style = TextStyle(Color(1.0, 1.0, 1.0), size)
+    local measured = style.measure(label)
+    style.apply()
+    local scale = Display.scale()
+    Graphics.push()
+    Graphics.scale(1.0 / scale, 1.0 / scale)
+    Graphics.print(label, (cx - measured.width / 2.0) * scale, (cy - measured.height / 2.0) * scale)
+    Graphics.pop()
+  end
+end

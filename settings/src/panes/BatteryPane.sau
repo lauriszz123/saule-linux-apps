@@ -94,7 +94,7 @@ export class BatteryPane extends View
     )
     -- A tablet's button does what an iPad's does, whatever is chosen
     -- for a computer's.
-    if not machine.tablet() then
+    if not machine.tabletDevice() then
       Table.insert(buttons, Row("Power button", power))
     end
 
@@ -112,7 +112,7 @@ export class BatteryPane extends View
     if #buttons > 0 then
       Table.insert(items, Group("Buttons", buttons))
     end
-    if machine.tablet() then
+    if machine.tabletDevice() then
       Table.insert(items, Said.note("Press the power button to lock the tablet and turn off the screen. Press and hold it to turn the tablet off or restart it."))
     end
     return Said.pane(items)

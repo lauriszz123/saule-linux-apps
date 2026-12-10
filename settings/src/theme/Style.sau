@@ -26,15 +26,13 @@ export class Style
   static segment: Color = Color(1.0, 1.0, 1.0, 0.22)
 
   -- On a tablet (uikit's `Touch`), touch sizes, as iPad Settings has:
-  -- larger icons and rows, and the names kept beside the icons on a
-  -- tablet held upright.
+  -- larger icons and rows.
   static sidebarWidth: float = Touch.pick(204.0, 216.0)
-  -- In a window narrower than `narrowBelow` the sidebar is its icons
-  -- alone, this wide, and the pane has the rest: tiled three to a
-  -- screen, the names took the room the settings needed. A tablet held
-  -- upright (the Iconia's 533 points) is narrow too: with the names
-  -- beside the icons its pane had 280 points, and every row wrapped.
-  static sidebarIcons: float = Touch.pick(56.0, 64.0)
+  -- In a window narrower than `narrowBelow` the sidebar and the pane
+  -- are shown one at a time, as on an iPhone (`SettingsWindow`): tiled
+  -- three to a screen, or a tablet held upright (the Iconia's 533
+  -- points), side by side left the pane 280 points and every row
+  -- wrapped.
   static narrowBelow: float = Touch.pick(560.0, 600.0)
   static padding: float = 20.0
   static rowHeight: float = Touch.pick(40.0, 48.0)

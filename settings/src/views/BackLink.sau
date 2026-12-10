@@ -1,0 +1,41 @@
+-- The way back from a page to the one it was opened from: "‹ General",
+-- dim, at the top of the page; a finger's height to press on a tablet.
+
+from uikit import *
+from theme import Style
+
+export class BackLink extends View
+  to: string
+  go: Action
+
+  -- Whether the pane open is showing a page of its own, with its own
+  -- way back: the window's way back to the list of panes is not shown
+  -- then, only the nearest way back is. Said by the pane as it opens or
+  -- leaves the page (`inside`), and heard by the window (`onInside`),
+  -- to be built again before the frame is drawn.
+  static within: boolean = false
+  static onInside: Action = fn() end
+
+  static fn inside(on: boolean) -> nil
+    if on != BackLink.within then
+      BackLink.within = on
+      BackLink.onInside()
+    end
+  end
+
+  fn init(to: string, go: Action, key: string? = nil)
+    self.super(key)
+    self.to = to
+    self.go = go
+  end
+
+  fn body(context: BuildContext) -> View
+    local inset = EdgeInsets.symmetric(vertical: Touch.pick(2.0, 12.0))
+    local label = Text("‹  " .. self.to).font(13.0).foregroundStyle(Style.dimText)
+    local link = GestureArea(child: label.padding(insets: inset), onTap: self.go)
+    return HStack(alignment: StackAlignment.Center) do
+      show(link)
+      Spacer()
+    end
+  end
+end

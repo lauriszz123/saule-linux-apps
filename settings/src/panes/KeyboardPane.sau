@@ -16,11 +16,12 @@
 -- shortcut back as it was by default.
 
 from uikit import *
-from "wmapi" import KeyAction, KeyActions
+from "wmapi" import KeyAction, KeyActions, TouchLayouts
 from model import SystemSettings
 from theme import Style
-from views import Field, Group, PaneTitle, Row, RowButton, Said, Segmented, SliderControl
-from views import ShortcutField
+from views import BackLink, Field, Group, PaneTitle, Row, RowButton, Said, Segmented, SliderControl
+from views import ShortcutField, ChoiceRow
+from TouchKeyboardPane import TouchKeyboardPane
 
 export class KeyboardPane extends View
   settings: SystemSettings
@@ -38,6 +39,27 @@ export class KeyboardPane extends View
     local changed = self.changed
     -- The action being recorded, or ""; and what to say about the last
     -- keys typed, or "".
+    -- A touchscreen and no keyboard: the touch keyboard is the
+    -- keyboard, and the pane is its settings.
+    local keys = false
+    local screen = false
+    for device in settings.machine.devices do
+      if device.kind == "keyboard" then
+        keys = true
+      elseif device.kind == "touchscreen" then
+        screen = true
+      end
+    end
+    if screen and not keys then
+      return TouchKeyboardPane(key: "touchOnly")
+    end
+    local touch = context.state("touch", false)
+    if touch.flag(false) then
+      return TouchKeyboardPane(fn()
+        touch.set(false)
+        BackLink.inside(false)
+      end, key: "touch")
+    end
     local recording = context.state("recording", "")
     local note = context.state("note", "")
 
@@ -152,6 +174,14 @@ export class KeyboardPane extends View
       said: 56.0
     )
     Table.insert(groups, Group("Key Repeat", {Row("Key repeat rate", rate), Row("Delay until repeat", delay)}))
+    -- A tablet's: its touch keyboard's layouts and their editor.
+    if screen then
+      local count = tostring(#TouchLayouts.all()) .. " layouts"
+      Table.insert(groups, Group("Touch Keyboard", {ChoiceRow("Layouts", count, fn()
+        touch.set(true)
+        BackLink.inside(true)
+      end)}))
+    end
     local keyboards = Said.devices(settings.machine, "keyboard", "keyboard")
     if #keyboards > 0 then
       Table.insert(groups, Group("Keyboards", keyboards))

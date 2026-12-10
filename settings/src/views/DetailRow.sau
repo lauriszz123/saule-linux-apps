@@ -1,0 +1,33 @@
+-- A row with a second, dimmer line under its name (a version and a
+-- size), and a control at the right. However long the name, the control
+-- stays at the right: the words are cut short with an ellipsis instead.
+
+from uikit import *
+from theme import Style
+
+export class DetailRow extends View
+  title: string
+  detail: string
+  control: View
+
+  fn init(title: string, detail: string, control: View, key: string? = nil)
+    self.super(key)
+    self.title = title
+    self.detail = detail
+    self.control = control
+  end
+
+  fn body(context: BuildContext) -> View
+    local words = VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
+      Text(self.title).font(13.0).foregroundStyle(Style.text).lineLimit(1)
+      Text(self.detail).font(11.0).foregroundStyle(Style.dimText).lineLimit(1)
+    end
+    local control = self.control
+    local row = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
+      words.expanded()
+      show(control)
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 7.0)
+    return row.padding(insets: inset).frame(minHeight: Style.rowHeight)
+  end
+end

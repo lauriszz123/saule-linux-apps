@@ -16,7 +16,7 @@ from uikit import *
 from "wmapi" import Presets
 from model import Pane, SystemSettings
 from theme import Style
-from views import PaneIcon, Sidebar
+from views import BackLink, PaneIcon, Sidebar
 from panes import AboutPane, AppearancePane, KeyboardPane, MousePane
 from panes import StoragePane
 from panes import OfflinePane
@@ -24,7 +24,7 @@ from panes import WallpaperPane
 from panes import WindowsPane
 from panes import DateTimePane, DisplaysPane, GeneralPane, NetworkPane
 from panes import BluetoothPane, PasswordPane, SoundPane, TrackpadPane
-from panes import BatteryPane, NotificationsPane, RegionPane, UpdatePane
+from panes import BatteryPane, NotificationsPane, ProgramUpdatesPane, RegionPane, UpdatePane
 from panes import WifiPane, LinuxAppsPane
 from "wmapi" import SystemLook
 from SettingsMenus import SettingsMenus
@@ -80,8 +80,12 @@ export class SettingsWindow extends View
       SettingsWindow.wanted = 0
       local pane: Pane? = Sidebar.every()[wanted]
       if pane != nil then
-        -- The pane's place, where the body keeps it (`context.state`).
+        -- The pane's place, where the body keeps it (`context.state`),
+        -- and the pane shown rather than the list, when they are one at
+        -- a time.
         bag.pane = wanted
+        bag.listing = false
+        BackLink.within = false
         SettingsWindow.arrive(self.settings, pane!)
         el.markNeedsBuild()
       end
@@ -93,8 +97,15 @@ export class SettingsWindow extends View
       bag.narrow = narrow
       el.markNeedsBuild()
     end
+    -- Asked more often while programs are checked for or installed, for
+    -- their progress to move.
+    local every = SettingsWindow.every
+    local packages = self.settings.machine.packagesState
+    if packages == "installing" or packages == "checking" then
+      every = 0.4
+    end
     local waited = ((bag.waited as float?) ?? 0.0) + dt
-    if waited < SettingsWindow.every then
+    if waited < every then
       bag.waited = waited
       return
     end
@@ -110,6 +121,10 @@ export class SettingsWindow extends View
     local panes = Sidebar.every()
     local revision = context.state("revision", 0)
     local opened = context.state("pane", self.first)
+    -- Narrow, the list of panes and a pane are one at a time (`stacked`):
+    -- whether it is the list that is shown.
+    -- Opened at a pane (Settings started for one), that pane.
+    local listing = context.state("listing", self.first == 0)
 
     -- The pane asked for, if the computer has what it is about; else
     -- the first the sidebar lists.
@@ -135,15 +150,37 @@ export class SettingsWindow extends View
           opened.set(i)
         end
       end
+      listing.set(false)
+      BackLink.inside(false)
       SettingsWindow.arrive(settings, pane)
     end
+    BackLink.onInside = refresh
 
     SettingsMenus.give(groups, open, openPane)
     local pane = self.pane(open, changed, refresh, openPane)
     local parent = open.parent()
+    -- Before the first tick has measured it, from the window: laid out
+    -- the first time as it stays.
+    local narrow = (context.data().scratch.narrow as boolean?) ?? (Display.width() < Style.narrowBelow)
     if parent != nil then
       pane = VStack(alignment: StackAlignment.Fill, spacing: 10.0) do
         SettingsWindow.back(parent!, openPane)
+        pane.expanded()
+      end
+    elseif narrow then
+      -- Back to the list, as iPhone's and a narrow iPad window's
+      -- Settings go back; not while the pane shows a page of its own,
+      -- which has its own way back. The stack stays either way, only
+      -- its first child changes: the pane keeps its place in the tree,
+      -- and with it the page it shows.
+      local way: View = Spacer().frame(height: 0.0)
+      if not BackLink.within then
+        way = BackLink("Settings", fn()
+          listing.set(true)
+        end).padding(insets: EdgeInsets.only(bottom: 10.0))
+      end
+      pane = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+        show(way)
         pane.expanded()
       end
     end
@@ -152,16 +189,18 @@ export class SettingsWindow extends View
     end
 
     local accent = Presets.find(Presets.accents, settings.options.accent)
-    local narrow = (context.data().scratch.narrow as boolean?) ?? false
-    local sidebarWidth = Style.sidebarWidth
-    local padding = Style.padding
-    if narrow then
-      sidebarWidth = Style.sidebarIcons
-      padding = Style.padding / 2.0
+    local layout: View = HStack(alignment: StackAlignment.Fill) do
+      Sidebar(open, machine, openPane).frame(width: Style.sidebarWidth)
+      pane.padding(Style.padding).expanded()
     end
-    local layout = HStack(alignment: StackAlignment.Fill) do
-      Sidebar(open, machine, openPane, narrow).frame(width: sidebarWidth)
-      pane.padding(padding).expanded()
+    -- Too narrow for both side by side (a tablet held upright, a window
+    -- tiled into a third): the list, its names and all, or the pane.
+    if narrow then
+      if listing.flag(true) and settings.connected() then
+        layout = Sidebar(open, machine, openPane, stacked: true)
+      else
+        layout = pane.padding(Style.padding / 2.0)
+      end
     end
     return Theme(
       data: Style.theme(SystemLook.accent),
@@ -182,18 +221,9 @@ export class SettingsWindow extends View
 
   -- The way back from a pane another opened: "‹ General".
   static fn back(parent: Pane, openPane: ValueChanged<Pane>) -> View
-    local label = Text("‹  " .. parent.title()).font(13.0)
-    local go = fn()
+    return BackLink(parent.title(), fn()
       openPane(parent)
-    end
-    local link = GestureArea(
-      child: label.foregroundStyle(Style.dimText),
-      onTap: go
-    )
-    return HStack(alignment: StackAlignment.Center) do
-      show(link)
-      Spacer()
-    end
+    end)
   end
 
   -- The view of the pane `open`.
@@ -243,7 +273,9 @@ export class SettingsWindow extends View
       case Pane.DateTime then
         pane = DateTimePane(settings, refresh, changed)
       case Pane.Update then
-        pane = UpdatePane(settings, refresh)
+        pane = UpdatePane(settings, refresh, openPane)
+      case Pane.ProgramUpdates then
+        pane = ProgramUpdatesPane(settings, refresh)
       case Pane.LinuxApps then
         pane = LinuxAppsPane(settings, changed)
       case Pane.About then nil

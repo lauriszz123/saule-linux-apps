@@ -45,6 +45,7 @@ export class PaneIcon extends View
       case Pane.Trackpad then PaneIcon.trackpad(x, y, s)
       case Pane.DateTime then PaneIcon.dateTime(x, y, s)
       case Pane.Update then PaneIcon.update(x, y, s)
+      case Pane.ProgramUpdates then PaneIcon.update(x, y, s)
       case Pane.LinuxApps then PaneIcon.linuxApps(x, y, s)
     end
   end
@@ -71,6 +72,7 @@ export class PaneIcon extends View
       case Pane.Trackpad then Color(0.52, 0.53, 0.58)
       case Pane.DateTime then Color(0.22, 0.56, 0.95)
       case Pane.Update then Color(0.52, 0.53, 0.58)
+      case Pane.ProgramUpdates then Color(0.52, 0.53, 0.58)
       case Pane.LinuxApps then Color(0.93, 0.55, 0.20)
     end
   end

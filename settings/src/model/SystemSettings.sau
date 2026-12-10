@@ -204,7 +204,18 @@ export class SystemSettings
       machine.version,
       machine.updateState,
       machine.updateDetail,
+      machine.packagesState,
+      machine.packagesDetail,
+      tostring(machine.packagesChecked),
+      machine.packagesStage,
+      machine.packagesNow,
+      tostring(machine.packagesStep),
+      tostring(machine.packagesPercent),
+      tostring(machine.packagesAllPercent),
     }
+    for update in machine.packageUpdates do
+      Table.insert(parts, update.name .. update.newVersion)
+    end
     for output in machine.outputs do
       Table.insert(parts, output.name .. tostring(output.chosen))
     end

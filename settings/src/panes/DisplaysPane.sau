@@ -154,7 +154,7 @@ export class DisplaysPane extends View
       )
       Table.insert(rows, Row("Dimmed brightness", how))
       -- A tablet only dims, as an iPad does.
-      if not machine.tablet() then
+      if not machine.tabletDevice() then
         local blur = Toggle(value: options.dimBlur, onChanged: fn(on: boolean)
           options.dimBlur = on
           changed()
@@ -164,10 +164,10 @@ export class DisplaysPane extends View
       local said = "Time is measured from the last keyboard or pointer activity."
       -- A tablet left alone turns its screen off and locks, password or
       -- not, as an iPad's Auto-Lock does.
-      if machine.tablet() then
+      if machine.tabletDevice() then
         said = "Time is measured from the last touch."
       end
-      if machine.tablet() or machine.hasPassword then
+      if machine.tabletDevice() or machine.hasPassword then
         local lock = Segmented(
           {"0", "120", "300", "600", "1800"},
           {"Never", "2 min", "5 min", "10 min", "30 min"},
@@ -178,7 +178,7 @@ export class DisplaysPane extends View
           end
         )
         local name = "Lock screen after"
-        if machine.tablet() then
+        if machine.tabletDevice() then
           name = "Auto-Lock"
         end
         Table.insert(rows, Row(name, lock))

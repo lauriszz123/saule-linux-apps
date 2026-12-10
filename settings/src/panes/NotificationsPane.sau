@@ -17,7 +17,7 @@
 from uikit import *
 from model import SystemSettings
 from theme import Style
-from views import Group, PaneTitle, Row, Said, Segmented
+from views import BackLink, Group, PaneTitle, Row, Said, Segmented
 
 export class NotificationsPane extends View
   settings: SystemSettings
@@ -44,6 +44,7 @@ export class NotificationsPane extends View
     if app.text("") != "" then
       return self.appPage(app.text(""), fn()
         app.set("")
+        BackLink.inside(false)
       end)
     end
     local options = self.settings.options
@@ -75,6 +76,7 @@ export class NotificationsPane extends View
     for name in self.settings.appNames() do
       Table.insert(apps, NotificationsPane.appRow(name, self.summary(name), fn()
         app.set(name)
+        BackLink.inside(true)
       end))
     end
     local items: table<View> = {
@@ -190,13 +192,6 @@ export class NotificationsPane extends View
 
   -- The way back to the list: "‹ Notifications".
   static fn backRow(back: Action) -> View
-    local link = GestureArea(
-      child: Text("‹  Notifications").font(13.0).foregroundStyle(Style.dimText),
-      onTap: back
-    )
-    return HStack(alignment: StackAlignment.Center) do
-      show(link)
-      Spacer()
-    end
+    return BackLink("Notifications", back)
   end
 end

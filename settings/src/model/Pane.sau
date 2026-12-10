@@ -2,8 +2,8 @@
 -- does (see `Sidebar.groups`), and only those the computer has something
 -- for: no Trackpad on a computer without one.
 --
--- The last three are not in the sidebar: General opens them, and they
--- lead back to it.
+-- The last ones are not in the sidebar: General opens them, and they
+-- lead back to it; Program Updates is opened from Software Update.
 
 export enum Pane
   Wifi,
@@ -26,7 +26,8 @@ export enum Pane
   DateTime,
   Update,
   Region,
-  LinuxApps
+  LinuxApps,
+  ProgramUpdates
 
   fn title() -> string
     return match self
@@ -51,6 +52,7 @@ export enum Pane
       case Pane.DateTime then "Date & Time"
       case Pane.Update then "Software Update"
       case Pane.LinuxApps then "Linux Apps"
+      case Pane.ProgramUpdates then "Program Updates"
     end
   end
 
@@ -68,6 +70,8 @@ export enum Pane
         return Pane.General
       case Pane.Region then
         return Pane.General
+      case Pane.ProgramUpdates then
+        return Pane.Update
       case _ then
         return nil
     end

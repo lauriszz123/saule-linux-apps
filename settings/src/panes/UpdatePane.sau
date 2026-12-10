@@ -9,25 +9,34 @@
 --
 -- Only an update signed by the system's maker is taken: the system
 -- checks before it writes anything, and says so when one isn't.
+--
+-- Under it, the programs installed (pkg's packages, from Ubuntu's
+-- archive): looked for newer versions of on the internet when asked
+-- ("Check for Updates"), how many were found, and a button that installs
+-- them; which of them, on a pane of its own (`ProgramUpdatesPane`), all
+-- of them to begin with. While they install, how far along it is. Done
+-- by the system, as root (saule-linux's system/src/packages.rs).
 
 from uikit import *
-from "wmapi" import MachineInfo, WmSettings
-from model import SystemSettings
+from "wmapi" import MachineInfo, PackageUpdate, WmSettings
+from model import Pane, SystemSettings
 from theme import Style
-from views import Group, PaneTitle, Row, RowButton, Said
+from views import ChoiceRow, Group, InstallProgress, PaneTitle, Row, RowButton, Said
 
 export class UpdatePane extends View
   settings: SystemSettings
   refresh: Action
+  openPane: ValueChanged<Pane>
 
   -- How often update files are looked for again, in seconds: a drive
   -- may just have been plugged in.
   static every: float = 2.0
 
-  fn init(settings: SystemSettings, refresh: Action, key: string? = nil)
+  fn init(settings: SystemSettings, refresh: Action, openPane: ValueChanged<Pane>, key: string? = nil)
     self.super(key)
     self.settings = settings
     self.refresh = refresh
+    self.openPane = openPane
   end
 
   -- It has a tick to run: see `View.ticks`.
@@ -134,6 +143,149 @@ export class UpdatePane extends View
   -- The file last asked to be installed, to say which is going in.
   static asked: string = ""
 
+  -- The program updates switched off, by name: left out of the next
+  -- install. Kept while Settings is open.
+  static skipped: table<string, boolean> = {}
+
+  -- How much there is to download, said shortly: "1.2 MB", "640 KB".
+  static fn size(bytes: integer) -> string
+    if bytes >= 1000000 then
+      return String.format("%.1f MB", (bytes as float) / 1000000.0)
+    end
+    return String.format("%d KB", Math.max(1, Math.floor((bytes as float) / 1000.0)))
+  end
+
+  -- When it last looked, said as Settings says times: "Today at 17:40",
+  -- or the date.
+  static fn checkedAt(seconds: integer) -> string
+    local day = Os.date("%Y-%m-%d", seconds)
+    local time = Os.date("%H:%M", seconds)
+    if day == Os.date("%Y-%m-%d") then
+      return "Today at " .. time
+    end
+    return Os.date("%-d %B", seconds) .. " at " .. time
+  end
+
+  -- Whether the update of `update` goes in with the next install:
+  -- switched on, or needed by what is installed (no version of it is).
+  static fn goes(update: PackageUpdate) -> boolean
+    return update.version == "" or not (UpdatePane.skipped[update.name] ?? false)
+  end
+
+  -- The names of the updates that go in with the next install.
+  static fn chosen(machine: MachineInfo) -> table<string>
+    local out: table<string> = {}
+    for update in machine.packageUpdates do
+      if UpdatePane.goes(update) then
+        Table.insert(out, update.name)
+      end
+    end
+    return out
+  end
+
+  -- "Install 3 Updates", "Install 1 Update".
+  static fn installWords(count: integer) -> string
+    if count == 1 then
+      return "Install 1 Update"
+    end
+    return "Install " .. tostring(count) .. " Updates"
+  end
+
+  -- The last row of the updates: how much there is to download, and the
+  -- button that installs the ones switched on.
+  static fn installRow(settings: SystemSettings, refresh: Action) -> View
+    local machine = settings.machine
+    local chosen = UpdatePane.chosen(machine)
+    if #chosen == 0 then
+      return Row("No updates selected", Said(""))
+    end
+    local total = 0
+    for update in machine.packageUpdates do
+      if UpdatePane.goes(update) then
+        total += update.bytes
+      end
+    end
+    local install = RowButton(UpdatePane.installWords(#chosen), fn()
+      settings.tell(fn(wm: WmSettings)
+        wm.upgradePackages(chosen)
+      end)
+      refresh()
+    end)
+    return Row(UpdatePane.size(total) .. " to download", install)
+  end
+
+  -- What is chosen of the updates, said shortly: "All", "3 of 12", "None".
+  static fn chosenSaid(machine: MachineInfo) -> string
+    local count = #UpdatePane.chosen(machine)
+    local all = #machine.packageUpdates
+    if count == all then
+      return "All"
+    elseif count == 0 then
+      return "None"
+    end
+    return tostring(count) .. " of " .. tostring(all)
+  end
+
+  -- "12 updates available", "1 update available".
+  static fn available(count: integer) -> string
+    if count == 1 then
+      return "1 update available"
+    end
+    return tostring(count) .. " updates available"
+  end
+
+  -- The note under the programs: what went wrong, or what they are.
+  static fn programsNote(machine: MachineInfo) -> View
+    if machine.packagesState == "failed" then
+      return Said.note(machine.packagesDetail, warning: true)
+    elseif machine.packagesState == "installing" then
+      return Said.note("Programs being updated may need to be reopened.")
+    end
+    return Said.note("Programs installed with pkg are updated from the internet.")
+  end
+
+  -- The programs installed: looking for their newer versions, how many
+  -- there are, and installing them. Which of them is chosen on a pane of
+  -- its own (`ProgramUpdatesPane`), not listed here.
+  static fn programs(settings: SystemSettings, refresh: Action, openPane: ValueChanged<Pane>) -> table<View>
+    local machine = settings.machine
+    local state = machine.packagesState
+    local rows: table<View> = {}
+
+    if state == "installing" then
+      Table.insert(rows, InstallProgress(machine))
+    else
+      local said = "Never checked"
+      if machine.packagesChecked > 0 then
+        said = "Last checked " .. UpdatePane.checkedAt(machine.packagesChecked)
+      end
+      local check: View = Said("Checking…")
+      if state != "checking" then
+        check = RowButton("Check for Updates", fn()
+          settings.tell(fn(wm: WmSettings)
+            wm.checkPackages()
+          end)
+          refresh()
+        end)
+      end
+      Table.insert(rows, Row(said, check))
+
+      local count = #machine.packageUpdates
+      if state != "checking" then
+        if count > 0 then
+          local choose = fn()
+            openPane(Pane.ProgramUpdates)
+          end
+          Table.insert(rows, ChoiceRow(UpdatePane.available(count), UpdatePane.chosenSaid(machine), choose))
+          Table.insert(rows, UpdatePane.installRow(settings, refresh))
+        elseif machine.packagesChecked > 0 then
+          Table.insert(rows, Row("All programs are up to date", Said("")))
+        end
+      end
+    end
+    return {Group("Programs", rows), UpdatePane.programsNote(machine)}
+  end
+
   -- Where a file is, said shortly: the drive's name, or "Downloads".
   static fn whereIs(path: string) -> string
     local parts = String.split(path, "/")
@@ -144,14 +296,14 @@ export class UpdatePane extends View
   end
 
   static fn thing(machine: MachineInfo) -> string
-    if machine.tablet() then
+    if machine.tabletDevice() then
       return "tablet"
     end
     return "computer"
   end
 
   static fn heading(machine: MachineInfo) -> string
-    if machine.tablet() then
+    if machine.tabletDevice() then
       return "This Tablet"
     end
     return "This Computer"
@@ -229,6 +381,9 @@ export class UpdatePane extends View
         "Updates are files ending in “.update”, on a USB drive or in Downloads. Documents and settings are preserved."
       )
     )
+    for item in UpdatePane.programs(settings, refresh, self.openPane) do
+      Table.insert(items, item)
+    end
     return Said.pane(items)
   end
 end

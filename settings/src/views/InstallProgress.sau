@@ -1,0 +1,65 @@
+-- How installing the programs' updates goes: all of it, as a bar and a
+-- percentage, and under it the one going in now, with its own.
+--
+-- Drawn only from what the machine says (`MachineInfo.packages…`), and
+-- with no animation of its own: it moves when Settings asks again.
+
+from uikit import *
+from "wmapi" import MachineInfo
+from theme import Style
+
+export class InstallProgress extends View
+  machine: MachineInfo
+
+  fn init(machine: MachineInfo, key: string? = nil)
+    self.super(key)
+    self.machine = machine
+  end
+
+  -- What it is doing now, said shortly.
+  static fn doing(machine: MachineInfo) -> string
+    local stage = machine.packagesStage
+    local name = machine.packagesNow
+    local count = ""
+    if machine.packagesSteps > 1 then
+      count = " · " .. tostring(machine.packagesStep) .. " of " .. tostring(machine.packagesSteps)
+    end
+    if stage == "downloading" and name != "" then
+      return "Downloading " .. name .. count
+    elseif stage == "installing" and name != "" then
+      return "Installing " .. name .. count
+    elseif stage == "finishing" then
+      return "Finishing…"
+    end
+    return "Preparing…"
+  end
+
+  fn body(context: BuildContext) -> View
+    local machine = self.machine
+    local all = Math.clamp((machine.packagesAllPercent as float) / 100.0, 0.0, 1.0)
+    local one = Math.clamp((machine.packagesPercent as float) / 100.0, 0.0, 1.0)
+    local stage = machine.packagesStage
+    local single = stage == "downloading" or stage == "installing"
+
+    local title = Text("Installing Updates").font(13.0).foregroundStyle(Style.text).lineLimit(1)
+    local percent = Text(tostring(machine.packagesAllPercent) .. "%").font(13.0).foregroundStyle(Style.dimText)
+    local now = Text(InstallProgress.doing(machine)).font(11.0).foregroundStyle(Style.dimText).lineLimit(1)
+    local nowPercent = Text("").font(11.0)
+    if single then
+      nowPercent = Text(tostring(machine.packagesPercent) .. "%").font(11.0).foregroundStyle(Style.dimText)
+    end
+    local column = VStack(alignment: StackAlignment.Fill, spacing: 6.0) do
+      HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+        title.expanded()
+        show(percent)
+      end
+      ProgressView(value: all, height: 6.0)
+      HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+        now.expanded()
+        show(nowPercent)
+      end
+      ProgressView(value: one, height: 3.0, color: Style.dimText)
+    end
+    return column.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 12.0))
+  end
+end

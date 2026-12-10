@@ -1,0 +1,32 @@
+-- A row that opens more of what it is about: its name at the left, how
+-- it stands now dim at the right, and a chevron. Tapping it goes.
+
+from uikit import *
+from theme import Style
+
+export class ChoiceRow extends View
+  label: string
+  value: string
+  onOpen: Action
+
+  fn init(label: string, value: string, onOpen: Action, key: string? = nil)
+    self.super(key)
+    self.label = label
+    self.value = value
+    self.onOpen = onOpen
+  end
+
+  fn body(context: BuildContext) -> View
+    local label = Text(self.label).font(13.0).foregroundStyle(Style.text).lineLimit(1)
+    local value = Text(self.value).font(13.0).foregroundStyle(Style.dimText).lineLimit(1)
+    local chevron = Text("›").font(16.0).foregroundStyle(Style.dimText)
+    local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      label.expanded()
+      show(value)
+      show(chevron)
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 7.0)
+    local area = row.padding(insets: inset).frame(minHeight: Style.rowHeight)
+    return GestureArea(child: area, onTap: self.onOpen)
+  end
+end
