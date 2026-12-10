@@ -548,7 +548,13 @@ export class Browser
           tab.keyed = false
         end
       case "fullscreen" then
-        self.fullscreen = parts[2] == "1"
+        local on = parts[2] == "1"
+        -- A video played full screen fills the screen, not only the
+        -- window: the window manager is asked for it, and back.
+        if on != self.fullscreen then
+          Window.setFullscreen(on)
+        end
+        self.fullscreen = on
       case "found" then
         self.found = (parts[2] as integer?) ?? 0
       case "downloaded" then
