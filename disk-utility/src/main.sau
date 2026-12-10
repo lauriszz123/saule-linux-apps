@@ -15,7 +15,7 @@ its `requests` folder, and it never erases a disk the system is on.
 ]]
 
 from uikit import *
-from "wmapi" import SystemLook
+from "wmapi" import SystemLook, WmApp
 from DiskApp import DiskApp
 
 class Main
@@ -23,6 +23,8 @@ class Main
     -- The desktop's look, now and whenever it changes.
     SystemLook.listen(fn()
     end)
+    -- The smallest its window is laid out at as it should be.
+    WmApp.minimumSize(480.0, 320.0)
     DiskApp().run()
   end
 end

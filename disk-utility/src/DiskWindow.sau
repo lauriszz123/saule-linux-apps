@@ -28,12 +28,13 @@ export class DiskWindow extends View
   static volumes: Volumes = Volumes()
 
   -- The window can be tiled into a strip of the screen at any moment:
-  -- below `narrowBelow` points wide the sidebar is narrower, and below
-  -- `bareBelow` it gives all its room to the volume chosen. On a tablet
-  -- the type is a fifth larger (uikit's `Touch`), and so is the room it
-  -- takes: an upright one (533 points) is narrow.
-  static narrowBelow: float = Touch.pick(520.0, 624.0)
-  static bareBelow: float = 360.0
+  -- below `narrowBelow` points wide there is no room for the disks and
+  -- the volume side by side, and one is shown at a time, as an iPhone's
+  -- lists are: the disks, the whole window wide, and a volume chosen
+  -- over them, with the way back. On a tablet the type is a fifth
+  -- larger (uikit's `Touch`), and so is the room it takes: an upright
+  -- one (533 points) is narrow.
+  static narrowBelow: float = Touch.pick(480.0, 624.0)
 
   fn init(key: string? = nil)
     self.super(key)
@@ -72,6 +73,8 @@ export class DiskWindow extends View
     end
     local chosen = context.state("chosen", "")
     local erasing = context.state("erasing", false)
+    -- In a narrow window, whether it is the disks that are shown.
+    local listing = context.state("listing", true)
     local refresh = fn()
       context.markNeedsBuild()
     end
@@ -88,9 +91,18 @@ export class DiskWindow extends View
     end
     local pick = fn(name: string)
       chosen.set(name)
+      listing.set(false)
     end
 
-    local side = DiskWindow.sidebar(volumes, device, pick)
+    -- Before the first tick has measured it, the window's width: laid
+    -- out the first time as it stays.
+    local measured = (context.data().scratch.width as float?) ?? 0.0
+    if measured <= 0.0 then
+      measured = Display.width()
+    end
+    local sideWidth = DiskWindow.sideWidth(measured)
+    local stacked = sideWidth == 0.0
+    local side = DiskWindow.sidebar(volumes, device, pick, stacked)
     local main: View = DiskWindow.empty()
     local volume = volumes.volume(device)
     if volume != nil then
@@ -99,12 +111,20 @@ export class DiskWindow extends View
       end, refresh)
     end
     local line = Spacer().frame(width: 1.0).background(SystemLook.hairline)
-    local sideWidth = DiskWindow.sideWidth((context.data().scratch.width as float?) ?? 0.0)
-    local row: View = main
+    local row: View = side
     if sideWidth > 0.0 then
       row = HStack(alignment: StackAlignment.Fill) do
         side.frame(width: sideWidth)
         show(line)
+        main.expanded()
+      end
+    elseif not listing.flag(true) or volume == nil then
+      local back = Text("‹  Disks").font(13.0).foregroundStyle(SystemLook.dimText)
+      local way = GestureArea(child: back.padding(insets: EdgeInsets.symmetric(horizontal: 18.0, vertical: Touch.pick(6.0, 12.0))), onTap: fn()
+        listing.set(true)
+      end)
+      row = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+        way.aligned(Alignment.centerLeft())
         main.expanded()
       end
     end
@@ -173,19 +193,19 @@ export class DiskWindow extends View
     end
   end
 
-  -- How wide the sidebar is in a window `width` wide; 0 for none.
+  -- How wide the sidebar is in a window `width` wide; 0 when the disks
+  -- and the volume are shown one at a time.
   static fn sideWidth(width: float) -> float
-    if width > 0.0 and width < DiskWindow.bareBelow then
-      return 0.0
-    end
     if width > 0.0 and width < DiskWindow.narrowBelow then
-      return 150.0
+      return 0.0
     end
     return 230.0
   end
 
   -- The disks, Internal then External, each with its volumes under it.
-  static fn sidebar(volumes: Volumes, chosen: string, pick: ValueChanged<string>) -> View
+  -- `stacked`: the whole window, a volume opened over it, as an iPhone's
+  -- lists are: none lit, each leading on (›).
+  static fn sidebar(volumes: Volumes, chosen: string, pick: ValueChanged<string>, stacked: boolean) -> View
     local rows: table<View> = {}
     for external in {false, true} do
       local heading = "Internal"
@@ -201,7 +221,7 @@ export class DiskWindow extends View
           end
           Table.insert(rows, DiskWindow.diskRow(disk))
           for volume in disk.volumes do
-            Table.insert(rows, DiskWindow.volumeRow(volume, volume.device == chosen, external, pick))
+            Table.insert(rows, DiskWindow.volumeRow(volume, volume.device == chosen and not stacked, stacked, pick))
           end
         end
       end
@@ -215,10 +235,10 @@ export class DiskWindow extends View
       DriveGlyph(disk.removable).frame(width: 18.0, height: 14.0)
       Text(disk.title()).font(13.0).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
     end
-    return row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0))
+    return row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: Touch.pick(4.0, 8.0)))
   end
 
-  static fn volumeRow(volume: Volume, lit: boolean, external: boolean, pick: ValueChanged<string>) -> View
+  static fn volumeRow(volume: Volume, lit: boolean, leads: boolean, pick: ValueChanged<string>) -> View
     local fill: Color? = nil
     local ink = SystemLook.text
     if lit then
@@ -230,8 +250,13 @@ export class DiskWindow extends View
       if volume.at == "" then
         Text("Not mounted").font(10.0).foregroundStyle(SystemLook.faintText)
       end
+      if leads then
+        Text("›").font(16.0).foregroundStyle(SystemLook.dimText)
+      end
     end
-    local shown = row.padding(insets: EdgeInsets.only(left: 34.0, right: 8.0, top: 4.0, bottom: 4.0)).background(fill, SystemLook.corner(6.0))
+    -- A finger's height on a touchscreen (44 points with the type).
+    local tall = Touch.pick(4.0, 11.0)
+    local shown = row.padding(insets: EdgeInsets.only(left: 34.0, right: 8.0, top: tall, bottom: tall)).background(fill, SystemLook.corner(6.0))
     local device = volume.device
     return GestureArea(child: shown, onTap: fn()
       pick(device)
