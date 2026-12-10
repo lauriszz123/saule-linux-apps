@@ -93,7 +93,9 @@ export class TaskWindow extends View
     local refresh = fn()
       revision.set(revision.int(0) + 1)
     end
-    local narrow = (context.data().scratch.narrow as boolean?) ?? false
+    -- Before the first tick has measured it, from the window: laid out
+    -- the first time as it stays.
+    local narrow = (context.data().scratch.narrow as boolean?) ?? (Display.width() < Look.narrowBelow)
 
     local said = listing.said()
     if said != "" then

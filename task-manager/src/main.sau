@@ -17,7 +17,7 @@ that program is missing, on another system, the window says so.
 
 from TaskManagerApp import TaskManagerApp
 from uikit import AppLoop
-from "wmapi" import SystemLook
+from "wmapi" import SystemLook, WmApp
 from views import Look
 
 class Main
@@ -31,6 +31,8 @@ class Main
     -- `AppLoop.partial`): a scrolled list, not the sidebar, the bars and
     -- the headings round it as well, every frame of the scroll.
     AppLoop.partial = true
+    -- The smallest its window is laid out at as it should be.
+    WmApp.minimumSize(420.0, 300.0)
     TaskManagerApp().run()
   end
 end
