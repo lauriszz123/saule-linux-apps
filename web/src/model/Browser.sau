@@ -141,8 +141,9 @@ export class Browser
     end
     -- The engine is a package of its own (saule-webkit), installed in
     -- the background after the system's first start or an update: asked
-    -- after again until it is there.
-    if not Os.exists(Browser.engine()) then
+    -- after again until it is there, and while a new one is on its way
+    -- (pages started on the one it replaces broke as it was replaced).
+    if not Os.exists(Browser.engine()) or Browser.engineComing() then
       if not self.waiting then
         self.waiting = true
         self.lookedAt = Os.clock()
@@ -157,7 +158,7 @@ export class Browser
     if Os.exists(Kept.folder() .. "/cpu") then
       Os.remove(Kept.folder() .. "/cpu")
     end
-    local held = Os.exists(Browser.held()) or Os.getenv("SAULE_WEB_CPU") == "1"
+    local held = Browser.heldNow() or Os.getenv("SAULE_WEB_CPU") == "1"
     local chip = Graphics.getRenderer()
     if not held and chip != "" and Os.exists("/dev/dri/renderD128") then
       node = "/dev/dri/renderD128"
@@ -194,9 +195,64 @@ export class Browser
     return true
   end
 
-  -- Where it is kept that frames from the GPU could not be shown.
+  -- Where it is kept that frames from the GPU could not be shown, and
+  -- with which engine (`engineMark`, the first line).
   static fn held() -> string
     return Kept.folder() .. "/cpu-2"
+  end
+
+  -- The engine as it is installed: its size and when it was written. A
+  -- new engine is another, and draws on the GPU again.
+  static fn engineMark() -> string
+    try
+      local info = Os.fsInfo(Browser.engine())
+      if info == nil then
+        return ""
+      end
+      return tostring(info!.size) .. " " .. tostring(info!.modifiedAt)
+    catch e: Error
+      return ""
+    end
+  end
+
+  -- Whether pages are to be drawn on the processor: frames from the GPU
+  -- could not be shown with the engine installed now. Kept for another
+  -- engine, the mark is let go of.
+  static fn heldNow() -> boolean
+    local file = Io.open(Browser.held(), IoMode.Read)
+    if file == nil then
+      return false
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    local first = String.split(text, "\n")[1] ?? ""
+    if first != "" and first == Browser.engineMark() then
+      return true
+    end
+    Os.remove(Browser.held())
+    return false
+  end
+
+  -- A new engine being installed by the system (after an update, see
+  -- saule-system's `tools`): what is installing is in the incoming
+  -- folder's index, where that can be read.
+  static fn engineComing() -> boolean
+    local state = Io.open("/run/saule/system/tools", IoMode.Read)
+    if state == nil then
+      return false
+    end
+    local said = state!.read("a") ?? ""
+    state!.close()
+    if not String.contains(said, "state\tinstalling") then
+      return false
+    end
+    local index = Io.open("/data/system/var/cache/pkg/incoming/index", IoMode.Read)
+    if index == nil then
+      return Os.exists("/data/system/var/cache/pkg/incoming/index")
+    end
+    local listed = index!.read("a") ?? ""
+    index!.close()
+    return String.contains(listed, "saule-webkit\t")
   end
 
   -- Frames from the GPU could not be shown: the processor draws them
@@ -205,7 +261,7 @@ export class Browser
     Os.mkdir(Kept.folder(), true)
     local file = Io.open(Browser.held(), IoMode.Write)
     if file != nil then
-      file!.write(why .. "\n")
+      file!.write(Browser.engineMark() .. "\n" .. why .. "\n")
       file!.close()
     end
     self.say("Pages will be drawn without the GPU after Web is reopened.")
@@ -217,7 +273,7 @@ export class Browser
     if self.waiting and Os.clock() - self.lookedAt > 3.0 then
       -- The page view asks for its page when drawn, once it is there.
       self.lookedAt = Os.clock()
-      if Os.exists(Browser.engine()) then
+      if Os.exists(Browser.engine()) and not Browser.engineComing() then
         self.waiting = false
         self.touch()
       end
