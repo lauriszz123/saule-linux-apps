@@ -7,6 +7,7 @@
 -- What could not be done is left in `notice`, for the window to say
 -- once.
 
+import shine
 from "fileskit" import Entry, FileOps, Folder, Places, Room, SortBy
 from Apps import Apps
 
@@ -19,8 +20,18 @@ export class Browser
   -- Whether the folder could be read at all.
   readable: boolean
 
-  -- The path of the one chosen, or "".
+  -- The path of the one chosen, or "": the one the keys move from, and
+  -- the one shown as the last picked.
   chosen: string
+  -- Everything picked, by path (true): the one chosen and, picked with
+  -- Ctrl or Shift held, or tapped in Select on a tablet, others with it.
+  -- What is copied, cut, duplicated or thrown away is all of them.
+  picked: table<string, boolean>
+  -- Where a Shift pick runs from: the one picked last without Shift.
+  anchor: string
+  -- A tablet's Select, as iPadOS Files has it: a tap picks or unpicks,
+  -- and opens nothing.
+  selecting: boolean
 
   -- Where it has been, and where Back was pressed from.
   local behind: table<string>
@@ -48,8 +59,11 @@ export class Browser
   -- The window is narrow: the sidebar is its icons alone.
   compact: boolean
 
-  -- What was copied or cut: its path, and whether pasting moves it.
-  carried: string
+  -- What was copied or cut: their paths, and whether pasting moves
+  -- them. The paths are put on the clipboard too, a line each: another
+  -- Files window pastes them, and a terminal or a text takes them as
+  -- text.
+  carried: table<string>
   cutting: boolean
 
   -- A question waiting for yes or no: "empty" (the Trash) or "remove"
@@ -81,6 +95,9 @@ export class Browser
     self.entries = {}
     self.readable = true
     self.chosen = ""
+    self.picked = {}
+    self.anchor = ""
+    self.selecting = false
     self.behind = {}
     self.ahead = {}
     self.by = SortBy.Name
@@ -93,7 +110,7 @@ export class Browser
     self.fresh = false
     self.width = 0.0
     self.compact = false
-    self.carried = ""
+    self.carried = {}
     self.cutting = false
     self.asking = ""
     self.notice = ""
@@ -155,8 +172,20 @@ export class Browser
     end
     Folder.sort(shown, self.by, self.ascending)
     self.entries = shown
+    -- What is no longer listed is no longer picked.
+    local still: table<string, boolean> = {}
+    for entry in shown do
+      if self.picked[entry.path] == true then
+        still[entry.path] = true
+      end
+    end
+    self.picked = still
     if self.entry(self.chosen) == nil then
       self.chosen = ""
+      local rest = self.pickedPaths()
+      if #rest > 0 then
+        self.chosen = rest[#rest]
+      end
     end
 
     local said: table<string> = {self.folder}
@@ -227,7 +256,7 @@ export class Browser
 
   local fn show(folder: string) -> nil
     self.folder = folder
-    self.chosen = ""
+    self.choose("")
     self.renaming = ""
     self.query = ""
     self.reload()
@@ -264,7 +293,7 @@ export class Browser
     local parent = Folder.parent(here)
     if parent != here then
       self.go(parent)
-      self.chosen = here
+      self.choose(here)
     end
   end
 
@@ -322,8 +351,9 @@ export class Browser
   end
 
   -- Choose the one `step` places after the one chosen (before, when
-  -- negative); with none chosen, the first or the last.
-  fn chooseBy(step: integer) -> nil
+  -- negative); with none chosen, the first or the last. With `extend`
+  -- (Shift held), everything from the anchor to it is picked.
+  fn chooseBy(step: integer, extend: boolean = false) -> nil
     local count = #self.entries
     if count == 0 then
       return
@@ -343,7 +373,102 @@ export class Browser
     else
       at = Math.clamp(at + step, 1, count)
     end
-    self.chosen = self.entries[at].path
+    if extend then
+      self.extendTo(self.entries[at].path)
+    else
+      self.choose(self.entries[at].path)
+    end
+  end
+
+  -- `path` alone picked and chosen ("" for nothing).
+  fn choose(path: string) -> nil
+    self.chosen = path
+    self.anchor = path
+    self.picked = {}
+    if path != "" then
+      self.picked[path] = true
+    end
+  end
+
+  fn isPicked(path: string) -> boolean
+    return self.picked[path] == true
+  end
+
+  -- `path` picked as well, or no longer (a click with Ctrl held, a tap in
+  -- Select).
+  fn toggle(path: string) -> nil
+    self.anchor = path
+    if self.isPicked(path) then
+      self.picked[path] = false
+      if self.chosen == path then
+        self.chosen = ""
+        local rest = self.pickedPaths()
+        if #rest > 0 then
+          self.chosen = rest[#rest]
+        end
+      end
+      return
+    end
+    self.picked[path] = true
+    self.chosen = path
+  end
+
+  -- Everything from the anchor to `path` picked, and nothing else (a
+  -- click with Shift held).
+  fn extendTo(path: string) -> nil
+    local first = self.indexOf(self.anchor)
+    local last = self.indexOf(path)
+    if first == 0 or last == 0 then
+      self.choose(path)
+      return
+    end
+    self.picked = {}
+    for i = Math.min(first, last), Math.max(first, last) do
+      self.picked[self.entries[i].path] = true
+    end
+    self.chosen = path
+  end
+
+  -- Everything listed picked (Ctrl+A, Select All).
+  fn pickAll() -> nil
+    self.picked = {}
+    for entry in self.entries do
+      self.picked[entry.path] = true
+    end
+    if self.chosen == "" and #self.entries > 0 then
+      self.chosen = self.entries[1].path
+      self.anchor = self.chosen
+    end
+  end
+
+  -- What is picked, in the order listed.
+  fn pickedPaths() -> table<string>
+    local out: table<string> = {}
+    for entry in self.entries do
+      if self.picked[entry.path] == true then
+        Table.insert(out, entry.path)
+      end
+    end
+    return out
+  end
+
+  -- Where `path` is in `entries`, from 1; 0 where it is not.
+  fn indexOf(path: string) -> integer
+    if path == "" then
+      return 0
+    end
+    for i = 1, #self.entries do
+      if self.entries[i].path == path then
+        return i
+      end
+    end
+    return 0
+  end
+
+  -- Into Select on a tablet, or out of it (nothing picked then).
+  fn setSelecting(on: boolean) -> nil
+    self.selecting = on
+    self.choose("")
   end
 
   -- Choose the first whose name starts with `letters`.
@@ -351,17 +476,25 @@ export class Browser
     local wanted = String.lower(letters)
     for entry in self.entries do
       if String.starts(String.lower(entry.name), wanted) then
-        self.chosen = entry.path
+        self.choose(entry.path)
         return
       end
     end
   end
 
-  -- Open `entry`: a folder is gone into, a text file opens in the
-  -- editor, and anything else has nothing here to open it.
+  -- Open `entry`: a folder is gone into, an app's package (a `.deb` or
+  -- an AppImage) opens in the App Store to be installed, a text file
+  -- opens in the editor, and anything else has nothing here to open it.
   fn open(entry: Entry) -> nil
     if entry.folder then
       self.go(entry.path)
+      return
+    end
+    local lower = String.lower(entry.name)
+    if String.ends(lower, ".deb") or String.ends(lower, ".appimage") then
+      if not Apps.open("app-store", entry.path) then
+        self.notice = "App Store could not be opened."
+      end
       return
     end
     if entry.previewed() then
@@ -413,7 +546,7 @@ export class Browser
     end
     self.query = ""
     self.reload()
-    self.chosen = path!
+    self.choose(path!)
     self.startRenaming()
     self.typed = ""
     self.fresh = true
@@ -450,63 +583,141 @@ export class Browser
     if problem != "" then
       self.notice = problem
     else
-      self.chosen = Folder.join(Folder.parent(path), String.trim(self.typed))
+      self.choose(Folder.join(Folder.parent(path), String.trim(self.typed)))
     end
     self.reload()
   end
 
+  -- Copy (or cut) everything picked: kept for `paste`, and put on the
+  -- clipboard as their paths, a line each.
   fn copy(cutting: boolean) -> nil
-    if self.chosen != "" then
-      self.carried = self.chosen
-      self.cutting = cutting
+    local paths = self.pickedPaths()
+    if #paths == 0 then
+      return
     end
+    self.carried = paths
+    self.cutting = cutting
+    Clipboard.set(String.join("\n", paths))
   end
 
-  -- Put what was copied or cut in this folder.
+  -- What a paste would put here: what was copied or cut in this window,
+  -- or, where the clipboard has been given something else since, the
+  -- files it names (copied from another window), a whole path a line.
+  fn toPaste() -> table<string>
+    local text = Clipboard.get()
+    if text == "" or text == String.join("\n", self.carried) then
+      return self.carried
+    end
+    local named: table<string> = {}
+    for line in String.split(text, "\n") do
+      local path = String.trim(line)
+      if path != "" then
+        if not String.starts(path, "/") or not Os.exists(path) then
+          return self.carried
+        end
+        Table.insert(named, path)
+      end
+    end
+    return named
+  end
+
+  fn canPaste() -> boolean
+    return not self.inTrash() and #self.toPaste() > 0
+  end
+
+  -- Put what was copied or cut in this folder: copied, or moved when it
+  -- was cut. What is pasted is picked.
   fn paste() -> nil
-    if self.carried == "" then
+    local paths = self.toPaste()
+    if #paths == 0 then
       return
     end
-    if not Os.exists(self.carried) then
-      self.notice = "The copied item no longer exists."
-      self.carried = ""
-      return
-    end
+    local moving = self.cutting and paths == self.carried
     local problem = ""
-    if self.cutting then
-      problem = FileOps.move(self.carried, self.folder)
-      self.carried = ""
-    else
-      problem = FileOps.copy(self.carried, self.folder)
+    local gone = 0
+    for path in paths do
+      if not Os.exists(path) then
+        gone += 1
+      else
+        local said = ""
+        if moving then
+          said = FileOps.move(path, self.folder)
+        else
+          said = FileOps.copy(path, self.folder)
+        end
+        if problem == "" then
+          problem = said
+        end
+      end
+    end
+    if moving then
+      self.carried = {}
+      self.cutting = false
+    end
+    if problem == "" and gone > 0 then
+      if gone == #paths then
+        problem = "The copied items no longer exist."
+      else
+        problem = "Some of the copied items no longer exist."
+      end
     end
     self.notice = problem
     self.reload()
     self.measure()
   end
 
+  -- A copy of each picked beside it: "name copy".
   fn duplicate() -> nil
-    if self.chosen != "" then
-      self.notice = FileOps.duplicate(self.chosen)
-      self.reload()
+    local paths = self.pickedPaths()
+    if #paths == 0 then
+      return
     end
+    local problem = ""
+    for path in paths do
+      local said = FileOps.duplicate(path)
+      if problem == "" then
+        problem = said
+      end
+    end
+    self.notice = problem
+    self.reload()
   end
 
-  -- Throw the one chosen away; in the Trash, ask before removing it
-  -- for good.
+  -- Throw everything picked away; in the Trash, ask before removing
+  -- them for good. The one after them is chosen next, as a Mac's Finder
+  -- does.
   fn trash() -> nil
-    if self.chosen == "" then
+    local paths = self.pickedPaths()
+    if #paths == 0 then
       return
     end
     if self.inTrash() then
       self.asking = "remove"
       return
     end
-    local at = self.chosen
-    self.chooseBy(1)
-    if self.chosen == at then
-      self.chooseBy(-1)
+    local next = ""
+    local last = self.indexOf(paths[#paths])
+    for i = last + 1, #self.entries do
+      if next == "" and not self.isPicked(self.entries[i].path) then
+        next = self.entries[i].path
+      end
     end
-    self.notice = FileOps.trash(at)
+    if next == "" then
+      for i = last - 1, 1, -1 do
+        if next == "" and not self.isPicked(self.entries[i].path) then
+          next = self.entries[i].path
+        end
+      end
+    end
+    local problem = ""
+    for path in paths do
+      local said = FileOps.trash(path)
+      if problem == "" then
+        problem = said
+      end
+    end
+    self.notice = problem
+    self.choose(next)
     self.reload()
   end
 
@@ -516,8 +727,13 @@ export class Browser
     self.asking = ""
     if asked == "empty" then
       self.notice = FileOps.emptyTrash()
-    elseif asked == "remove" and self.chosen != "" then
-      self.notice = FileOps.remove(self.chosen)
+    elseif asked == "remove" then
+      for path in self.pickedPaths() do
+        local said = FileOps.remove(path)
+        if self.notice == "" then
+          self.notice = said
+        end
+      end
     end
     self.reload()
     self.measure()

@@ -1,0 +1,83 @@
+-- Select on a tablet, along the foot of the folder as iPadOS Files has
+-- it: what can be done with everything picked, a word each, the one
+-- that throws away in red.
+--
+--   Select All      Duplicate   Copy   Cut      Delete
+
+from uikit import *
+from model import Browser
+from Look import Look
+from "wmapi" import SystemLook
+
+export class PickBar extends View
+  browser: Browser
+  refresh: Action
+
+  -- Tall enough for a finger, as iPadOS has its bars.
+  static height: float = 50.0
+
+  fn init(browser: Browser, refresh: Action, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.refresh = refresh
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local refresh = self.refresh
+    local any = #browser.pickedPaths() > 0
+    local every = any and #browser.pickedPaths() == #browser.entries
+    local word = fn(label: string, ink: Color, enabled: boolean, action: Action) -> View
+      local shown = ink
+      if not enabled then
+        shown = SystemLook.faintText
+      end
+      local text = Text(label).font(Look.buttonSize + 3.0).foregroundStyle(shown).lineLimit(1)
+      return GestureArea(
+        child: text.padding(insets: EdgeInsets.symmetric(horizontal: 10.0)).frame(height: PickBar.height),
+        onTap: fn()
+          if enabled then
+            action()
+            refresh()
+          end
+        end
+      )
+    end
+    local all = "Select All"
+    if every then
+      all = "Deselect All"
+    end
+    local away = "Delete"
+    if not browser.inTrash() then
+      away = "Move to Trash"
+    end
+    local row = HStack(alignment: StackAlignment.Center, spacing: 4.0) do
+      word(all, Look.accent, #browser.entries > 0, fn()
+        if every then
+          browser.choose("")
+        else
+          browser.pickAll()
+        end
+      end)
+      Spacer().expanded()
+      word("Duplicate", Look.accent, any and not browser.inTrash(), fn()
+        browser.duplicate()
+      end)
+      word("Copy", Look.accent, any, fn()
+        browser.copy(false)
+      end)
+      word("Cut", Look.accent, any, fn()
+        browser.copy(true)
+      end)
+      Spacer().expanded()
+      word(away, SystemLook.danger, any, fn()
+        browser.trash()
+      end)
+    end
+    local line = Spacer().frame(height: 1.0).background(Look.hairline)
+    return VStack(alignment: StackAlignment.Fill) do
+      show(line)
+      row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0)).frame(height: PickBar.height).background(Look.bar)
+    end
+  end
+end

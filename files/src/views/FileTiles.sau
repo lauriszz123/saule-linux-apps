@@ -6,6 +6,7 @@ from "fileskit" import Entry, FileIcon
 from model import Browser
 from Look import Look
 from Menus import Menus
+from Picks import Picks
 from NameField import NameField
 from "wmapi" import SystemLook
 
@@ -25,7 +26,7 @@ export class FileTile extends View
     local browser = self.browser
     local entry = self.entry
     local refresh = self.refresh
-    local chosen = browser.chosen == entry.path
+    local chosen = browser.isPicked(entry.path)
 
     local kind = "document"
     if entry.folder then
@@ -50,8 +51,15 @@ export class FileTile extends View
       name = NameField(browser, refresh, size: Look.detailSize)
     end
 
+    local pictured: View = icon
+    if browser.selecting then
+      pictured = ZStack(children: {
+        icon,
+        Positioned(right: 0.0, bottom: 0.0, child: Picks.mark(browser, entry, 22.0)),
+      })
+    end
     local tile = VStack(alignment: StackAlignment.Center, spacing: 4.0) do
-      show(icon)
+      show(pictured)
       show(name)
       Spacer()
     end
@@ -59,10 +67,7 @@ export class FileTile extends View
     local opened: Action? = nil
     if Look.tablet then
       opened = fn()
-        if browser.renaming == entry.path then
-          return
-        end
-        browser.open(entry)
+        Picks.tapped(browser, entry)
         refresh()
       end
     end
@@ -78,22 +83,24 @@ export class FileTile extends View
         if Look.tablet then
           return
         end
-        browser.chosen = entry.path
+        Picks.pressed(browser, entry)
         refresh()
       end,
       onDoubleTapAt: fn(x: float, y: float)
+        if browser.selecting or Picks.ctrl() or Picks.shift() then
+          return
+        end
         browser.open(entry)
         refresh()
       end,
       onSecondaryTapAt: fn(x: float, y: float)
         local origin = absoluteOf(context.element())
-        browser.chosen = entry.path
-        refresh()
+        local items = Picks.menu(browser, entry, refresh)
         showMenu(
           context,
           origin.dx + x,
           origin.dy + y,
-          items: Menus.forEntry(browser, entry, refresh)
+          items: items
         )
       end
     )
@@ -121,10 +128,7 @@ export class FileTiles extends View
     -- Everything a tile shows, said as one text: see `FileList`.
     local said = fn(i: integer) -> string
       local entry = entries[i]
-      local state = ""
-      if browser.chosen == entry.path then
-        state = "|chosen"
-      end
+      local state = Picks.stamp(browser, entry)
       if browser.renaming == entry.path then
         state = state .. "|" .. browser.typed .. "|" .. tostring(browser.fresh)
       end

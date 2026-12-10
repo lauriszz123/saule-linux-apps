@@ -41,7 +41,28 @@ export class FilesBar extends View
       browser.forward()
       refresh()
     end, enabled: browser.canGoForward(), size: arrows)
-    local title = Text(Places.title(browser.folder)).font(Look.buttonSize + 2.0)
+    local name = Places.title(browser.folder)
+    -- In Select, how many are picked, as iPadOS Files says it.
+    if browser.selecting then
+      local count = #browser.pickedPaths()
+      if count == 0 then
+        name = "Select Items"
+      elseif count == 1 then
+        name = "1 Item"
+      else
+        name = tostring(count) .. " Items"
+      end
+    end
+    local title = Text(name).font(Look.buttonSize + 2.0)
+    -- On a tablet, Select, then Done.
+    local selectLabel = "Select"
+    if browser.selecting then
+      selectLabel = "Done"
+    end
+    local select = BarButton(selectLabel, fn()
+      browser.setSelecting(not browser.selecting)
+      refresh()
+    end, on: browser.selecting, enabled: #browser.entries > 0 or browser.selecting, size: Look.buttonSize)
 
     local list = BarButton("List", fn()
       browser.layout = "list"
@@ -142,10 +163,13 @@ export class FilesBar extends View
       if roomy then
         show(action)
       end
-      if wide then
+      if wide and not browser.selecting then
         search.frame(width: searchWidth, height: Look.buttonSize + 14.0)
       end
       if Look.tablet then
+        show(select)
+      end
+      if Look.tablet and not browser.selecting then
         show(more)
       end
     end

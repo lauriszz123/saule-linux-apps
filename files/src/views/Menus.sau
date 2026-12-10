@@ -4,9 +4,11 @@
 from uikit import *
 from "fileskit" import Entry
 from model import Browser
+from Look import Look
 
 export class Menus
-  -- What can be done with `entry`.
+  -- What can be done with `entry`, or with everything picked where
+  -- more than it is (Copy 3 Items, as a Mac's Finder says it).
   static fn forEntry(browser: Browser, entry: Entry, refresh: Action) -> table<MenuItem>
     local done = fn(action: Action) -> Action
       return fn()
@@ -14,40 +16,53 @@ export class Menus
         refresh()
       end
     end
-    local items: table<MenuItem> = {
-      MenuItem("Open", done(fn()
+    local count = #browser.pickedPaths()
+    local many = ""
+    if count > 1 then
+      many = " " .. tostring(count) .. " Items"
+    end
+    local items: table<MenuItem> = {}
+    if count <= 1 then
+      Table.insert(items, MenuItem("Open", done(fn()
         browser.open(entry)
-      end)),
-    }
-    if entry.folder then
-      Table.insert(items, MenuItem("Open in Terminal", done(fn()
-        browser.openTerminal()
       end)))
-    elseif entry.previewed() and entry.text() then
-      -- What Preview shows and the editor can change: Markdown.
-      Table.insert(items, MenuItem("Open in Editor", done(fn()
-        browser.edit(entry)
+      if entry.folder then
+        Table.insert(items, MenuItem("Open in Terminal", done(fn()
+          browser.openTerminal()
+        end)))
+      elseif entry.previewed() and entry.text() then
+        -- What Preview shows and the editor can change: Markdown.
+        Table.insert(items, MenuItem("Open in Editor", done(fn()
+          browser.edit(entry)
+        end)))
+      end
+      Table.insert(items, MenuItem("Rename", done(fn()
+        browser.startRenaming()
       end)))
     end
-    Table.insert(items, MenuItem("Rename", done(fn()
-      browser.startRenaming()
-    end)))
-    Table.insert(items, MenuItem("Duplicate", done(fn()
+    Table.insert(items, MenuItem("Duplicate" .. many, done(fn()
       browser.duplicate()
     end)))
-    Table.insert(items, MenuItem("Copy", done(fn()
+    Table.insert(items, MenuItem("Copy" .. many, done(fn()
       browser.copy(false)
     end)))
-    Table.insert(items, MenuItem("Cut", done(fn()
+    Table.insert(items, MenuItem("Cut" .. many, done(fn()
       browser.copy(true)
     end)))
+    if Look.tablet and not browser.selecting then
+      Table.insert(items, MenuItem("Select", done(fn()
+        local path = entry.path
+        browser.setSelecting(true)
+        browser.toggle(path)
+      end)))
+    end
     local away = "Move to Trash"
     if browser.inTrash() then
       away = "Delete Immediately…"
     end
     Table.insert(items, MenuItem(away, done(fn()
       browser.trash()
-    end)))
+    end), destructive: true))
     return items
   end
 
@@ -69,9 +84,15 @@ export class Menus
       end), enabled: not browser.inTrash()),
       MenuItem("Paste", done(fn()
         browser.paste()
-      end), enabled: browser.carried != ""),
+      end), enabled: browser.canPaste()),
+      MenuItem("Select All", done(fn()
+        if Look.tablet then
+          browser.setSelecting(true)
+        end
+        browser.pickAll()
+      end), enabled: #browser.entries > 0),
       MenuItem("Open in Terminal", done(fn()
-        browser.chosen = ""
+        browser.choose("")
         browser.openTerminal()
       end)),
       MenuItem(hidden, done(fn()

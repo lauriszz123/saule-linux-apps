@@ -7,6 +7,7 @@ from "fileskit" import Entry, FileIcon, Said
 from model import Browser
 from Look import Look
 from Menus import Menus
+from Picks import Picks
 from NameField import NameField
 from ToolGlyph import ToolGlyph
 from "wmapi" import SystemLook
@@ -35,16 +36,20 @@ export class FileRow extends View
     local browser = self.browser
     local entry = self.entry
     local refresh = self.refresh
-    local chosen = browser.chosen == entry.path
+    local chosen = browser.isPicked(entry.path)
 
     local fill: Color? = nil
-    if chosen then
+    -- In Select, a picked row is tinted, its ring filled (`Picks.mark`),
+    -- as iPadOS Files shows it.
+    if chosen and browser.selecting then
+      fill = Look.accent.withAlpha(0.22)
+    elseif chosen then
       fill = Look.chosen
     elseif self.striped then
       fill = Look.stripe
     end
     local dim = Look.dimText
-    if chosen then
+    if chosen and not browser.selecting then
       dim = Look.text
     end
 
@@ -68,13 +73,12 @@ export class FileRow extends View
     -- computer's right click).
     local menu = fn(x: float, y: float)
       local origin = absoluteOf(context.element())
-      browser.chosen = entry.path
-      refresh()
+      local items = Picks.menu(browser, entry, refresh)
       showMenu(
         context,
         origin.dx + x,
         origin.dy + y,
-        items: Menus.forEntry(browser, entry, refresh)
+        items: items
       )
     end
     local glyph = Look.rowIcon - 4.0
@@ -91,6 +95,9 @@ export class FileRow extends View
     local right = Alignment.centerRight()
     local columns = Look.columns(browser.width)
     local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      if browser.selecting then
+        Picks.mark(browser, entry, Look.rowIcon - 6.0)
+      end
       FileIcon(kind).frame(width: Look.rowIcon, height: Look.rowIcon)
       name.expanded()
       if columns >= 2 then
@@ -102,7 +109,7 @@ export class FileRow extends View
       if columns >= 3 then
         kinded.lineLimit(1).frame(width: Look.kindWidth)
       end
-      if Look.tablet then
+      if Look.tablet and not browser.selecting then
         show(more)
       end
     end
@@ -111,15 +118,13 @@ export class FileRow extends View
       height: Look.rowHeight
     ).background(fill, SystemLook.corner(5.0))
 
-    -- On a tablet a tap opens it, as iPadOS Files does; on a computer a
-    -- click chooses it and a double click opens it.
+    -- On a tablet a tap opens it, as iPadOS Files does, or in Select
+    -- picks it; on a computer a click chooses it and a double click
+    -- opens it.
     local opened: Action? = nil
     if Look.tablet then
       opened = fn()
-        if browser.renaming == entry.path then
-          return
-        end
-        browser.open(entry)
+        Picks.tapped(browser, entry)
         refresh()
       end
     end
@@ -135,10 +140,13 @@ export class FileRow extends View
         if Look.tablet then
           return
         end
-        browser.chosen = entry.path
+        Picks.pressed(browser, entry)
         refresh()
       end,
       onDoubleTapAt: fn(x: float, y: float)
+        if browser.selecting or Picks.ctrl() or Picks.shift() then
+          return
+        end
         browser.open(entry)
         refresh()
       end,

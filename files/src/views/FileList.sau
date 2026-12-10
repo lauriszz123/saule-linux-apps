@@ -6,6 +6,7 @@ from uikit import *
 from "fileskit" import SortBy
 from model import Browser
 from Look import Look
+from Picks import Picks
 from FileRow import FileRow
 
 export class FileList extends View
@@ -32,10 +33,7 @@ export class FileList extends View
     local columns = Look.columns(browser.width)
     local said = fn(i: integer) -> string
       local entry = entries[i]
-      local state = "|" .. columns
-      if browser.chosen == entry.path then
-        state = state .. "|chosen"
-      end
+      local state = "|" .. columns .. Picks.stamp(browser, entry)
       if browser.renaming == entry.path then
         state = state .. "|" .. browser.typed .. "|" .. tostring(browser.fresh)
       end

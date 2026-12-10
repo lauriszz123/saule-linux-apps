@@ -5,6 +5,8 @@
 -- The keys, a Mac's with Ctrl where it has Command:
 --
 --   arrows                 the one chosen: the next, the one before
+--                          (with Shift, the ones between picked too)
+--   Ctrl+A                 pick everything
 --   a letter               the first whose name starts with it
 --   Enter                  rename the one chosen
 --   Ctrl+O, Ctrl+Down      open it
@@ -26,6 +28,7 @@ from uikit import *
 from "fileskit" import Drives, Places
 from model import Browser
 from Look import Look
+from PickBar import PickBar
 from Sidebar import Sidebar
 from PlaceList import PlaceList
 from FilesBar import FilesBar
@@ -57,6 +60,19 @@ export class FilesWindow extends View
   static stale: boolean = false
   static local notice: string = ""
   static local noticeAt: float = 0.0
+
+  -- How far the folder is from the window's left: past the sidebar, or
+  -- nothing where the sidebar comes over it (a tablet held upright).
+  static fn besideSidebar(browser: Browser) -> float
+    if Sidebar.overlay then
+      return 0.0
+    end
+    return Look.sidebar(browser.compact)
+  end
+
+  -- A pinch under way: how far it has gone, and when it last moved.
+  static pinch: float = 1.0
+  static pinchAt: float = -10.0
 
   fn init(browser: Browser, key: string? = nil)
     self.super(key)
@@ -95,17 +111,23 @@ export class FilesWindow extends View
     -- the window can be tiled into half the screen at any moment. On a
     -- tablet the sidebar keeps its names, and goes over the folder
     -- where the two do not fit side by side.
-    local compact = el.size.width > 0.0 and el.size.width < Look.narrowBelow
+    -- Before it is first laid out, the window's width: the first frame
+    -- drawn as it stays.
+    local wide = el.size.width
+    if wide <= 0.0 then
+      wide = Display.width()
+    end
+    local compact = wide > 0.0 and wide < Look.narrowBelow
     local overlay = false
     if Look.tablet then
       compact = false
-      overlay = el.size.width > 0.0 and el.size.width < Look.besideFrom
+      overlay = wide > 0.0 and wide < Look.besideFrom
     end
     local side = Look.sidebar(compact)
     if overlay then
       side = 0.0
     end
-    local width = Math.max(el.size.width - side, 1.0)
+    local width = Math.max(wide - side, 1.0)
     if width != browser.width or compact != browser.compact or overlay != Sidebar.overlay then
       if overlay != Sidebar.overlay then
         Sidebar.overlay = overlay
@@ -171,6 +193,17 @@ export class FilesWindow extends View
     if browser.layout == "icons" then
       content = FileTiles(browser, refresh)
     end
+    -- Nothing in it: said, in the middle, rather than an empty page.
+    if #browser.entries == 0 then
+      local nothing = "No Items"
+      if String.trim(browser.query) != "" then
+        nothing = "No Results"
+      end
+      content = ZStack(children: {
+        content,
+        Text(nothing).font(15.0).foregroundStyle(Look.dimText).centered(),
+      })
+    end
     -- A press on the folder's own space chooses nothing; a right click
     -- there brings the folder's menu.
     local space = GestureArea(
@@ -179,14 +212,42 @@ export class FilesWindow extends View
         if browser.renaming != "" then
           browser.finishRenaming()
         end
-        browser.chosen = ""
+        if not browser.selecting then
+          browser.choose("")
+        end
         refresh()
+      end,
+      -- A pinch over the icons sizes them; over the list, spread apart,
+      -- it shows icons, and drawn together, a list, as iPadOS Files does.
+      onZoom: fn(scale: float, x: float, y: float) -> boolean
+        -- The pinch so far: its steps come a little at a time.
+        local now = Os.clock()
+        if now - FilesWindow.pinchAt > 0.3 then
+          FilesWindow.pinch = 1.0
+        end
+        FilesWindow.pinchAt = now
+        FilesWindow.pinch = FilesWindow.pinch * scale
+        if browser.layout == "icons" then
+          if FilesWindow.pinch < 0.8 and Look.tileIcon <= 36.5 then
+            browser.layout = "list"
+            FilesWindow.pinch = 1.0
+          elseif not Look.pinchTiles(scale) then
+            return true
+          end
+        elseif FilesWindow.pinch > 1.25 then
+          browser.layout = "icons"
+          FilesWindow.pinch = 1.0
+        else
+          return true
+        end
+        refresh()
+        return true
       end,
       onSecondaryTapAt: fn(x: float, y: float)
         local origin = absoluteOf(context.element())
         showMenu(
           context,
-          origin.dx + Look.sidebar(browser.compact) + x,
+          origin.dx + FilesWindow.besideSidebar(browser) + x,
           origin.dy + Look.barHeight + 1.0 + y,
           items: Menus.forFolder(browser, refresh),
           width: 200.0
@@ -199,7 +260,11 @@ export class FilesWindow extends View
       FilesBar(browser, refresh)
       show(line)
       space.expanded()
-      PathBar(browser, FilesWindow.notice, refresh)
+      if browser.selecting then
+        PickBar(browser, refresh)
+      else
+        PathBar(browser, FilesWindow.notice, refresh)
+      end
       -- On a tablet nothing is kept under the line along its foot.
       if Look.tablet then
         Spacer().frame(height: DeviceForm.homeBar).background(Look.bar)
@@ -335,6 +400,7 @@ export class FilesWindow extends View
         case "up" then browser.up()
         case "[" then browser.back()
         case "]" then browser.forward()
+        case "a" then browser.pickAll()
         case "c" then browser.copy(false)
         case "x" then browser.copy(true)
         case "v" then browser.paste()
@@ -355,14 +421,18 @@ export class FilesWindow extends View
       return false
     end
     match key
-      case "up" then browser.chooseBy(-1)
-      case "left" then browser.chooseBy(-1)
-      case "down" then browser.chooseBy(1)
-      case "right" then browser.chooseBy(1)
+      case "up" then browser.chooseBy(-1, e.shift)
+      case "left" then browser.chooseBy(-1, e.shift)
+      case "down" then browser.chooseBy(1, e.shift)
+      case "right" then browser.chooseBy(1, e.shift)
       case "return" then browser.startRenaming()
       case "delete" then browser.trash()
       case "escape" then
-        browser.chosen = ""
+        if browser.selecting then
+          browser.setSelecting(false)
+        else
+          browser.choose("")
+        end
       case _ then
         return FilesWindow.letter(browser, key)
     end

@@ -104,6 +104,19 @@ export class Look
   static tileWidth: float = 96.0
   static tileIcon: float = 52.0
 
+  -- Two fingers drawn apart or together over the icons: they grow or
+  -- shrink with them, as iPadOS Files has it, from half again as small
+  -- to twice as large.
+  static fn pinchTiles(by: float) -> boolean
+    local icon = Math.clamp(Look.tileIcon * by, 36.0, 128.0)
+    if Math.abs(icon - Look.tileIcon) < 0.5 then
+      return false
+    end
+    Look.tileWidth = Look.tileWidth * icon / Look.tileIcon
+    Look.tileIcon = icon
+    return true
+  end
+
   static fn theme() -> ThemeData
     return ThemeData(
       background: Look.window,

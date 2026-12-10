@@ -16,7 +16,7 @@ editor's open and save panel.
 
 from FilesApp import FilesApp
 from uikit import AppLoop
-from "wmapi" import SystemLook
+from "wmapi" import SystemLook, WmApp
 from views import Look
 from "fileskit" import FilePanel
 
@@ -32,6 +32,8 @@ class Main
     -- `AppLoop.partial`): a scrolled list, not the sidebar, the bars and
     -- the headings round it as well, every frame of the scroll.
     AppLoop.partial = true
+    -- The smallest its window is laid out at as it should be.
+    WmApp.minimumSize(360.0, 260.0)
     FilesApp().run()
   end
 end

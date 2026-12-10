@@ -1,0 +1,80 @@
+-- Picking files, as a Mac's Finder and iPadOS Files do it, for the rows
+-- and the icons alike: a click picks one alone, with Ctrl held picks it
+-- as well (or no longer), with Shift held picks the run to it; on a
+-- tablet a tap opens, or in Select picks, and a long press brings the
+-- menu for everything picked.
+
+import shine
+from uikit import *
+from "fileskit" import Entry
+from model import Browser
+from Look import Look
+from Menus import Menus
+from ToolGlyph import ToolGlyph
+
+export class Picks
+  static fn ctrl() -> boolean
+    return Keyboard.isDown("lctrl") or Keyboard.isDown("rctrl") or Keyboard.isDown("lgui") or Keyboard.isDown("rgui")
+  end
+
+  static fn shift() -> boolean
+    return Keyboard.isDown("lshift") or Keyboard.isDown("rshift")
+  end
+
+  -- A press with a pointer on `entry`.
+  static fn pressed(browser: Browser, entry: Entry) -> nil
+    if Picks.ctrl() then
+      browser.toggle(entry.path)
+    elseif Picks.shift() then
+      browser.extendTo(entry.path)
+    else
+      browser.choose(entry.path)
+    end
+  end
+
+  -- A tap on a tablet: in Select, picked or no longer; else opened.
+  static fn tapped(browser: Browser, entry: Entry) -> nil
+    if browser.renaming == entry.path then
+      return
+    end
+    if browser.selecting then
+      browser.toggle(entry.path)
+      return
+    end
+    browser.open(entry)
+  end
+
+  -- The menu for `entry` (a right click, a long press, its ••• button):
+  -- for everything picked where it is one of them, else for it alone.
+  static fn menu(browser: Browser, entry: Entry, refresh: Action) -> table<MenuItem>
+    if not browser.isPicked(entry.path) then
+      browser.choose(entry.path)
+    end
+    refresh()
+    return Menus.forEntry(browser, entry, refresh)
+  end
+
+  -- What of picking shows for `entry`, said as text: a row or a tile
+  -- saying the same as last time is not built again.
+  static fn stamp(browser: Browser, entry: Entry) -> string
+    local said = ""
+    if browser.isPicked(entry.path) then
+      said = "|picked"
+    end
+    if browser.selecting then
+      said = said .. "|selecting"
+    end
+    return said
+  end
+
+  -- The ring of Select, picked or not.
+  static fn mark(browser: Browser, entry: Entry, size: float) -> View
+    local kind = "unpicked"
+    local colour = Look.dimText
+    if browser.isPicked(entry.path) then
+      kind = "picked"
+      colour = Look.accent
+    end
+    return ToolGlyph(kind, colour).frame(width: size, height: size)
+  end
+end

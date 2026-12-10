@@ -21,7 +21,7 @@ export class FilesMenus
     local chosen = browser.chosen != "" and browser.renaming == ""
     local now = tostring(chosen) .. browser.layout .. tostring(browser.hidden)
       .. tostring(browser.canGoBack()) .. tostring(browser.canGoForward())
-      .. tostring(browser.carried != "") .. tostring(browser.inTrash())
+      .. tostring(#browser.carried > 0) .. tostring(#browser.pickedPaths()) .. tostring(browser.inTrash())
     if now == FilesMenus.said then
       return
     end
@@ -56,7 +56,9 @@ export class FilesMenus
       BarMenu.of("Edit", {
         BarMenuItem.of("cut", "Cut", "ctrl+x", enabled: chosen),
         BarMenuItem.of("copy", "Copy", "ctrl+c", enabled: chosen),
-        BarMenuItem.of("paste", "Paste", "ctrl+v", enabled: browser.carried != ""),
+        BarMenuItem.of("paste", "Paste", "ctrl+v", enabled: #browser.carried > 0),
+        BarMenuItem.separator(),
+        BarMenuItem.of("all", "Select All", "ctrl+a"),
       }),
       BarMenu.of("View", {
         BarMenuItem.of("icons", "as Icons", "ctrl+1", checked: browser.layout == "icons"),

@@ -6,6 +6,8 @@ export from ToolGlyph import *
 export from PlaceList import *
 export from FilesBar import *
 export from Menus import *
+export from Picks import *
+export from PickBar import *
 export from NameField import *
 export from FileRow import *
 export from FileList import *
