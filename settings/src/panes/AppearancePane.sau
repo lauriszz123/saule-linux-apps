@@ -53,22 +53,14 @@ export class AppearancePane extends View
       local sized = swatch.frame(width: 22.0, height: 22.0)
       Table.insert(swatches, GestureArea(child: sized, onTap: pick))
     end
+    -- The wheel opens the colour panel, as a Mac's colour well does: a
+    -- colour chosen there is the accent.
     local wheel = Swatch(Style.colour(current.colours[1]), custom, wheel: true).frame(width: 22.0, height: 22.0)
-    Table.insert(swatches, GestureArea(child: wheel, onTap: fn()
-      if not custom then
-        local c = current.colours[1]
-        options.accent = Presets.custom(c.r, c.g, c.b)
-        changed()
-      end
+    Table.insert(swatches, ColorWell(value: Style.colour(current.colours[1]), child: wheel, onChanged: fn(c: Color)
+      options.accent = Presets.custom(c.r, c.g, c.b)
+      changed()
     end))
     local accentRows: table<View> = {Row(current.title, HStack(spacing: 4.0, children: swatches))}
-    if custom then
-      local picker = ColorPicker(value: Style.colour(current.colours[1]), width: 260.0, onChanged: fn(c: Color)
-        options.accent = Presets.custom(c.r, c.g, c.b)
-        changed()
-      end)
-      Table.insert(accentRows, Row("Colour", picker))
-    end
 
     -- What is selected: the accent's colour, or one of its own.
     local highlightNames: table<string> = {"Accent Colour"}
@@ -102,15 +94,17 @@ export class AppearancePane extends View
         changed()
       end
     )
-    local highlightRows: table<View> = {Row("Highlight colour", highlight)}
+    -- Other: a colour well beside the menu, which opens the colour panel.
+    local highlightControl: View = highlight
     if highlightCustom then
       local now = Presets.accent(options.highlight).colours[1]
-      local picker = ColorPicker(value: Style.colour(now), width: 260.0, onChanged: fn(c: Color)
+      local well = ColorWell(value: Style.colour(now), onChanged: fn(c: Color)
         options.highlight = Presets.custom(c.r, c.g, c.b)
         changed()
       end)
-      Table.insert(highlightRows, Row("Colour", picker))
+      highlightControl = HStack(alignment: StackAlignment.Center, spacing: 8.0, children: {well, highlight})
     end
+    local highlightRows: table<View> = {Row("Highlight colour", highlightControl)}
     for row in highlightRows do
       Table.insert(accentRows, row)
     end
@@ -280,7 +274,7 @@ export class AppearancePane extends View
         Row("Theme", theme),
         Row("Allow wallpaper tinting in windows", tinting),
       }),
-      Said.note("Modern has frosted glass and soft corners. Aqua is glossy, with fine stripes. Slate is flat and solid, with its window buttons at the right, as in Windows. Retro is square and plain, with nothing see-through. Every app follows the theme, light or dark."),
+      Said.note("Modern has frosted glass and soft corners. Aqua is glossy, with fine stripes. Slate is flat and solid, as Windows is, with its window buttons where a Mac has them. Retro is square and plain, with nothing see-through. Every app follows the theme, light or dark."),
       Group("Accent colour", accentRows),
       Group("Text", {Row("Font", font), Row("Text size", size)}),
       Said.note(fontNote),
