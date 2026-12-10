@@ -29,6 +29,11 @@ export class TerminalView extends View
 
   -- Lines a notch of the wheel scrolls.
   static wheel: float = 3.0
+  -- A finger dragged on a touchscreen scrolls the history, as a tablet's
+  -- terminal does (a pointer's drag picks text): where it was last, and
+  -- what of a line it has gone that is not yet a line.
+  static fingerY: float = -1.0
+  static fingerRest: float = 0.0
 
   -- The settings' sheet is up.
   static settingsShown: boolean = false
@@ -80,9 +85,39 @@ export class TerminalView extends View
       onTapDown: fn()
         selection.clear()
         TerminalView.node.requestFocus()
+        TerminalView.fingerY = -1.0
+        TerminalView.fingerRest = 0.0
         Repaint.request()
       end,
       onDragTo: fn(x: float, y: float)
+        if Mouse.isTouch() then
+          if TerminalView.fingerY >= 0.0 then
+            -- Lines under the finger: the window's own history goes by
+            -- them, a program's by turns of the wheel, a turn's lines
+            -- each.
+            local per = 1.0
+            if session.takesWheel() then
+              per = Session.linesToTurn as float
+            end
+            local lines = TerminalView.fingerRest + (y - TerminalView.fingerY) * Display.scale() / Type.cellHeight / per
+            local whole = Math.floor(Math.abs(lines)) as float
+            if lines < 0.0 then
+              whole = -whole
+            end
+            TerminalView.fingerRest = lines - whole
+            if whole != 0.0 then
+              if session.takesWheel() then
+                local row, column = TerminalCanvas.cellAt(screen, x, y)
+                session.wheel(whole as integer, column, row)
+              else
+                screen.scrollBack(whole as integer)
+              end
+              Repaint.request()
+            end
+          end
+          TerminalView.fingerY = y
+          return
+        end
         local row, column = TerminalCanvas.cellAt(screen, x, y)
         selection.dragTo(#screen.history - screen.scrolled + row, column)
         Repaint.request()
@@ -94,7 +129,30 @@ export class TerminalView extends View
         elseif dy < 0.0 then
           lines = Math.min(lines, -1)
         end
-        screen.scrollBack(lines)
+        -- With Shift, the window's own history, whatever the program
+        -- asked for.
+        local own = shine.Keyboard.isDown("lshift") or shine.Keyboard.isDown("rshift")
+        if session.takesWheel() and not own then
+          -- A turn for each notch, as xterm tells a program.
+          local turns = Math.floor(Math.abs(dy) + 0.5)
+          if dy < 0.0 then
+            turns = -Math.max(turns, 1)
+          elseif dy > 0.0 then
+            turns = Math.max(turns, 1)
+          end
+          local row, column = TerminalCanvas.cellAt(screen, TerminalCanvas.pointerX, TerminalCanvas.pointerY)
+          session.wheel(turns, column, row)
+        else
+          screen.scrollBack(lines)
+        end
+        return true
+      end,
+      onZoom: fn(scale: float, x: float, y: float) -> boolean
+        Type.pinched(scale)
+        -- Laid out again, not only drawn: as many cells as now fit, and
+        -- the program told of them, so nothing runs off the bottom.
+        context.markNeedsBuild()
+        Repaint.request()
         return true
       end
     )

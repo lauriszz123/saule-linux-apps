@@ -166,6 +166,66 @@ export class Session
     end
   end
 
+  -- How many lines a turn of the wheel is, to a program told of it
+  -- (`wheel`): what a finger drawn that far comes to.
+  static linesToTurn: integer = 3
+
+  -- Whether the wheel is the program's (`wheel`), not for the window's
+  -- own history.
+  fn takesWheel() -> boolean
+    return self.screen.mouse != 0 or self.screen.alternate
+  end
+
+  -- The wheel turned `turns` times (more than none: back, to what went
+  -- before) over the cell at `column`, `row`, for a program that takes
+  -- it (`takesWheel`). One that asked for the mouse (tmux, Neovim) is
+  -- told of each turn, as xterm tells it, and scrolls its own as far as
+  -- it likes; a full-screen one that did not (less, man) has the arrow
+  -- keys, a turn's lines of them, as other terminals send.
+  fn wheel(turns: integer, column: integer, row: integer) -> nil
+    local screen = self.screen
+    local count = Math.min(Math.abs(turns), 20)
+    if count == 0 then
+      return
+    end
+    local sent = ""
+    if screen.mouse != 0 then
+      local button = 65
+      if turns > 0 then
+        button = 64
+      end
+      for i = 1, count do
+        sent = sent .. Session.report(button, column, row, screen.mouseSgr)
+      end
+    elseif screen.alternate then
+      local key = "B"
+      if turns > 0 then
+        key = "A"
+      end
+      local lead = "\x1b["
+      if screen.applicationCursor then
+        lead = "\x1bO"
+      end
+      for i = 1, count * Session.linesToTurn do
+        sent = sent .. lead .. key
+      end
+    else
+      return
+    end
+    self.send(sent)
+  end
+
+  -- A press of `button` at a cell (from 0), as xterm says it.
+  static fn report(button: integer, column: integer, row: integer, sgr: boolean) -> string
+    if sgr then
+      return String.format("\x1b[<%d;%d;%dM", button, column + 1, row + 1)
+    end
+    -- The old form: a byte each, so nothing past column 222.
+    local x = Math.min(column + 33, 255)
+    local y = Math.min(row + 33, 255)
+    return "\x1b[M" .. String.char(button + 32) .. String.char(x) .. String.char(y)
+  end
+
   -- Text from the clipboard: its new lines as the Return key sends
   -- them, and wrapped where the program asked to be told pasting from
   -- typing.

@@ -23,6 +23,12 @@ export class TerminalCanvas extends View
   -- Room between the window's edge and the cells, in points.
   static pad: float = 6.0
 
+  -- Where the pointer last was over the cells, in this view's points:
+  -- a wheel turn says nothing of where it is, and a program told of it
+  -- (tmux, with more than one pane) wants to know.
+  static pointerX: float = 0.0
+  static pointerY: float = 0.0
+
   fn init(
     session: Session,
     selection: Selection,
@@ -33,6 +39,14 @@ export class TerminalCanvas extends View
     self.session = session
     self.selection = selection
     self.focused = focused
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    if inside and event.kind == PointerKind.Move then
+      TerminalCanvas.pointerX = x
+      TerminalCanvas.pointerY = y
+    end
+    return false
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size

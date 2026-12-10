@@ -15,10 +15,13 @@ a screen of cells, and `views` draws.
 ]]
 
 from TerminalApp import TerminalApp
+from "wmapi" import WmApp
 
 class Main
   static fn main()
     local app = TerminalApp()
+    -- The smallest its window is laid out at as it should be.
+    WmApp.minimumSize(300.0, 160.0)
     app.run()
     -- The window closed with the shell still running: hang up.
     app.session.close()

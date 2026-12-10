@@ -60,6 +60,17 @@ export class Type
     Type.save()
   end
 
+  -- Two fingers drawn apart (`by` above 1) or together: the text grows
+  -- or shrinks with them, kept at a half point.
+  static fn pinched(by: float) -> nil
+    local wanted = Math.clamp(Type.size * by, Type.smallest, Type.largest)
+    local kept = (Math.floor(wanted * 2.0 + 0.5) as float) / 2.0
+    if kept != Type.size then
+      Type.size = kept
+      Type.save()
+    end
+  end
+
   -- Use the font at `path` ("" for the one the terminal starts with), and
   -- keep it.
   static fn choose(path: string) -> nil

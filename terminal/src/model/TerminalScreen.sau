@@ -182,6 +182,14 @@ export class TerminalScreen
   applicationCursor: boolean
   bracketedPaste: boolean
 
+  -- What of the mouse the program asked to be told (xterm's modes): 0
+  -- nothing, 1000 presses, 1002 drags as well, 1003 every move; and
+  -- whether in the SGR form (1006), which has no limit on the column.
+  -- The wheel is all that is told (`Session.wheel`): the left button
+  -- selects text, as a terminal on a desktop has it.
+  mouse: integer
+  mouseSgr: boolean
+
   -- What the program asked the window to be called, or "".
   title: string
 
@@ -211,6 +219,8 @@ export class TerminalScreen
     self.main = {}
     self.applicationCursor = false
     self.bracketedPaste = false
+    self.mouse = 0
+    self.mouseSgr = false
     self.title = ""
     self.changed = true
   end
@@ -497,6 +507,8 @@ export class TerminalScreen
     self.cursorShown = true
     self.applicationCursor = false
     self.bracketedPaste = false
+    self.mouse = 0
+    self.mouseSgr = false
     self.eraseInDisplay(2)
     self.moveTo(0, 0)
   end

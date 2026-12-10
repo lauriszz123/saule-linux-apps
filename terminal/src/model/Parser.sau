@@ -300,6 +300,14 @@ export class Parser
         screen.useAlternate(false)
         screen.restoreCursor()
       end
+    elseif mode == 1000 or mode == 1002 or mode == 1003 then
+      if on then
+        screen.mouse = mode
+      elseif screen.mouse == mode then
+        screen.mouse = 0
+      end
+    elseif mode == 1006 then
+      screen.mouseSgr = on
     elseif mode == 2004 then
       screen.bracketedPaste = on
     end
