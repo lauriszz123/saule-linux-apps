@@ -1,6 +1,6 @@
 -- The editor's colours and sizes: dark, as the system is.
 
-from uikit import Color, Sizes, TextStyle, ThemeData, Touch
+from uikit import Color, Sizes, TextRole, TextStyle, ThemeData, Touch
 from "wmapi" import SystemLook
 
 export class Look
@@ -13,8 +13,16 @@ export class Look
   -- A window narrower than this keeps only the bar's first buttons. On
   -- a tablet the larger type needs a fifth more: an upright one (533
   -- points) left the document's name four letters between the buttons.
-  static narrowBelow: float = Touch.pick(480.0, 600.0)
+  static narrowBelow: float = Touch.pick(480.0, 600.0) * Sizes.grown()
   static footHeight: float = Sizes.foot()
+
+  -- The sizes again, as the text chosen or the form changes: larger
+  -- text makes the bar's buttons wider, so the window is narrow sooner.
+  static fn fit() -> nil
+    Look.barHeight = Sizes.bar()
+    Look.narrowBelow = Touch.pick(480.0, 600.0) * Sizes.grown()
+    Look.footHeight = Sizes.foot()
+  end
 
   -- The page's margins.
   static margin: float = 18.0
@@ -27,7 +35,7 @@ export class Look
       text: SystemLook.text,
       textMuted: SystemLook.dimText,
       primary: SystemLook.accent,
-      body: TextStyle(SystemLook.text, 13.0)
+      body: TextStyle(SystemLook.text, TextRole.Body.size())
     )
   end
 
@@ -35,5 +43,6 @@ export class Look
   -- starts and whenever the person changes it.
   static fn follow() -> nil
     Look.selection = SystemLook.accent.withAlpha(0.45)
+    Look.fit()
   end
 end

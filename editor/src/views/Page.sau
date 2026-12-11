@@ -54,6 +54,11 @@ export class Page extends View
     self.onCommand = onCommand
   end
 
+  -- Read as the document's text, named by the document.
+  fn semantics(el: Element) -> Semantics?
+    return Semantics(role: AccessRole.TextArea, label: self.document.title(), value: self.document.text)
+  end
+
   fn style() -> TextStyle
     if self.fixed then
       return TextStyle(SystemLook.text, self.size, TextStyle.fixedFace())

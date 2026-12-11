@@ -31,10 +31,10 @@ export class DocumentTabs extends View
     for i = 1, #tabs.documents do
       Table.insert(items, self.tab(i, context).expanded())
     end
-    local add = Text("+").font(15.0).foregroundStyle(SystemLook.dimText).centered().frame(width: 28.0)
+    local add = Text("+").role(TextRole.Title3).foregroundStyle(SystemLook.dimText).centered().frame(width: 28.0)
     local onAdd = self.onAdd
-    Table.insert(items, GestureArea(child: add, onTap: onAdd))
-    local row = HStack(alignment: StackAlignment.Fill, spacing: 4.0, children: items)
+    Table.insert(items, GestureArea(child: add, onTap: onAdd).accessibility(role: AccessRole.Button, label: "New Tab"))
+    local row = HStack(alignment: StackAlignment.Fill, spacing: 4.0, children: items).accessibility(role: AccessRole.TabList, label: "Documents")
     local inset = EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0)
     return row.padding(insets: inset).frame(height: 32.0).background(SystemLook.bar)
   end
@@ -50,25 +50,29 @@ export class DocumentTabs extends View
     end
     local onShow = self.onShow
     local onClose = self.onClose
-    local name = Text(document.title()).font(12.0).foregroundStyle(ink).lineLimit(1)
+    local name = Text(document.title()).role(TextRole.Callout).foregroundStyle(ink).lineLimit(1)
     local mark: View = Spacer().frame(width: 14.0)
     if document.edited() then
-      mark = Text("•").font(13.0).foregroundStyle(ink).centered().frame(width: 14.0)
+      mark = Text("•").role(TextRole.Body).foregroundStyle(ink).centered().frame(width: 14.0).accessibilityHidden()
     end
     if front then
-      local cross = Text("×").font(13.0).foregroundStyle(ink).centered().frame(width: 14.0)
+      local cross = Text("×").role(TextRole.Body).foregroundStyle(ink).centered().frame(width: 14.0)
       mark = GestureArea(child: cross, onTap: fn()
         onClose(index)
-      end)
+      end).accessibility(role: AccessRole.Button, label: "Close Tab")
     end
     local row = HStack(alignment: StackAlignment.Center, spacing: 4.0) do
       show(mark)
       name.expanded()
     end
     local shown = row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0)).background(fill, SystemLook.corner(6.0))
+    local said = ""
+    if document.edited() then
+      said = "edited"
+    end
     local area = GestureArea(child: shown, onTap: fn()
       onShow(index)
-    end)
+    end).accessibility(role: AccessRole.Tab, label: document.title(), value: said, selected: front)
     local tabs = self.tabs
     local onAdd = self.onAdd
     -- A right-click: close it or the others, a new tab, or its path.

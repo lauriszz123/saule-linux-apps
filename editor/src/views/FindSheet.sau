@@ -93,7 +93,7 @@ export class FindSheet extends View
     end
     local listed: View = Spacer().frame(height: 1.0)
     if #rows > 0 then
-      local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 1.0, children: rows)
+      local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 1.0, children: rows).accessibility(role: AccessRole.List, label: "Results")
       listed = ScrollView(child: list).frame(height: 200.0).background(SystemLook.page, SystemLook.corner(6.0), border: SystemLook.edge)
     end
     local note = state.said
@@ -121,30 +121,30 @@ export class FindSheet extends View
     end
     local onDone = self.onDone
     local foot = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      BarButton("Replace All", replaceAll, enabled: state.wanted != "")
+      Button("Replace All", replaceAll, enabled: state.wanted != "")
       Spacer()
-      BarButton("Done", onDone)
-      BarButton("Find", find, on: true)
+      Button("Done", onDone)
+      Button("Find", find, style: ButtonStyle.Prominent)
     end
     local label = fn(text: string) -> View
-      return Text(text).font(12.0).foregroundStyle(SystemLook.dimText).frame(width: 60.0)
+      return Text(text).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).frame(width: 60.0 * Sizes.grown()).accessibilityHidden()
     end
     local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 10.0) do
-      Text("Find in Files").font(15.0).foregroundStyle(SystemLook.text)
+      Text("Find in Files").role(TextRole.Headline).bold().foregroundStyle(SystemLook.text).accessibility(role: AccessRole.Heading, label: "Find in Files", level: 1)
       HStack(alignment: StackAlignment.Center, spacing: 8.0) do
         show(label("Find"))
-        wanted.expanded()
-        Text("Match Case").font(12.0).foregroundStyle(SystemLook.dimText)
-        show(caseToggle)
+        wanted.accessibilityLabel("Find").expanded()
+        Text("Match Case").role(TextRole.Callout).foregroundStyle(SystemLook.dimText).accessibilityHidden()
+        caseToggle.accessibilityLabel("Match Case")
       end
       HStack(alignment: StackAlignment.Center, spacing: 8.0) do
         show(label("Replace"))
-        replacement.expanded()
+        replacement.accessibilityLabel("Replace").expanded()
       end
-      Text("In " .. Folder.nameOf(folder)).font(12.0).foregroundStyle(SystemLook.dimText).lineLimit(1)
+      Text("In " .. Folder.nameOf(folder)).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).lineLimit(1)
       show(listed)
       if note != "" then
-        Text(note).font(12.0).foregroundStyle(SystemLook.dimText)
+        Text(note).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
       end
       show(foot)
     end
@@ -188,12 +188,12 @@ export class FindSheet extends View
       where = String.sub(where, String.len(folder) + 2)
     end
     local line = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-      Text(where .. ":" .. tostring(hit.line)).font(12.0).foregroundStyle(SystemLook.accent).lineLimit(1).frame(width: 170.0)
-      Text(hit.text).font(12.0).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
+      Text(where .. ":" .. tostring(hit.line)).role(TextRole.Callout).foregroundStyle(SystemLook.accent).lineLimit(1).frame(width: 170.0 * Sizes.grown())
+      Text(hit.text).role(TextRole.Callout).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
     end
     local shown = line.padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0))
     return GestureArea(child: shown, onTap: fn()
       onOpen(hit)
-    end)
+    end).accessibility(role: AccessRole.Button, label: where .. ", line " .. tostring(hit.line), value: String.trim(hit.text))
   end
 end

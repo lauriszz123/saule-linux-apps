@@ -34,66 +34,47 @@ export class SettingsSheet extends View
 
     local centre = StackAlignment.Center
     local fit = StackSize.Fit
-    local face = HStack(alignment: centre, sizing: fit, spacing: 6.0) do
-      BarButton("System", set(fn()
-        settings.fixed = false
-      end), on: not settings.fixed)
-      BarButton("Fixed-width", set(fn()
-        settings.fixed = true
-      end), on: settings.fixed)
+    local chosen = "system"
+    if settings.fixed then
+      chosen = "fixed"
     end
-    local points = Text(String.format("%.0f pt", settings.size)).font(12.0)
-    local size = HStack(alignment: centre, sizing: fit, spacing: 8.0) do
-      BarButton("A−", set(fn()
+    local face = Segmented(
+      values: {"system", "fixed"},
+      titles: {"System", "Fixed-width"},
+      chosen: chosen,
+      onChosen: fn(value: string)
+        settings.fixed = value == "fixed"
+        settings.save()
+        changed()
+      end,
+      label: "Typeface"
+    )
+    local points = Text(String.format("%.0f pt", settings.size)).role(TextRole.Body).foregroundStyle(SystemLook.text)
+    local size = HStack(alignment: centre, sizing: fit, spacing: Space.s2) do
+      Button("A−", set(fn()
         settings.resize(-1.0)
-      end))
-      points.foregroundStyle(SystemLook.text).frame(width: 40.0)
-      BarButton("A+", set(fn()
+      end)).accessibilityLabel("Smaller")
+      TabularFigures(points.frame(width: 44.0))
+      Button("A+", set(fn()
         settings.resize(1.0)
-      end))
-    end
+      end)).accessibilityLabel("Larger")
+    end.accessibility(role: AccessRole.Group)
     local wrap = Toggle(value: settings.wrap, onChanged: fn(on: boolean)
       settings.wrap = on
       settings.save()
       changed()
     end)
 
-    local title = Text("Editor Settings").font(15.0).foregroundStyle(SystemLook.text)
-    local done = Button(
-      label: "Done",
-      onPressed: onDone,
-      color: SystemLook.accent,
-      textColor: SystemLook.text,
-      padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
-      autofocus: true
-    )
-    local foot = HStack(alignment: centre) do
-      Spacer()
-      done.frame(width: 84.0)
-    end
-    local column = VStack(
-      alignment: StackAlignment.Fill,
-      sizing: fit,
-      spacing: 12.0
-    ) do
-      show(title)
-      SettingsSheet.row("Typeface", face)
-      SettingsSheet.row("Size", size)
-      SettingsSheet.row("Wrap long lines", wrap)
-      Spacer().frame(height: 2.0)
-      show(foot)
+    local title = Text("Editor Settings").role(TextRole.Headline).bold().foregroundStyle(SystemLook.text)
+    local column = VStack(alignment: StackAlignment.Fill, sizing: fit, spacing: Space.s4) do
+      title.accessibility(role: AccessRole.Heading, label: "Editor Settings", level: 1)
+      Group("", {Row("Typeface", face), Row("Size", size), Row("Wrap long lines", wrap)})
+      HStack(alignment: centre) do
+        Spacer()
+        Button("Done", onDone, style: ButtonStyle.Prominent, autofocus: true)
+      end
     end
     -- Done, however it is closed: what was changed is kept.
-    return Sheet(column, onDone, width: 380.0, onReturn: onDone, cancelOutside: true)
-  end
-
-  -- A name at the left, what sets it at the right.
-  static fn row(name: string, control: View) -> View
-    local label = Text(name).font(13.0).foregroundStyle(SystemLook.text)
-    return HStack(alignment: StackAlignment.Center) do
-      show(label)
-      Spacer()
-      show(control)
-    end
+    return Sheet(column, onDone, width: 420.0, onReturn: onDone, cancelOutside: true)
   end
 end

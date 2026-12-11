@@ -54,10 +54,10 @@ export class EditorBar extends View
 
   fn body(context: BuildContext) -> View
     local document = self.document
-    local name = Text(document.title()).font(13.0).foregroundStyle(SystemLook.text)
+    local name = Text(document.title()).role(TextRole.Headline).foregroundStyle(SystemLook.text)
     local title: table<View> = {name.lineLimit(1)}
     if document.edited() then
-      local edited = Text("— Edited").font(13.0)
+      local edited = Text("— Edited").role(TextRole.Body)
       Table.insert(title, edited.foregroundStyle(SystemLook.dimText))
     end
     local named = HStack(
@@ -78,17 +78,22 @@ export class EditorBar extends View
       end
     end
     local right = HStack(alignment: centre, sizing: fit, spacing: 6.0) do
-      BarButton("A−", self.onSmaller)
-      BarButton("A+", self.onLarger)
+      BarButton("A−", self.onSmaller).accessibilityLabel("Smaller")
+      BarButton("A+", self.onLarger).accessibilityLabel("Larger")
       BarButton("Wrap", self.onWrap, on: self.wrap)
     end
 
     -- The name sits in the middle of the room between the buttons, and
     -- keeps to it: in a narrow window it is cut short, where it used to
-    -- lie over the buttons at its sides.
-    local middle = Clip(child: named.centered())
+    -- lie over the buttons at its sides. It is the window's title, as
+    -- TextEdit's is, so the strip does not show the title again.
+    local said = document.title()
+    if document.edited() then
+      said = said .. ", edited"
+    end
+    local middle = Clip(child: named.centered()).accessibility(role: AccessRole.Heading, label: said, level: 1)
     local compact = self.compact
-    return Toolbar(height: Look.barHeight, spacing: 8.0) do
+    return Toolbar(height: Look.barHeight, spacing: 8.0, windowTitle: false) do
       show(left)
       middle.expanded()
       if not compact then

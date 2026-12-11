@@ -357,7 +357,7 @@ export class EditorWindow extends View
     elseif said == "" then
       said = "Not saved yet"
     end
-    local text = Text(said).font(11.0).foregroundStyle(ink).lineLimit(1)
+    local text = Text(said).role(TextRole.Subheadline).foregroundStyle(ink).lineLimit(1)
     local row = HStack(alignment: StackAlignment.Center) do
       show(text)
       Spacer()
