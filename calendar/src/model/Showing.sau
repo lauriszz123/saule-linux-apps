@@ -113,6 +113,10 @@ export class Showing
     end
     local weeks = self.weeks()
     local column = Math.clamp(Math.floor(x / (self.width / 7.0)), 0, 6)
+    -- The week runs from the right where the language reads that way.
+    if Locale.rightToLeft() then
+      column = 6 - column
+    end
     local tall = (self.height - Showing.head) / (weeks as float)
     local row = Math.clamp(Math.floor((y - Showing.head) / tall), 0, weeks - 1)
     return self.first().addDays(row * 7 + column)

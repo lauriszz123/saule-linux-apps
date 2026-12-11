@@ -136,7 +136,9 @@ export class AboutView extends View
 
   fn body(context: BuildContext) -> View
     local info = self.watch.info
-    if DeviceForm.tablet() then
+    -- On a tablet, and wherever the text chosen is larger than usual:
+    -- the facts as a list whose values wrap under their names.
+    if DeviceForm.tablet() or Sizes.grown() > 1.0 then
       return AboutView.keyed(context, info, AboutView.tablet(info))
     end
     local text = SystemLook.text
@@ -154,17 +156,19 @@ export class AboutView extends View
     local center = StackAlignment.Center
     local facts = VStack(alignment: center, spacing: 5.0, children: rows)
 
-    local column = VStack(alignment: StackAlignment.Center, spacing: 4.0) do
-      Spacer()
-      SunMark().frame(width: 72.0, height: 72.0)
+    -- Scrolled where the facts run past the window's foot (a long
+    -- processor or system name).
+    local column = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 4.0) do
+      Spacer().frame(height: 16.0)
+      SunMark().frame(width: 72.0, height: 72.0).accessibilityHidden()
       Spacer().frame(height: 10.0)
       show(name)
       show(said)
       Spacer().frame(height: 16.0)
       show(facts)
-      Spacer()
+      Spacer().frame(height: 16.0)
     end
-    return AboutView.keyed(context, info, column.background(SystemLook.window))
+    return AboutView.keyed(context, info, ScrollView(child: column.centered()).background(SystemLook.window))
   end
 
   -- `view`, with Ctrl+C (or Copy in the bar) copying the facts.
@@ -207,7 +211,7 @@ export class AboutView extends View
 
     local column = VStack(alignment: StackAlignment.Center, spacing: 6.0) do
       Spacer().frame(height: 36.0)
-      SunMark().frame(width: 96.0, height: 96.0)
+      SunMark().frame(width: 96.0, height: 96.0).accessibilityHidden()
       Spacer().frame(height: 12.0)
       show(name)
       show(said)

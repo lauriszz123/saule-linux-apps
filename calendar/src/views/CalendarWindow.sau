@@ -53,6 +53,14 @@ export class CalendarWindow extends View
     end
   end
 
+  -- How tall the day is under the month in a narrow window `tall` high.
+  static fn panelHeight(tall: float) -> float
+    if tall <= 0.0 then
+      return Look.sideHeight()
+    end
+    return Math.min(Look.sideHeight(), tall / 3.0)
+  end
+
   fn body(context: BuildContext) -> View
     local events = self.events
     local showing = self.showing
@@ -74,7 +82,9 @@ export class CalendarWindow extends View
       if narrow then
         month.expanded()
         Divider()
-        panel.frame(height: Look.sideHeight())
+        -- At most a third of the window, so that the month keeps
+        -- the rest however large the text.
+        panel.frame(height: CalendarWindow.panelHeight(context.size().height))
       else
         HStack(alignment: StackAlignment.Fill) do
           month.expanded()
@@ -160,8 +170,10 @@ export class CalendarWindow extends View
       return false
     end
     match key
-      case "left" then showing.choose(showing.day.addDays(-1))
-      case "right" then showing.choose(showing.day.addDays(1))
+      -- Along the week as it reads: back to the left, or to the right
+      -- where the language is written right to left (`along`).
+      case "left" then showing.choose(showing.day.addDays(e.along()))
+      case "right" then showing.choose(showing.day.addDays(e.along()))
       case "up" then showing.choose(showing.day.addDays(-7))
       case "down" then showing.choose(showing.day.addDays(7))
       case "pageup" then showing.turn(-1)

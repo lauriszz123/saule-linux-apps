@@ -286,6 +286,15 @@ export class MonthView extends View
     view.onChosen()
   end
 
+  -- Where the week's `column`th day stands across the month: from the
+  -- right where the language is written right to left, as its week is.
+  static fn slot(column: integer) -> integer
+    if Locale.rightToLeft() then
+      return 6 - column
+    end
+    return column
+  end
+
   -- `v` on a whole pixel: text and hairlines drawn between two are
   -- soft.
   static fn snap(v: float) -> float
@@ -339,7 +348,7 @@ export class MonthView extends View
       local across = names.measure(name).width
       names.draw(
         name,
-        MonthView.snap(x + (column as float) * wide + wide - across - 8.0),
+        MonthView.snap(x + (MonthView.slot(column) as float) * wide + wide - across - 8.0),
         MonthView.snap(y + (head - names.lineHeight()) / 2.0)
       )
     end
@@ -347,7 +356,7 @@ export class MonthView extends View
     for row = 0, weeks - 1 do
       local top = MonthView.snap(y + head + (row as float) * tall)
       for column = 0, 6 do
-        local left = MonthView.snap(x + (column as float) * wide)
+        local left = MonthView.snap(x + (MonthView.slot(column) as float) * wide)
         local date = first.addDays(row * 7 + column)
         local inMonth = date.month == showing.month.month
 
@@ -433,7 +442,7 @@ export class MonthView extends View
       Graphics.rectangle("fill", x, top, width, 1.0)
     end
     for column = 1, 6 do
-      local left = MonthView.snap(x + (column as float) * wide)
+      local left = MonthView.snap(x + (MonthView.slot(column) as float) * wide)
       Graphics.rectangle("fill", left, y + head, 1.0, height - head)
     end
   end
