@@ -1,4 +1,6 @@
--- The big name at the top of a pane.
+-- The big name at the top of a pane: where the page's name stands in
+-- the window's strip over it (`inStrip`), as a Mac's System Settings has
+-- it, not drawn again; else large, as an iPhone's Settings has it.
 
 from uikit import *
 from theme import Style
@@ -7,12 +9,19 @@ from "wmapi" import SystemLook
 export class PaneTitle extends View
   title: string
 
+  -- Whether the window's strip names the page (`SettingsWindow`).
+  static inStrip: boolean = false
+
   fn init(title: string, key: string? = nil)
     self.super(key)
     self.title = title
   end
 
   fn body(context: BuildContext) -> View
-    return Text(self.title).font(20.0).foregroundStyle(SystemLook.text)
+    if PaneTitle.inStrip then
+      return Spacer().frame(height: 0.0)
+    end
+    local named = Text(self.title).role(TextRole.Title1).bold().foregroundStyle(SystemLook.text)
+    return named.accessibility(role: AccessRole.Heading, label: self.title, level: 1)
   end
 end

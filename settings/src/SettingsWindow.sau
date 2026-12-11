@@ -16,7 +16,7 @@ from uikit import *
 from "wmapi" import Presets
 from model import Pane, SystemSettings
 from theme import Style
-from views import BackLink, PaneIcon, Sidebar
+from views import BackLink, PaneIcon, PaneTitle, Sidebar
 from panes import AboutPane, AppearancePane, AccessibilityPane, KeyboardPane, MousePane
 from panes import StoragePane
 from panes import OfflinePane
@@ -189,19 +189,31 @@ export class SettingsWindow extends View
     end
 
     local accent = Presets.find(Presets.accents, settings.options.accent)
+    -- Where the app draws the window's strip, the page's name stands in
+    -- it over the page, the sidebar running up beside it, as a Mac's
+    -- System Settings.
+    local strip = TitleStrip.on and not narrow
+    PaneTitle.inStrip = strip
+    local page: View = Appear(pane, id: open.title()).padding(Style.padding)
+    if strip then
+      page = VStack(alignment: StackAlignment.Fill) do
+        Toolbar(title: open.title(), windowTitle: false)
+        page.expanded()
+      end
+    end
     local layout: View = HStack(alignment: StackAlignment.Fill) do
       Sidebar(open, machine, openPane).frame(width: Style.sidebarWidth)
-      Appear(pane, id: open.title()).padding(Style.padding).expanded()
+      page.expanded()
     end
-    -- Too narrow for both side by side (a tablet held upright, a window
-    -- tiled into a third): the list, its names and all, or the pane.
+    -- Too narrow for both side by side (a phone, a tablet held upright,
+    -- a window tiled into a third): the list, its names and all, with
+    -- each page pushed over it, as an iPhone's Settings has them.
     if narrow then
-      if listing.flag(true) and settings.connected() then
-        -- The list and each pane arrive in one another's place.
-        layout = Appear(Sidebar(open, machine, openPane, stacked: true), id: "panes")
-      else
-        layout = Appear(pane.padding(Style.padding / 2.0), id: open.title())
+      local over: View? = nil
+      if not (listing.flag(true) and settings.connected()) then
+        over = pane.padding(Style.padding / 2.0)
       end
+      layout = NavigationStack(root: Sidebar(open, machine, openPane, stacked: true), top: over, key: "stack")
     end
     return Theme(
       data: Style.theme(SystemLook.accent),

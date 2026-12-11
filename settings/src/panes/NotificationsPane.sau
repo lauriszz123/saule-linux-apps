@@ -181,14 +181,7 @@ export class NotificationsPane extends View
 
   -- An app in the list: its name, what it has, and the way to its page.
   static fn appRow(name: string, said: string, open: Action) -> View
-    local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-      Text(name).font(13.0).foregroundStyle(SystemLook.text)
-      Spacer()
-      Text(said).font(12.0).foregroundStyle(SystemLook.dimText).lineLimit(1)
-      Text("›").font(16.0).foregroundStyle(SystemLook.dimText)
-    end
-    local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 9.0)
-    return GestureArea(child: row.padding(insets: inset), onTap: open)
+    return Row.link(name, said, open)
   end
 
   -- The way back to the list: "‹ Notifications".

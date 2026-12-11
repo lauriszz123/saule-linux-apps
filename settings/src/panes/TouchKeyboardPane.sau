@@ -203,14 +203,17 @@ export class TouchKeyboardPane extends View
 
   static fn layoutRow(name: string, said: string, toggle: View, open: Action) -> View
     local text = GestureArea(child: HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      Text(name).font(13.0).foregroundStyle(SystemLook.text).lineLimit(1)
-      Text(said).font(12.0).foregroundStyle(SystemLook.dimText).lineLimit(1)
+      Text(name).role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(1)
+      Text(said).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).lineLimit(1)
       Spacer()
-    end, onTap: open)
+    end, onTap: open).accessibility(role: AccessRole.Button, label: name, value: said)
+    -- The switch read by the layout's name; the chevron points the way
+    -- reading goes.
+    local chevron = Icon(Icons.chevronRight, size: TextRole.Body.size(), color: SystemLook.dimText)
     local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
       text.expanded()
-      show(toggle)
-      show(GestureArea(child: Text("›").font(16.0).foregroundStyle(SystemLook.dimText), onTap: open))
+      toggle.accessibilityLabel(name)
+      show(GestureArea(child: chevron, onTap: open).accessibilityHidden())
     end
     local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 7.0)
     return row.padding(insets: inset).frame(minHeight: Style.rowHeight)

@@ -20,10 +20,11 @@ export class DetailRow extends View
 
   fn body(context: BuildContext) -> View
     local words = VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
-      Text(self.title).font(13.0).foregroundStyle(SystemLook.text).lineLimit(1)
-      Text(self.detail).font(11.0).foregroundStyle(SystemLook.dimText).lineLimit(1)
-    end
-    local control = self.control
+      Text(self.title).role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(1)
+      Text(self.detail).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(1)
+    end.accessibilityHidden()
+    -- Its control read by the row's name, the second line after it.
+    local control = Accessible(Semantics(label: self.title, hint: self.detail), self.control)
     local row = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
       words.expanded()
       show(control)

@@ -1,5 +1,6 @@
 -- A row that opens more of what it is about: its name at the left, how
--- it stands now dim at the right, and a chevron. Tapping it goes.
+-- it stands now dim at the right, and a chevron (uikit's `Row.link`).
+-- Tapping it goes.
 
 from uikit import *
 from theme import Style
@@ -18,19 +19,6 @@ export class ChoiceRow extends View
   end
 
   fn body(context: BuildContext) -> View
-    local label = Text(self.label).font(13.0).foregroundStyle(SystemLook.text).lineLimit(1)
-    local value = Text(self.value).font(13.0).foregroundStyle(SystemLook.dimText).lineLimit(1)
-    local chevron = Text("›").font(16.0).foregroundStyle(SystemLook.dimText)
-    local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      label.expanded()
-      show(value)
-      show(chevron)
-    end
-    local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 7.0)
-    local area = row.padding(insets: inset).frame(minHeight: Style.rowHeight)
-    -- Held, it darkens, as a list's row does on an iPad.
-    local held = Pressable(area, onTap: self.onOpen, shrink: 1.0, radius: Radius.md())
-    -- Reached with Tab too, and opened with Return or Space.
-    return FocusRing(held, onActivate: self.onOpen, radius: Radius.md())
+    return Row.link(self.label, self.value, self.onOpen)
   end
 end

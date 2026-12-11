@@ -2,7 +2,7 @@
 -- Settings in dark mode; the accent is the system's, from the window
 -- manager, so picking one in Appearance recolours Settings too.
 
-from uikit import Color, Touch, TextStyle, ThemeData
+from uikit import Color, Touch, TextStyle, ThemeData, Sizes, TextRole
 from "wmapi" import SystemLook
 from "wmapi" import Rgba
 
@@ -37,7 +37,7 @@ export class Style
       text: SystemLook.text,
       textMuted: SystemLook.dimText,
       primary: accent,
-      body: TextStyle(SystemLook.text, 13.0)
+      body: TextStyle(SystemLook.text, TextRole.Body.size())
     )
   end
 
@@ -45,5 +45,12 @@ export class Style
   -- starts and whenever the person changes it.
   static fn follow() -> nil
     Style.cardRadius = SystemLook.corner(10.0)
+    -- The sidebar, its icons, the rows and where the window is taken as
+    -- narrow grow with Accessibility's Text size, as the text does.
+    local grown = Sizes.grown()
+    Style.sidebarWidth = Touch.pick(204.0, 216.0) * grown
+    Style.narrowBelow = Touch.pick(560.0, 600.0) * grown
+    Style.sidebarIcon = Touch.pick(20.0, 29.0) * grown
+    Style.rowHeight = Sizes.formRow()
   end
 end

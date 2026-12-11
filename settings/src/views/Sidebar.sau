@@ -135,13 +135,20 @@ export class Sidebar extends View
       end
     end
 
-    if self.stacked then
+    -- Its own large name, unless the window's strip says it already.
+    if self.stacked and not TitleStrip.on then
       Table.insert(rows, PaneTitle("Settings").padding(insets: EdgeInsets.only(left: 8.0, bottom: 10.0)), 1)
     end
 
     local fill = StackAlignment.Fill
-    local list = VStack(alignment: fill, spacing: 2.0, children: rows)
-    local inset = EdgeInsets.symmetric(horizontal: 10.0, vertical: 14.0)
+    local list = VStack(alignment: fill, spacing: 2.0, children: rows).accessibility(role: AccessRole.List, label: "Sidebar")
+    -- Beside a page, up to the window's top, under the window's buttons
+    -- where the app draws its own strip, as a Mac's System Settings.
+    local top = 14.0
+    if not self.stacked then
+      top += TitleStrip.clearance()
+    end
+    local inset = EdgeInsets.only(left: 10.0, right: 10.0, top: top, bottom: 14.0)
     local scroll = ScrollView(child: list.padding(insets: inset))
     -- Beside a pane, glass, as a Mac's sidebar; filling the window on
     -- its own, solid.

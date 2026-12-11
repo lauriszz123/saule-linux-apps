@@ -25,7 +25,7 @@ export class SidebarRow extends View
   fn body(context: BuildContext) -> View
     local leads: View? = nil
     if self.leads then
-      leads = Text("›").font(16.0).foregroundStyle(SystemLook.dimText)
+      leads = Icon(Icons.chevronRight, size: TextRole.Body.size(), color: SystemLook.dimText)
     end
     return SourceRow(
       self.pane.title(),
