@@ -193,7 +193,11 @@ export class AppearancePane extends View
     local fontNames: table<string> = {"Default"}
     local fontChosen = "Default"
     for family in families do
-      Table.insert(fontNames, family.name)
+      -- A font of pictures (Material Icons) has no letters to read.
+      local pictures = String.ends(family.name, " Icons") or String.contains(family.name, "Symbols")
+      if not pictures then
+        Table.insert(fontNames, family.name)
+      end
       if family.path == options.font then
         fontChosen = family.name
       end
