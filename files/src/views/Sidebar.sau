@@ -13,7 +13,7 @@ export class Sidebar
   static overlay: boolean = false
 
   -- How far it has come in: 0 away, 1 all in.
-  static slide: AnimationController = AnimationController(duration: 0.32, easing: EasingTypes.OutCubic)
+  static slide: AnimationController = AnimationController(duration: Durations.slow, easing: EasingTypes.OutCubic)
 
   static fn open() -> nil
     Sidebar.slide.animateTo(1.0)
