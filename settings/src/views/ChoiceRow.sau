@@ -4,7 +4,6 @@
 from uikit import *
 from theme import Style
 from "wmapi" import SystemLook
-from "systemui" import Pressable
 
 export class ChoiceRow extends View
   label: string
