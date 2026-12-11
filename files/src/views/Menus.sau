@@ -135,12 +135,8 @@ export class Menus
       MenuItem(hidden, done(fn()
         browser.toggleHidden()
       end)),
-      MenuItem.separator(),
     }
     for item in rest do
-      Table.insert(items, item)
-    end
-    for item in Menus.sortBy(browser, refresh) do
       Table.insert(items, item)
     end
     return items
@@ -161,6 +157,25 @@ export class Menus
     }
     for item in Menus.forFolder(browser, refresh) do
       Table.insert(items, item)
+    end
+    -- On a tablet the toolbar has no Sort button: the orders are here.
+    Table.insert(items, MenuItem.separator())
+    for item in Menus.sortBy(browser, refresh) do
+      Table.insert(items, item)
+    end
+    return items
+  end
+
+  -- The toolbar's Sort button's menu: the orders by name alone, the
+  -- one in force ticked, as Finder's.
+  static fn sortChoices(browser: Browser, refresh: Action) -> table<MenuItem>
+    local items: table<MenuItem> = {}
+    local orders: table<SortBy> = {SortBy.Name, SortBy.Kind, SortBy.Modified, SortBy.Size}
+    for by in orders do
+      Table.insert(items, MenuItem(Menus.order(by), fn()
+        browser.sortTo(by)
+        refresh()
+      end, checked: browser.by == by))
     end
     return items
   end

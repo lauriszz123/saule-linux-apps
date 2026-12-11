@@ -104,6 +104,11 @@ export class FilesBar extends View
     local action: View = BarButton("New", fn() end, enabled: browser.canMake(), size: Look.buttonSize, menu: fn() -> table<MenuItem>
       return Menus.forNew(browser, refresh)
     end)
+    -- How the folder is ordered, as a menu under the button, as
+    -- Finder's Sort By: the order in force on it.
+    local sorting = BarButton(Menus.order(browser.by), fn() end, enabled: not browser.atComputer(), size: Look.buttonSize, menu: fn() -> table<MenuItem>
+      return Menus.sortChoices(browser, refresh)
+    end).accessibility(role: AccessRole.Button, label: "Sort By")
     if browser.inTrash() then
       action = BarButton("Empty Trash", fn()
         browser.asking = "empty"
@@ -183,6 +188,10 @@ export class FilesBar extends View
       title.expanded()
       if middling then
         show(layout)
+        Spacer().frame(width: 6.0)
+      end
+      if middling and not browser.atComputer() then
+        show(sorting)
         Spacer().frame(width: 6.0)
       end
       if roomy then

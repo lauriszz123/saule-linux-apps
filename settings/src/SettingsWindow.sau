@@ -38,6 +38,8 @@ export class SettingsWindow extends View
 
   -- How often the computer is asked about again, in seconds.
   static every: float = 1.0
+  -- The pane beside the sidebar, for the keyboard to go into.
+  static paneNode: FocusNode = FocusNode()
 
   -- A pane asked for while Settings runs (`SettingsApp`: a setting found
   -- in the search on a tablet, where Settings runs once), by its place;
@@ -153,6 +155,11 @@ export class SettingsWindow extends View
       listing.set(false)
       BackLink.inside(false)
       SettingsWindow.arrive(settings, pane)
+      -- Opened with the keyboard (Return on the sidebar): the keyboard
+      -- goes into the pane, to its first control. A click leaves it.
+      if KeyboardMode.on then
+        SettingsWindow.paneNode.enter()
+      end
     end
     BackLink.onInside = refresh
 
@@ -194,7 +201,11 @@ export class SettingsWindow extends View
     -- System Settings.
     local strip = TitleStrip.on and not narrow
     PaneTitle.inStrip = strip
-    local page: View = Appear(pane, id: open.title()).padding(Style.padding)
+    local page: View = Focus(
+      child: Appear(pane, id: open.title()).padding(Style.padding),
+      node: SettingsWindow.paneNode,
+      tabStop: false
+    )
     if strip then
       page = VStack(alignment: StackAlignment.Fill) do
         Toolbar(title: open.title(), windowTitle: false)
