@@ -35,7 +35,7 @@ export class Suggestions extends View
     end
     Table.insert(rows, Suggestions.row(search, fn()
       browser.load(Address.searchPrefix .. Address.encode(typed))
-    end))
+    end, typed, "Google Search"))
     local visits = browser.history.matching(typed, 6)
     for visit in visits do
       local title = visit.title
@@ -49,14 +49,14 @@ export class Suggestions extends View
       end
       Table.insert(rows, Suggestions.row(line, fn()
         browser.load(address)
-      end))
+      end, title, Address.site(address)))
     end
     local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0, children: rows)
     return list.frame(width: self.width).background(SystemLook.sheet, 12.0, border: SystemLook.edge)
   end
 
-  static fn row(content: View, chosen: Action) -> View
+  static fn row(content: View, chosen: Action, label: string, value: string = "") -> View
     local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: Touch.pick(8.0, 12.0))
-    return GestureArea(child: content.padding(insets: inset), onTap: chosen)
+    return GestureArea(child: content.padding(insets: inset), onTap: chosen).accessibility(role: AccessRole.Button, label: label, value: value)
   end
 end

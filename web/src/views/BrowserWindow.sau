@@ -373,7 +373,7 @@ export class BrowserWindow extends View
         browser.reloadOrStop()
         browser.touch()
       end
-    )
+    ).accessibility(role: AccessRole.Button, label: "Reload Webpage")
     local column = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 10.0) do
       Text(why).font(Look.textSize + 2.0).foregroundStyle(SystemLook.text)
       show(reload)

@@ -92,6 +92,6 @@ export class TextButton extends View
     return GestureArea(
       child: text.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 6.0)).background(fill, 8.0),
       onTap: self.action
-    )
+    ).accessibility(role: AccessRole.Button, label: self.label)
   end
 end

@@ -133,13 +133,13 @@ export class TabOverview extends View
         browser.overview = false
         browser.touch()
       end
-    )
+    ).accessibility(role: AccessRole.Button, label: "Done")
     local add = GestureArea(
       child: Icon(Icons.add, size: Look.glyph + 2.0, color: Look.accent).frame(width: Look.button, height: Look.button),
       onTap: fn()
         browser.newTab()
       end
-    )
+    ).accessibility(role: AccessRole.Button, label: "New Tab")
     local count = #browser.tabs .. " Tabs"
     if #browser.tabs == 1 then
       count = "1 Tab"
@@ -166,7 +166,7 @@ export class TabOverview extends View
       onTap: fn()
         browser.closeTab(index)
       end
-    )
+    ).accessibility(role: AccessRole.Button, label: "Close Tab")
     local head = HStack(alignment: StackAlignment.Center, spacing: 4.0) do
       show(close)
       Text(tab.label()).font(Look.smallSize + 1.0).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
@@ -197,7 +197,7 @@ export class TabOverview extends View
         browser.touch()
       end,
       key: "card:" .. tab.id
-    )
+    ).accessibility(role: AccessRole.Button, label: tab.label(), selected: index == browser.current)
   end
 
   -- The card of tab `id`, laid out at (`x`, `y`) in the grid, drawn on

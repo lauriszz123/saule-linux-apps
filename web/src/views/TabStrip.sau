@@ -62,7 +62,7 @@ export class TabStrip extends View
       end
       Table.insert(cells, TabStrip.cell(browser, i, lit).expanded())
     end
-    return HStack(alignment: StackAlignment.Fill, spacing: 1.0, children: cells)
+    return HStack(alignment: StackAlignment.Fill, spacing: 1.0, children: cells).accessibility(role: AccessRole.TabList, label: "Tabs")
       .frame(height: Look.stripHeight)
       .background(Look.strip)
   end
@@ -75,7 +75,7 @@ export class TabStrip extends View
       onTap: fn()
         browser.closeTab(index)
       end
-    )
+    ).accessibility(role: AccessRole.Button, label: "Close Tab")
     local ink = SystemLook.dimText.lerp(SystemLook.text, lit)
     local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
       if shown then
@@ -93,6 +93,6 @@ export class TabStrip extends View
         browser.select(index)
       end,
       key: "tab:" .. tab.id
-    )
+    ).accessibility(role: AccessRole.Tab, label: tab.label(), selected: shown)
   end
 end
