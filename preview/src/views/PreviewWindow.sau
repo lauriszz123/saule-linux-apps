@@ -79,7 +79,7 @@ export class PreviewWindow extends View
 
     PreviewMenus.give(document)
 
-    local narrow = el.size.width > 0.0 and el.size.width < Look.narrowBelow
+    local narrow = el.size.width > 0.0 and el.size.width < Look.narrowBelow()
     if narrow != ((bag.narrow as boolean?) ?? false) or el.size.width != ((bag.width as float?) ?? 0.0) then
       bag.narrow = narrow
       bag.width = el.size.width
@@ -268,7 +268,7 @@ export class PreviewWindow extends View
         document.viewing,
         refresh,
         key: "picture:" .. document.revision
-      )
+      ).accessibility(role: AccessRole.Image, label: document.title())
     end
     if document.kind == Kind.Markdown then
       return MarkdownView(document, key: "markdown")
@@ -286,16 +286,17 @@ export class PreviewWindow extends View
         PreviewWindow.pageWidth(document, width),
         turn,
         key: "pages:" .. document.revision
-      )
+      ).accessibility(role: AccessRole.Image, label: "Page " .. pages!.page .. " of " .. pages!.count)
     end
 
-    local said = Text("No Document Open").font(15.0).foregroundStyle(SystemLook.text)
+    local said = Text("No Document Open").role(TextRole.Title3).foregroundStyle(SystemLook.text)
     local more = Text(
       "Preview opens pictures, PDF documents and Markdown files."
     )
     local button = Button(
       label: "Open…",
       onPressed: open,
+      style: ButtonStyle.Prominent,
       padding: EdgeInsets.symmetric(horizontal: 18.0, vertical: 6.0)
     )
     local column = VStack(
@@ -304,7 +305,7 @@ export class PreviewWindow extends View
       spacing: 8.0
     ) do
       show(said)
-      more.font(12.0).foregroundStyle(SystemLook.dimText)
+      more.role(TextRole.Callout).foregroundStyle(SystemLook.dimText).multilineTextAlignment(TextAlign.Center)
       Spacer().frame(height: 6.0)
       -- As wide as its label: a button takes all the width it is given.
       show(HStack(sizing: StackSize.Fit, children: {button}))
@@ -313,15 +314,15 @@ export class PreviewWindow extends View
   end
 
   static fn message(title: string, detail: string) -> View
-    local said = Text(title).font(14.0).foregroundStyle(SystemLook.dimText)
+    local said = Text(title).role(TextRole.Title3).foregroundStyle(SystemLook.dimText)
     return said.centered().background(SystemLook.sidebar)
   end
 
   -- What went wrong, along the foot.
   static fn notice(said: string) -> View
-    local text = Text(said).font(12.0).foregroundStyle(SystemLook.warning)
+    local text = Text(said).role(TextRole.Callout).foregroundStyle(SystemLook.warning)
     local inset = EdgeInsets.symmetric(horizontal: 12.0)
-    return text.lineLimit(1).padding(insets: inset).frame(height: 26.0).background(
+    return text.lineLimit(1).padding(insets: inset).frame(height: Sizes.foot()).background(
       SystemLook.bar
     )
   end

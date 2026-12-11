@@ -8,7 +8,7 @@
 
 from shine import Graphics
 from uikit import *
-from model import Run
+from model import Run, Markdown
 from Look import Look
 from "wmapi" import SystemLook
 
@@ -58,6 +58,11 @@ export class RichText extends View
     self.size = size
     self.ink = ink ?? SystemLook.text
     self.heavy = heavy
+  end
+
+  -- Read as its words, whatever their styles.
+  fn semantics(el: Element) -> Semantics?
+    return Semantics(role: AccessRole.Text, label: Markdown.plain(self.runs))
   end
 
   -- A run's kind, as a number.

@@ -8,11 +8,15 @@ export class Look
 
   -- On a tablet (uikit's `Touch`), sized for a finger: the type is larger
   -- by itself there, and the bars round it are taller.
-  static barHeight: float = Sizes.bar()
+  static fn barHeight() -> float
+    return Sizes.bar()
+  end
 
   -- A window narrower than this leaves the document's name out of the
   -- bar.
-  static narrowBelow: float = 520.0
+  static fn narrowBelow() -> float
+    return 520.0 * Sizes.grown()
+  end
 
   -- Room round a picture or a page, and the widest a page or a column
   -- of text is drawn when it is fitted to the window.

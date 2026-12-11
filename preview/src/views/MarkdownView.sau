@@ -93,7 +93,7 @@ export class MarkdownView extends View
     end
     close()
     if #parts == 0 then
-      local none = Text("This document is empty.").font(13.0)
+      local none = Text("This document is empty.").role(TextRole.Body)
       Table.insert(parts, none.foregroundStyle(SystemLook.dimText))
     end
     local column = VStack(
@@ -121,6 +121,8 @@ export class MarkdownView extends View
     if block.kind == BlockKind.Heading then
       local size = MarkdownView.headingSize(block.level)
       local title = RichText(block.runs, id, size, heavy: true)
+        .accessibilityHidden()
+        .accessibility(role: AccessRole.Heading, label: Markdown.plain(block.runs), level: block.level)
       if block.level > 2 then
         return title
       end
@@ -149,7 +151,7 @@ export class MarkdownView extends View
       return code.padding(12.0).background(SystemLook.well, SystemLook.corner(6.0))
     end
     if block.kind == BlockKind.Item then
-      local mark = Text(block.marker).font(14.0).foregroundStyle(SystemLook.dimText)
+      local mark = Text(block.marker).font(14.0).foregroundStyle(SystemLook.dimText).accessibilityHidden()
       local indent = 4.0 + (block.level as float) * 20.0
       return HStack(alignment: StackAlignment.Leading, spacing: 8.0) do
         Spacer().frame(width: indent)
@@ -221,7 +223,7 @@ export class MarkdownView extends View
     if alt == "" then
       alt = "Picture"
     end
-    local said = Text("[" .. alt .. "]").font(13.0)
+    local said = Text("[" .. alt .. "]").role(TextRole.Body)
     return said.foregroundStyle(SystemLook.dimText)
   end
 end

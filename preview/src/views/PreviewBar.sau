@@ -46,7 +46,7 @@ export class PreviewBar extends View
     if pages != nil then
       said = said .. " — Page " .. pages!.page .. " of " .. pages!.count
     end
-    local name = Text(said).font(13.0).foregroundStyle(SystemLook.text)
+    local name = Text(said).role(TextRole.Headline).foregroundStyle(SystemLook.text)
 
     local tools: table<View> = {}
     if pages != nil then
@@ -79,17 +79,21 @@ export class PreviewBar extends View
       children: tools
     )
 
+    -- The name in the middle is the window's title, as in Preview on a
+    -- Mac: the strip does not show it again. Where there is no room for
+    -- it, or nothing is open, the strip's title stays.
     local narrow = self.narrow
-    return Toolbar(height: Look.barHeight, spacing: 10.0) do
+    local named = not narrow and document.path != ""
+    return Toolbar(height: Look.barHeight(), spacing: 10.0, windowTitle: not named) do
       show(open)
       if narrow and pages != nil then
         -- No room for the name: where in the document this is.
-        local where = Text(pages!.page .. " of " .. pages!.count).font(12.0)
+        local where = Text(pages!.page .. " of " .. pages!.count).role(TextRole.Callout)
         where.foregroundStyle(SystemLook.dimText).lineLimit(1).centered().expanded()
       elseif narrow then
         Spacer()
       else
-        Clip(child: name.lineLimit(1).centered()).expanded()
+        Clip(child: name.lineLimit(1).centered()).accessibility(role: AccessRole.Heading, label: said, level: 1).expanded()
       end
       show(right)
     end
