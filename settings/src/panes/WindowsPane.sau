@@ -83,15 +83,10 @@ export class WindowsPane extends View
       options.dockAutohide = on
       changed()
     end)
-    local intoApp = Toggle(value: options.minimiseIntoApp, onChanged: fn(on: boolean)
-      options.minimiseIntoApp = on
-      changed()
-    end)
     local dockRows: table<View> = {Row("Show Dock", dock)}
     if options.dock then
       Table.insert(dockRows, Row("Size", dockSize))
       Table.insert(dockRows, Row("Automatically hide and show the Dock", hide))
-      Table.insert(dockRows, Row("Minimise windows into application icon", intoApp))
     end
 
     local keys = self.settings.shortcut("windowed")
