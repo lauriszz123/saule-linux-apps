@@ -59,9 +59,21 @@ export class StoreView extends View
       store.tab = tab
       store.dirty = true
     end
+    -- The title over the lists, where the window's strip does not show
+    -- it already.
+    local titled = not TitleStrip.on
     local top = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
-      Text("App Store").font(22.0).foregroundStyle(SystemLook.text).expanded()
-      Segmented({"discover", "installed"}, {"Discover", "Installed"}, store.tab, pick)
+      if titled then
+        Text("App Store").role(TextRole.Title1).bold().foregroundStyle(SystemLook.text)
+          .accessibility(role: AccessRole.Heading, label: "App Store", level: 1)
+          .expanded()
+      else
+        Spacer()
+      end
+      Segmented({"discover", "installed"}, {"Discover", "Installed"}, store.tab, pick, label: "View")
+      if not titled then
+        Spacer()
+      end
     end
     local items: table<View> = {top}
     local failed = StoreView.failure(store)
@@ -74,8 +86,8 @@ export class StoreView extends View
       Table.insert(items, TextField(
         value: store.search,
         placeholder: "Search",
-        style: TextStyle(SystemLook.text, 13.0),
-        placeholderStyle: TextStyle(SystemLook.dimText, 13.0),
+        style: TextStyle(SystemLook.text, TextRole.Body.size()),
+        placeholderStyle: TextStyle(SystemLook.dimText, TextRole.Body.size()),
         background: SystemLook.button,
         border: SystemLook.rule,
         padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
@@ -84,7 +96,7 @@ export class StoreView extends View
           store.search = text
           store.dirty = true
         end
-      ))
+      ).accessibilityLabel("Search"))
       local shown = 0
       for shelf in Catalog.shelves do
         local rows: table<View> = {}
@@ -228,8 +240,9 @@ export class StoreView extends View
     local row = HStack(alignment: StackAlignment.Fill, spacing: 10.0, children: buttons)
     local items: table<View> = {
       StoreView.tile(name, 72.0),
-      Text(title).font(17.0).foregroundStyle(SystemLook.text).multilineTextAlignment(TextAlign.Center).lineLimit(2),
-      Text(said).font(12.0).foregroundStyle(SystemLook.dimText).multilineTextAlignment(TextAlign.Center).lineLimit(3),
+      Text(title).role(TextRole.Title2).foregroundStyle(SystemLook.text).multilineTextAlignment(TextAlign.Center).lineLimit(2)
+        .accessibility(role: AccessRole.Heading, label: title, level: 1),
+      Text(said).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).multilineTextAlignment(TextAlign.Center).lineLimit(3),
     }
     -- Not asked yet: the password, as a Mac asks for it before a
     -- package is installed.
@@ -237,8 +250,8 @@ export class StoreView extends View
       Table.insert(items, TextField(
         value: store.password,
         placeholder: "Password",
-        style: TextStyle(SystemLook.text, 13.0),
-        placeholderStyle: TextStyle(SystemLook.dimText, 13.0),
+        style: TextStyle(SystemLook.text, TextRole.Body.size()),
+        placeholderStyle: TextStyle(SystemLook.dimText, TextRole.Body.size()),
         background: SystemLook.button,
         border: SystemLook.rule,
         padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
@@ -252,7 +265,7 @@ export class StoreView extends View
           store.password = text
           store.installFile()
         end
-      ))
+      ).accessibilityLabel("Password"))
     end
     Table.insert(items, Spacer().frame(height: 6.0))
     Table.insert(items, row.frame(width: 300.0, height: 36.0))
@@ -272,15 +285,16 @@ export class StoreView extends View
   end
 
   static fn progress(store: Store) -> View
-    return Text(StoreView.progressWords(store)).font(12.0).foregroundStyle(SystemLook.dimText)
+    return Text(StoreView.progressWords(store)).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
   end
 
   -- One app: its tile, its name and what it is, and what can be done.
   static fn row(name: string, what: string, control: View, key: string) -> View
+    -- Read as the app's name and what it is, then its button.
     local words = VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
-      Text(name).font(14.0).foregroundStyle(SystemLook.text).lineLimit(1)
-      Text(what).font(11.0).foregroundStyle(SystemLook.dimText).lineLimit(1)
-    end
+      Text(name).role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(1).accessibilityHidden()
+      Text(what).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(1).accessibilityHidden()
+    end.accessibility(role: AccessRole.Text, label: name, value: what)
     local row = HStack(alignment: StackAlignment.Center, spacing: 12.0, key: key) do
       StoreView.tile(name, Style.icon)
       words.expanded()
@@ -295,7 +309,7 @@ export class StoreView extends View
   static fn tile(name: string, size: float) -> View
     local letter = String.upper(String.sub(name, 1, 1))
     local text = Text(letter).font(size * 0.45).foregroundStyle(Color(1.0, 1.0, 1.0))
-    return text.centered().frame(width: size, height: size).background(StoreView.colour(name), size * 0.23)
+    return text.centered().frame(width: size, height: size).background(StoreView.colour(name), size * 0.23).accessibilityHidden()
   end
 
   static fn colour(name: string) -> Color
@@ -318,9 +332,9 @@ export class StoreView extends View
     if dim then
       colour = SystemLook.dimText
     end
-    local words = Text(label).font(13.0).foregroundStyle(colour)
+    local words = Text(label).role(TextRole.Body).foregroundStyle(colour)
     local shown = words.padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 5.0)).background(SystemLook.button, 14.0)
-    return GestureArea(child: shown, onTap: onTap)
+    return Accessible(Semantics(role: AccessRole.Button, label: label, disabled: dim), GestureArea(child: shown, onTap: onTap))
   end
 
   static fn wideButton(label: string, colour: Color, onTap: Action) -> View
@@ -330,8 +344,10 @@ export class StoreView extends View
     if colour == SystemLook.accent then
       ink = Color(1.0, 1.0, 1.0)
     end
-    local words = Text(label).font(13.0).foregroundStyle(ink).centered()
-    return GestureArea(child: words.background(colour, SystemLook.corner(8.0)), onTap: onTap).expanded()
+    local words = Text(label).role(TextRole.Body).foregroundStyle(ink).centered()
+    return GestureArea(child: words.background(colour, SystemLook.corner(8.0)), onTap: onTap)
+      .accessibility(role: AccessRole.Button, label: label)
+      .expanded()
   end
 
   -- A shelf: its name over a card of its apps, the lines between them
