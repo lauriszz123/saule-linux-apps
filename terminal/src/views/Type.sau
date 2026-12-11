@@ -17,6 +17,9 @@ export class Type
   -- prompt and editor draw icons with it), else the system's fixed-width
   -- one.
   static chosen: string = ""
+  -- How opaque the background is, 0.5 to 1: below 1, what is behind the
+  -- window shows through it, blurred, where the desktop has glass.
+  static opacity: float = 0.85
   static local loadedFace: string = "-"
   static smallest: float = 9.0
   static largest: float = 26.0
@@ -50,6 +53,8 @@ export class Type
         Type.size = Math.clamp(size, Type.smallest, Type.largest)
       elseif name == "font" then
         Type.chosen = value
+      elseif name == "opacity" then
+        Type.opacity = Math.clamp((value as float?) ?? Type.opacity, 0.5, 1.0)
       end
     end
   end
@@ -78,6 +83,12 @@ export class Type
     Type.save()
   end
 
+  -- Make the background `opacity` opaque (0.5 to 1), and keep it.
+  static fn setOpacity(opacity: float) -> nil
+    Type.opacity = Math.clamp(opacity, 0.5, 1.0)
+    Type.save()
+  end
+
   static local fn save() -> nil
     local path = Type.settingsPath()
     local parts = String.split(path, "/")
@@ -88,6 +99,7 @@ export class Type
     local file = Io.open(path .. ".part", IoMode.Write)
     if file != nil then
       file!.write("size = " .. tostring(Type.size) .. "\n")
+      file!.write("opacity = " .. tostring(Type.opacity) .. "\n")
       if Type.chosen != "" then
         file!.write("font = " .. Type.chosen .. "\n")
       end
