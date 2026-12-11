@@ -163,9 +163,12 @@ export class TerminalView extends View
     if Type.opacity < 1.0 then
       settings = WindowGlass(area, Colours.background, cover: Type.opacity)
     end
+    -- The settings' sheet, coming and going as a sheet does.
+    local sheet: View? = nil
     if TerminalView.settingsShown then
-      settings = ZStack(children: {settings, TerminalView.sheet(context)})
+      sheet = TerminalView.sheet(context)
     end
+    settings = ZStack(children: {settings, Presence(sheet, key: "sheet")})
 
     return Focus(
       child: settings,
@@ -223,37 +226,25 @@ export class TerminalView extends View
     return false
   end
 
-  -- The settings: the font and its size, on a card over the terminal.
+  -- The settings: the font, its size and the background's opacity, on a
+  -- sheet over the terminal (uikit's `Sheet`), Done its one main action.
   static fn sheet(context: BuildContext) -> View
-    local ink = Color(0.95, 0.95, 0.97)
-    local dim = Color(1.0, 1.0, 1.0, 0.55)
-    local quiet = Color(1.0, 1.0, 1.0, 0.12)
-    local button = fn(label: string, action: Action) -> View
-      local text = Text(label).font(13.0).foregroundStyle(ink)
-      local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 5.0)
-      local press = fn()
-        action()
+    local done = fn()
+      TerminalView.settingsShown = false
+      context.markNeedsBuild()
+    end
+    local resize = fn(by: float) -> Action
+      return fn()
+        Type.resize(by)
         context.markNeedsBuild()
       end
-      return GestureArea(
-        child: text.padding(insets: inset).background(quiet, SystemLook.corner(6.0)),
-        onTap: press
-      )
     end
-    local title = Text("Terminal Settings").font(15.0).foregroundStyle(ink)
-    local points = Text(String.format("%.0f pt", Type.size)).font(13.0)
-    local centre = StackAlignment.Center
-    local size = HStack(alignment: centre, spacing: 10.0) do
-      Text("Text size").font(13.0).foregroundStyle(ink)
-      Spacer()
-      show(button("A−", fn()
-        Type.resize(-1.0)
-      end))
-      points.foregroundStyle(ink).frame(width: 44.0)
-      show(button("A+", fn()
-        Type.resize(1.0)
-      end))
-    end
+    local points = Text(String.format("%.0f pt", Type.size)).role(TextRole.Body).foregroundStyle(Colors.text)
+    local size = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: Space.s2) do
+      Button("A−", resize(-1.0)).accessibilityLabel("Smaller")
+      TabularFigures(points.frame(width: 44.0))
+      Button("A+", resize(1.0)).accessibilityLabel("Larger")
+    end.accessibility(role: AccessRole.Group)
     local families = Type.monospaced()
     local names: table<string> = {"Default"}
     local current = "Default"
@@ -278,64 +269,35 @@ export class TerminalView extends View
         context.markNeedsBuild()
       end
     )
-    local font = HStack(alignment: centre, spacing: 10.0) do
-      Text("Font").font(13.0).foregroundStyle(ink)
-      Spacer()
-      show(picker)
-    end
-    local opacity = HStack(alignment: centre, spacing: 10.0) do
-      Text("Background opacity").font(13.0).foregroundStyle(ink)
-      Spacer()
-      show(Slider(
-        value: Type.opacity,
-        min: 0.5,
-        max: 1.0,
-        step: 0.05,
-        width: 140.0,
-        format: fn(v: float) -> string
-          return String.format("%.0f%%", v * 100.0)
-        end,
-        onChanged: fn(v: float)
-          Type.setOpacity(v)
-          context.markNeedsBuild()
-        end
-      ))
-    end
-    local hint = Text("Only fonts whose characters are all one width are listed. Icons, as in the prompt and in lsd, need a Nerd Font. The size can also be changed with Ctrl+Shift+= and Ctrl+Shift+-.").font(11.0)
-    local foot = HStack(alignment: centre) do
-      Spacer()
-      show(button("Done", fn()
-        TerminalView.settingsShown = false
-      end))
-    end
-    local column = VStack(
-      alignment: StackAlignment.Fill,
-      sizing: StackSize.Fit,
-      spacing: 12.0
-    ) do
-      show(title)
-      show(font)
-      show(size)
-      show(opacity)
-      hint.foregroundStyle(dim)
-      show(foot)
-    end
-    local card = column.padding(18.0).background(
-      Color(0.17, 0.17, 0.19),
-      SystemLook.corner(12.0),
-      border: Color(1.0, 1.0, 1.0, 0.14)
-    )
-    local nothing = fn()
-    end
-    local held = GestureArea(child: card.frame(width: 340.0), onTap: nothing)
-    local over = held.centered().background(Color(0.0, 0.0, 0.0, 0.35))
-    return GestureArea(
-      child: over,
-      onTap: nothing,
-      onScroll: fn(dx: float, dy: float) -> boolean
-        return true
+    local opacity = Slider(
+      value: Type.opacity,
+      min: 0.5,
+      max: 1.0,
+      step: 0.05,
+      width: 140.0,
+      format: fn(v: float) -> string
+        return String.format("%.0f%%", v * 100.0)
+      end,
+      onChanged: fn(v: float)
+        Type.setOpacity(v)
+        context.markNeedsBuild()
       end
     )
+    local settings = Group(
+      "",
+      {Row("Font", picker), Row("Text size", size), Row("Background opacity", opacity)},
+      note: "Only fonts whose characters are all one width are listed. Icons, as in the prompt and in lsd, need a Nerd Font. The size can also be changed with Ctrl+Shift+= and Ctrl+Shift+-."
+    )
+    local title = Text("Terminal Settings").role(TextRole.Headline).bold().foregroundStyle(Colors.text)
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: Space.s4) do
+      title.accessibility(role: AccessRole.Heading, label: "Terminal Settings", level: 1)
+      show(settings)
+      HStack(alignment: StackAlignment.Center) do
+        Spacer()
+        Button("Done", done, style: ButtonStyle.Prominent)
+      end
+    end
+    return Sheet(column, done, width: 420.0, onReturn: done)
   end
 
   static fn key(session: Session, selection: Selection, e: KeyEvent) -> boolean

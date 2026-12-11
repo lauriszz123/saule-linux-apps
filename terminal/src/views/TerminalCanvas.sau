@@ -73,6 +73,20 @@ export class TerminalCanvas extends View
     )
   end
 
+  -- Read as a text area, as a Mac's Terminal is: what is on the screen,
+  -- a line at a time, without the blanks after the last.
+  fn semantics(el: Element) -> Semantics?
+    local screen = self.session.screen
+    local lines: table<string> = {}
+    for row = 0, screen.rows - 1 do
+      Table.insert(lines, String.trimEnd(Table.concat(screen.shown(row).chars, "")))
+    end
+    while #lines > 0 and lines[#lines] == "" do
+      Table.remove(lines)
+    end
+    return Semantics(role: AccessRole.TextArea, label: "Terminal", value: Table.concat(lines, "\n"))
+  end
+
   fn paint(el: Element, x: float, y: float) -> nil
     local screen = self.session.screen
     local font = Type.face()
