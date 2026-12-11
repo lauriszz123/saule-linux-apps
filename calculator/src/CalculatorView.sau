@@ -14,12 +14,35 @@ export class CalculatorKey extends View
   ink: Color
   onPressed: Action
 
-  fn init(label: string, fill: Color, ink: Color, onPressed: Action)
+  -- An operation waiting for its second number.
+  lit: boolean
+
+  fn init(label: string, fill: Color, ink: Color, onPressed: Action, lit: boolean = false)
     self.super("key:" .. label)
+    self.lit = lit
     self.label = label
     self.fill = fill
     self.ink = ink
     self.onPressed = onPressed
+  end
+
+  -- Read as what it does, not as its sign; the operation waiting for
+  -- its second number, as chosen.
+  fn semantics(el: Element) -> Semantics?
+    local said = match self.label
+      case "AC" then "All Clear"
+      case "C" then "Clear"
+      case "±" then "Negative"
+      case "%" then "Percent"
+      case "÷" then "Divide"
+      case "×" then "Multiply"
+      case "−" then "Minus"
+      case "+" then "Plus"
+      case "=" then "Equals"
+      case "." then "Decimal Point"
+      case _ then self.label
+    end
+    return Semantics(role: AccessRole.Button, label: said, selected: self.lit)
   end
 
   fn body(context: BuildContext) -> View
@@ -35,7 +58,9 @@ export class CalculatorKey extends View
         fill.a
       )
     end
-    local label = Text(self.label).font(24.0).foregroundStyle(self.ink)
+    -- Its size the calculator's own, as a phone's calculator keeps its
+    -- keys whatever the text chosen: larger would not fit the keys.
+    local label = Text(self.label).font(24.0 / Sizes.grown()).foregroundStyle(self.ink)
     local face = label.centered().background(fill, SystemLook.corner(10.0))
     return GestureArea(child: face, onTap: self.onPressed, onTapDown: fn()
       context.markNeedsBuild()
@@ -151,8 +176,8 @@ export class CalculatorView extends View
     if String.len(shown) > 9 then
       size = 36.0
     end
-    local display = Text(shown).font(size).foregroundStyle(CalculatorView.text)
-    local readout = display.lineLimit(1).aligned(Alignment.bottomRight()).padding(
+    local display = Text(shown).font(size / Sizes.grown()).foregroundStyle(CalculatorView.text)
+    local readout = TabularFigures(display.lineLimit(1)).aligned(Alignment.bottomRight()).padding(
       insets: EdgeInsets.only(left: 6.0, right: 6.0, bottom: 4.0)
     )
 
@@ -220,7 +245,7 @@ export class CalculatorView extends View
     end
     return CalculatorKey(label, fill, ink, fn()
       press(label)
-    end)
+    end, lit: label == calculator.operation)
   end
 
   -- Do what the key labelled `what` does.
