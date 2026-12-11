@@ -9,7 +9,8 @@ from "wmapi" import DeviceForm, SystemLook
 
 -- One column of a list of processes: what it is called at its head,
 -- how wide it is (0: what is left), which side its figures keep to,
--- and whether it is the one the row is known by, in full ink.
+-- and whether it is the one the row is known by, in full ink. Its width
+-- grows with the text chosen, so that its figures still fit.
 export class Column
   name: string
   title: string
@@ -26,7 +27,7 @@ export class Column
   )
     self.name = name
     self.title = title
-    self.width = width
+    self.width = width * Sizes.grown()
     self.right = right
     self.strong = strong
   end
@@ -86,8 +87,17 @@ export class TaskRow extends View
     end
 
     local cells: table<View> = {}
+    -- Read as its name, then each other column's name and value.
+    local name = ""
+    local facts: table<string> = {}
     for column in self.columns do
-      Table.insert(cells, TaskRow.cell(column, column.said(task), dim))
+      local said = column.said(task)
+      Table.insert(cells, TaskRow.cell(column, said, dim))
+      if column.strong then
+        name = said
+      elseif said != "" then
+        Table.insert(facts, column.title .. " " .. said)
+      end
     end
     local row = HStack(
       alignment: StackAlignment.Center,
@@ -96,33 +106,37 @@ export class TaskRow extends View
     )
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
     local shown = row.padding(insets: inset).frame(
-      height: Look.rowHeight
+      height: Look.rowHeight()
     ).background(fill, SystemLook.corner(5.0))
     -- On a tablet a finger that lands may be scrolling: a tap chooses.
+    local value = Table.concat(facts, ", ")
     if DeviceForm.tablet() then
       return GestureArea(child: shown, onTap: self.onChosen)
+        .accessibility(role: AccessRole.ListItem, label: name, value: value, selected: self.chosen)
     end
     return GestureArea(child: shown, onTapDown: self.onChosen)
+      .accessibility(role: AccessRole.ListItem, label: name, value: value, selected: self.chosen)
   end
 
   -- One cell, as wide as its column, its text on the column's side.
   -- The column the row is known by is in full ink; the rest dimmer.
   static fn cell(column: Column, said: string, dim: Color) -> View
     local ink = dim
-    local size = 12.0
+    local role = TextRole.Callout
     if column.strong then
       ink = SystemLook.text
-      size = 13.0
+      role = TextRole.Body
     end
     if column.name == "status" then
       ink = Look.running
     end
-    local text = Text(said).font(size).foregroundStyle(ink).lineLimit(1)
+    local text = Text(said).role(role).foregroundStyle(ink).lineLimit(1)
     if column.width <= 0.0 then
       return text.expanded()
     end
     if column.right then
-      return text.aligned(Alignment.centerRight()).frame(width: column.width)
+      -- Figures, lined up down the column.
+      return TabularFigures(text.aligned(Alignment.centerRight()).frame(width: column.width))
     end
     return text.frame(width: column.width)
   end

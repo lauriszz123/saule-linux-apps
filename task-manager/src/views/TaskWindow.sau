@@ -69,7 +69,7 @@ export class TaskWindow extends View
 
     -- How wide the lists are shown, which says what there is room for:
     -- the window can be tiled into a strip of the screen at any moment.
-    local narrow = el.size.width > 0.0 and el.size.width < Look.narrowBelow
+    local narrow = el.size.width > 0.0 and el.size.width < Look.narrowBelow()
     if el.size.width != self.listing.width or narrow != ((bag.narrow as boolean?) ?? false) then
       self.listing.width = el.size.width
       bag.narrow = narrow
@@ -96,7 +96,7 @@ export class TaskWindow extends View
     end
     -- Before the first tick has measured it, from the window: laid out
     -- the first time as it stays.
-    local narrow = (context.data().scratch.narrow as boolean?) ?? (Display.width() < Look.narrowBelow)
+    local narrow = (context.data().scratch.narrow as boolean?) ?? (Display.width() < Look.narrowBelow())
 
     local said = listing.said()
     if said != "" then
@@ -265,8 +265,8 @@ export class TaskWindow extends View
       )
     end
     local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      Text(left).font(11.0).foregroundStyle(ink).lineLimit(1).expanded()
-      Text(right).font(11.0).foregroundStyle(SystemLook.dimText).lineLimit(1)
+      Text(left).role(TextRole.Subheadline).foregroundStyle(ink).lineLimit(1).expanded()
+      TabularFigures(Text(right).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(1))
     end
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
     return row.padding(insets: inset).frame(height: Look.footHeight).background(

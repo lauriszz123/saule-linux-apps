@@ -16,13 +16,17 @@ export class Look
   -- by itself there, and the bars and rows round it are taller.
   static barHeight: float = Sizes.bar()
   static footHeight: float = Sizes.foot()
-  static rowHeight: float = Touch.pick(24.0, 40.0)
+  static fn rowHeight() -> float
+    return Touch.pick(24.0, 40.0) * Sizes.grown()
+  end
 
   -- A window narrower than this lays the overview's three cards one
   -- under another, and puts the bar's whose-processes and search on a
   -- line under the views' names: beside them, each side needs about
   -- 170 points.
-  static narrowBelow: float = 680.0
+  static fn narrowBelow() -> float
+    return 680.0 * Sizes.grown()
+  end
 
   static fn theme() -> ThemeData
     return ThemeData(

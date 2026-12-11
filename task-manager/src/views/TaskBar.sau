@@ -61,7 +61,8 @@ export class TaskBar extends View
       fn(name: string)
         listing.show(TaskBar.tabOf(name))
         refresh()
-      end
+      end,
+      label: "View"
     )
 
     local lists = listing.tab == Tab.Apps or listing.tab == Tab.Processes
@@ -74,6 +75,7 @@ export class TaskBar extends View
         listing.scope = name
         refresh()
       end,
+      label: "Show",
       key: "scope"
     )
     local search = SearchField(
