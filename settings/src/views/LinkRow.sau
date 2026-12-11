@@ -6,7 +6,7 @@ from model import Pane
 from theme import Style
 from PaneIcon import PaneIcon
 from "wmapi" import SystemLook
-from "systemui" import FocusRing, Pressable
+from "systemui" import Pressable
 
 export class LinkRow extends View
   pane: Pane
