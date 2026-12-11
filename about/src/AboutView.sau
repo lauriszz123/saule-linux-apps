@@ -165,7 +165,7 @@ export class AboutView extends View
       show(name)
       show(said)
       Spacer().frame(height: 16.0)
-      show(facts)
+      facts.padding(insets: EdgeInsets.symmetric(horizontal: 12.0))
       Spacer().frame(height: 16.0)
     end
     return AboutView.keyed(context, info, ScrollView(child: column.centered()).background(SystemLook.window))
@@ -228,7 +228,9 @@ export class AboutView extends View
   static fn fact(label: string, value: string) -> View
     local name = Text(label).role(TextRole.Subheadline).foregroundStyle(SystemLook.text)
     local said = Text(AboutView.dash(value)).role(TextRole.Subheadline).lineLimit(2)
-    local right = name.multilineTextAlignment(TextAlign.Right)
+    -- Against the middle: on the right of its column, or on the left
+    -- where the language is written right to left.
+    local right = name.multilineTextAlignment(TextAlign.Trailing)
     -- Read as one: the fact's name, then its value.
     return HStack(alignment: StackAlignment.Leading, spacing: 8.0) do
       right.frame(width: AboutView.names * Sizes.grown()).accessibilityHidden()
