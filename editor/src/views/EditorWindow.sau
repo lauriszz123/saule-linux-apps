@@ -266,7 +266,7 @@ export class EditorWindow extends View
         end, closeTab, newTab)
       end
       page.expanded()
-      EditorWindow.foot(document)
+      BarArea(EditorWindow.foot(document))
     end
 
     local layers: table<View> = {window}

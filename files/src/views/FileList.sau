@@ -83,10 +83,11 @@ export class FileList extends View
     end
     local inset = EdgeInsets.symmetric(horizontal: 16.0)
     local line = Spacer().frame(height: 1.0).background(SystemLook.hairline)
-    return VStack(alignment: StackAlignment.Fill) do
+    -- A bar over the rows: they fade out under it as they scroll.
+    return BarArea(VStack(alignment: StackAlignment.Fill) do
       row.padding(insets: inset).frame(height: Look.headHeight)
       show(line)
-    end
+    end)
   end
 
   local fn heading(title: string, by: SortBy) -> View

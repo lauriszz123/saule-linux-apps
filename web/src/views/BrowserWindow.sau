@@ -86,6 +86,7 @@ export class BrowserWindow extends View
     -- more than a short one would, so that none of it is skipped.
     local step = Math.min(dt, 0.05)
     local moving = false
+    local zoomed = overview.isRunning()
     for motion in {find, suggest, overview} do
       if motion.isRunning() then
         motion.step(step)
@@ -97,11 +98,17 @@ export class BrowserWindow extends View
     end
     if overview.isRunning() then
       TabOverview.lifted = browser.tab().id
-      el.markNeedsPaint()
     else
       TabOverview.lifted = 0
     end
-    if moving then
+    -- The page zooming covers the whole window, and so does what is
+    -- drawn as it ends: the frame it stops on is drawn whole too, or
+    -- what no part of the grid or page draws again keeps the page and
+    -- its zooming picture of the frame before, one over the other.
+    if zoomed then
+      el.markNeedsPaint()
+      Repaint.request()
+    elseif moving then
       Repaint.requestMarked()
     end
   end
@@ -134,6 +141,10 @@ export class BrowserWindow extends View
       Table.insert(layers, Positioned(child: BrowserWindow.window(context, browser, width, bag), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, key: "window"))
     end
     if browser.overview or overview > 0.0 then
+      -- The overview's ground is there, whole, from the moment the tab
+      -- starts to shrink (and until it has grown back): only the tab
+      -- moves over it, and the other tabs and the bar fade in on it.
+      Table.insert(layers, Positioned(child: BrowserWindow.ground(), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, key: "ground"))
       local grid = Motion(child: TabOverview(browser, width), opacity: fn() -> float
         return BrowserWindow.shown(bag, "overview")
       end)
@@ -252,6 +263,17 @@ export class BrowserWindow extends View
       Graphics.intersectScissor(rx, ry, rw, rh)
       PageView.paintPicture(tab, rx, ry, rw, rh)
       Graphics.pop()
+    end)
+  end
+
+  -- The overview's ground: its bar's colour where its bar is, and the
+  -- grey the tabs lie on under it.
+  static fn ground() -> View
+    return Canvas(painter: fn(x: float, y: float, w: float, h: float)
+      SystemLook.bar.apply()
+      Graphics.rectangle("fill", x, y, w, Look.barHeight)
+      Look.start.apply()
+      Graphics.rectangle("fill", x, y + Look.barHeight, w, h - Look.barHeight)
     end)
   end
 

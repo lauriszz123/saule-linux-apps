@@ -1,0 +1,61 @@
+-- A file being downloaded, or downloaded: as Safari's list of
+-- downloads shows it.
+
+export class FileDownload
+  -- The engine's number for it.
+  id: integer
+  name: string
+  -- Where it is, once it is there.
+  path: string
+  -- How far it has come, 0 to 1, and in bytes: so far and in all (0
+  -- where the server did not say).
+  done: float
+  received: float
+  total: float
+  -- "going", "done" or "failed".
+  state: string
+
+  fn init(id: integer)
+    self.id = id
+    self.name = ""
+    self.path = ""
+    self.done = 0.0
+    self.received = 0.0
+    self.total = 0.0
+    self.state = "going"
+  end
+
+  -- How it stands, as the list says it: "12.3 MB of 50 MB", "50 MB",
+  -- "Failed".
+  fn said() -> string
+    if self.state == "failed" then
+      return "Failed"
+    end
+    if self.state == "done" then
+      return FileDownload.bytes(self.received)
+    end
+    if self.total > 0.0 then
+      return FileDownload.bytes(self.received) .. " of " .. FileDownload.bytes(self.total)
+    end
+    return FileDownload.bytes(self.received)
+  end
+
+  -- A size as Finder says one: "820 KB", "12.3 MB", "1.2 GB".
+  static fn bytes(n: float) -> string
+    if n >= 1000000000.0 then
+      return FileDownload.oneDecimal(n / 1000000000.0) .. " GB"
+    end
+    if n >= 1000000.0 then
+      return FileDownload.oneDecimal(n / 1000000.0) .. " MB"
+    end
+    if n >= 1000.0 then
+      return tostring(Math.floor(n / 1000.0)) .. " KB"
+    end
+    return tostring(Math.floor(n)) .. " bytes"
+  end
+
+  static fn oneDecimal(n: float) -> string
+    local tenths = Math.floor(n * 10.0 + 0.5)
+    return tostring(Math.floor((tenths as float) / 10.0)) .. "." .. tostring(tenths % 10)
+  end
+end

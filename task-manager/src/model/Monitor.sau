@@ -60,6 +60,10 @@ export class Monitor
 
   local watch: Process?
   local unread: string
+  -- When the helper was last started, and how often in a row it has
+  -- ended: started again a few times, then let be.
+  local startedAt: float
+  local restarts: integer
 
   fn init()
     self.available = false
@@ -86,6 +90,8 @@ export class Monitor
     self.graphicsBefore = {}
     self.watch = nil
     self.unread = ""
+    self.startedAt = 0.0
+    self.restarts = 0
   end
 
   static fn helper() -> string
@@ -101,6 +107,7 @@ export class Monitor
     end
     self.watch = Os.spawn(program, {"watch", tostring(Monitor.every)})
     self.available = self.watch != nil
+    self.startedAt = Os.clock()
   end
 
   fn stop() -> nil
@@ -123,8 +130,18 @@ export class Monitor
     -- window was too busy to look at are passed over.
     local samples = String.split(self.unread, "end\n")
     if #samples < 2 then
+      -- The helper ended without a sample to show (it had been left
+      -- "Loading…" for good): started again, a few times.
+      if not watch!.running() and self.restarts < 5 then
+        local why = Bytes.toString(watch!.readErr()) ?? ""
+        Monitor.log.warn("saule-tasks ended", {code: watch!.poll() ?? -1, said: why})
+        self.restarts += 1
+        self.unread = ""
+        self.start()
+      end
       return false
     end
+    self.restarts = 0
     self.unread = samples[#samples]
     self.take(samples[#samples - 1])
     return true

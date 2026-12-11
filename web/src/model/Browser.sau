@@ -14,6 +14,7 @@ from Favorites import Favorites
 from History import History
 from Kept import Kept
 from Tab import Tab
+from FileDownload import FileDownload
 from "wmapi" import SystemLook
 
 -- A page's question: an alert, a yes or no, a line to type, or whether
@@ -81,6 +82,9 @@ export class Browser
   link: string
   -- A line said for a moment at the foot of the window, or "".
   notice: string
+  -- The files downloaded since the window opened, the newest first, as
+  -- Safari's downloads button lists them.
+  downloads: table<FileDownload>
   -- A page is in full screen: the bars are hidden.
   fullscreen: boolean
   -- The page shown is to have the keyboard once its view is there: an
@@ -114,6 +118,7 @@ export class Browser
     self.choices = nil
     self.link = ""
     self.notice = ""
+    self.downloads = {}
     self.fullscreen = false
     self.focusPage = false
     self.width = 0
@@ -288,6 +293,12 @@ export class Browser
       if tab.page != nil then
         self.hear(tab)
       end
+    end
+    -- What a page copied goes on the system's clipboard, for any app to
+    -- paste.
+    local copied = Web.clipboardTake()
+    if copied != "" then
+      Clipboard.set(copied)
     end
   end
 
@@ -585,6 +596,12 @@ export class Browser
           (parts[5] as float?) ?? 0.0,
           items
         )
+      case "scrolled" then
+        tab.scrolled = (parts[2] as float?) ?? 0.0
+      case "cursor" then
+        -- Asked for again on every move: nothing to build for it.
+        tab.cursor = Browser.cursorNamed(parts[2] ?? "")
+        return
       case "link" then
         self.link = parts[2] ?? ""
       case "crashed" then
@@ -614,16 +631,124 @@ export class Browser
         self.fullscreen = on
       case "found" then
         self.found = (parts[2] as integer?) ?? 0
+      case "downloading" then
+        local download = self.download((parts[2] as integer?) ?? 0)
+        download.done = (parts[3] as float?) ?? 0.0
+        download.received = (parts[4] as float?) ?? 0.0
+        download.total = (parts[5] as float?) ?? 0.0
+        if (parts[6] ?? "") != "" then
+          download.name = parts[6]!
+        end
       case "downloaded" then
         local path = parts[2] ?? ""
         local name = String.split(path, "/")
-        self.say("Downloaded “" .. (name[#name] ?? path) .. "”.")
+        local download = self.download((parts[3] as integer?) ?? 0)
+        download.path = path
+        download.name = name[#name] ?? path
+        download.done = 1.0
+        download.state = "done"
       case "download-failed" then
-        self.say("The download failed.")
+        local download = self.download((parts[3] as integer?) ?? 0)
+        download.state = "failed"
+        self.say("“" .. download.name .. "” couldn’t be downloaded.")
       case _ then
         return
     end
     self.touch()
+  end
+
+  -- The pointer a page asks for by its CSS name, as Shine names them:
+  -- the arrow for any it has no picture of.
+  static fn cursorNamed(css: string) -> string
+    match css
+      case "pointer" then
+        return "pointer"
+      case "text" then
+        return "ibeam"
+      case "vertical-text" then
+        return "ibeam"
+      case "crosshair" then
+        return "crosshair"
+      case "cell" then
+        return "crosshair"
+      case "grab" then
+        return "hand"
+      case "grabbing" then
+        return "grab"
+      case "move" then
+        return "resizeall"
+      case "all-scroll" then
+        return "resizeall"
+      case _ then
+        if #css > 7 and String.sub(css, #css - 6, #css) == "-resize" then
+          return Browser.resizeNamed(String.sub(css, 1, #css - 7))
+        end
+        return "arrow"
+    end
+  end
+
+  -- A resize pointer by the edge or edges it names (`ew`, `n`, `nwse`).
+  static fn resizeNamed(edges: string) -> string
+    match edges
+      case "ew" then
+        return "resizeleftright"
+      case "e" then
+        return "resizeleftright"
+      case "w" then
+        return "resizeleftright"
+      case "col" then
+        return "resizeleftright"
+      case "ns" then
+        return "resizeupdown"
+      case "n" then
+        return "resizeupdown"
+      case "s" then
+        return "resizeupdown"
+      case "row" then
+        return "resizeupdown"
+      case "nwse" then
+        return "resizenwse"
+      case "nw" then
+        return "resizenwse"
+      case "se" then
+        return "resizenwse"
+      case _ then
+        return "resizenesw"
+    end
+  end
+
+  -- The download the engine numbered `id`: a new one, at the top of
+  -- the list, the first time it is heard of.
+  fn download(id: integer) -> FileDownload
+    for download in self.downloads do
+      if download.id == id then
+        return download
+      end
+    end
+    local made = FileDownload(id)
+    local list: table<FileDownload> = {made}
+    for download in self.downloads do
+      Table.insert(list, download)
+    end
+    self.downloads = list
+    return made
+  end
+
+  -- How far the downloads still going have come together, 0 to 1; -1
+  -- with none going.
+  fn downloading() -> float
+    local done = 0.0
+    local going = 0
+    for download in self.downloads do
+      if download.state == "going" then
+        done += download.done
+        going += 1
+      end
+    end
+    if going == 0 then
+      return -1.0
+    end
+    return done / (going as float)
   end
 
   fn indexOf(tab: Tab) -> integer

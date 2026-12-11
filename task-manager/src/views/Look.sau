@@ -1,7 +1,7 @@
 -- Task Manager's colours and sizes: dark, as the system is, and the
 -- same as the file browser's, so the two sit side by side as one.
 
-from uikit import Color, Sizes, TextStyle, ThemeData, Touch
+from uikit import Color, Sizes, TextStyle, ThemeData, TitleStrip, Touch
 from "wmapi" import SystemLook
 
 export class Look
@@ -26,6 +26,23 @@ export class Look
   -- 170 points.
   static fn narrowBelow() -> float
     return 680.0 * Sizes.grown()
+  end
+
+  -- A window narrower than this puts the bar's whose-processes and
+  -- search on a line under the views' names: in one row there are the
+  -- views' names (about 330 points), the search (160) and, for the
+  -- processes, whose (180); and where the bar is the window's strip,
+  -- the window's buttons and its title before them.
+  static fn barNarrowBelow(scope: boolean) -> float
+    local grown = Sizes.grown()
+    local room = (330.0 + 160.0 + 40.0) * grown
+    if scope then
+      room += 180.0 * grown
+    end
+    if TitleStrip.on then
+      room += TitleStrip.left + TitleStrip.right + 130.0 * grown
+    end
+    return room
   end
 
   static fn theme() -> ThemeData

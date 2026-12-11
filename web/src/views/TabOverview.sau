@@ -152,8 +152,19 @@ export class TabOverview extends View
       show(add)
       show(done)
     end
+    -- The window's strip, as the bar over the page is: the window's
+    -- buttons over its leading end, dragged where none of its controls
+    -- is. Claimed, so that no stand-in title bar comes over the grid
+    -- while the page's bar is gone.
+    local top: View = bar.padding(insets: EdgeInsets.symmetric(horizontal: 10.0)).frame(height: Look.barHeight)
+    if TitleStrip.on then
+      top = StripClaim(ZStack(children: {
+        Positioned(child: StripGrip(), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0),
+        Positioned(child: top, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0),
+      }).frame(height: Look.barHeight), Look.barHeight)
+    end
     local page = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fill, spacing: 0.0) do
-      bar.padding(insets: EdgeInsets.symmetric(horizontal: 10.0)).frame(height: Look.barHeight)
+      show(BarArea(top))
       ScrollView(child: grid.padding(insets: EdgeInsets.symmetric(horizontal: gap, vertical: gap))).expanded()
     end
     return page.background(Look.start)
@@ -179,7 +190,12 @@ export class TabOverview extends View
         Graphics.rectangle("fill", x, y, w, h)
         return
       end
+      -- The page fills the card across and from its top, cut at the
+      -- card's edges.
+      Graphics.push("all")
+      Graphics.intersectScissor(x, y, w, h)
       PageView.paintPicture(tab, x, y, w, h)
+      Graphics.pop()
     end, width: width, height: pictureHeight)
     local body = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
       head.frame(height: TabOverview.headHeight).background(SystemLook.sheet)

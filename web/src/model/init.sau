@@ -6,4 +6,5 @@ export from Kept import *
 export from History import *
 export from Favorites import *
 export from Tab import *
+export from FileDownload import *
 export from Browser import *

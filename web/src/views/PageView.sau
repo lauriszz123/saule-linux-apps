@@ -178,6 +178,9 @@ export class PageView extends View
     end
   end
 
+  -- How far a page goes for a wheel's notch, in points: WebKit's.
+  static const notch: float = 40.0
+
   fn paint(el: Element, x: float, y: float) -> nil
     local tab = self.browser.tab()
     if SystemLook.light then
@@ -198,6 +201,16 @@ export class PageView extends View
     end
     Graphics.setColor(1.0, 1.0, 1.0, 1.0)
     Graphics.draw(picture!, x, y, 0.0, 1.0 / scale, 1.0 / scale)
+    -- Scrolled, the page fades out under the bar over it, as every
+    -- list does under its bar: coming in over the first points it goes.
+    local depth = Viewport.edgeDepth
+    local strength = Math.min(1.0, tab.scrolled / depth)
+    if strength > 0.0 and not self.browser.fullscreen then
+      Graphics.push("all")
+      Graphics.intersectScissor(x, y, el.size.width, depth)
+      Behind.graded(x, y, el.size.width, depth, Viewport.edgeRamp, SystemLook.bar, SystemLook.bar.a * strength, false)
+      Graphics.pop()
+    end
   end
 
   -- What a press or a finger does: on a tablet, a finger (the page
@@ -233,6 +246,11 @@ export class PageView extends View
         elseif inside or held then
           page!.pointer("move", x, y, 0)
         end
+        -- The pointer the page asked for where it is (a hand over a
+        -- link, a text bar over text).
+        if inside and not Touch.on() then
+          Cursors.request(self.browser.tab().cursor)
+        end
         return false
       case PointerKind.Up then
         if not held then
@@ -260,7 +278,16 @@ export class PageView extends View
         if not inside then
           return false
         end
-        page!.scroll(-event.scrollX, event.scrollY, x, y, false)
+        -- A wheel's whole notches go as a wheel's, for the page to glide
+        -- by; a touchpad's fractions of one as exact distances, followed
+        -- as they come. (Each fraction sent as a notch had the page start
+        -- a glide of its own, every few milliseconds: it went in bursts.)
+        local whole = event.scrollX == (Math.floor(event.scrollX) as float) and event.scrollY == (Math.floor(event.scrollY) as float)
+        if whole then
+          page!.scroll(-event.scrollX, event.scrollY, x, y, false)
+        else
+          page!.scroll(event.scrollX * PageView.notch, -event.scrollY * PageView.notch, x, y, true)
+        end
         return true
       case PointerKind.Zoom then
         if not inside then
@@ -316,7 +343,13 @@ export class PageView extends View
       if single(e) and e.shift then
         name = String.upper(name)
       end
-      return page!.key(name, down, e.ctrl, e.shift, e.alt, e.meta)
+      -- Command is the page's Control, as on a Mac: Command-C copies,
+      -- Command-V pastes. Before a paste, the page is given what is on
+      -- the system's clipboard (another app's copy).
+      if down and e.command() and e.key == "v" then
+        Web.clipboardGive(Clipboard.get())
+      end
+      return page!.key(name, down, e.ctrl or e.meta, e.shift, e.alt, false)
     end
     return Focus(
       child: child,

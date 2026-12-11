@@ -35,6 +35,11 @@ export class Tab
   -- Typed into on a hardware keyboard while held back: it takes text,
   -- the screen's keyboard staying down (no finger touched it).
   keyed: boolean
+  -- The pointer the page asks for where the pointer is (a hand over a
+  -- link), as Shine names them (`Mouse.setCursor`).
+  cursor: string
+  -- How far down the page is scrolled, in its points, as it last said.
+  scrolled: float
 
   static local made: integer = 0
 
@@ -53,6 +58,8 @@ export class Tab
     self.loadingAddress = ""
     self.typing = false
     self.box = false
+    self.cursor = "arrow"
+    self.scrolled = 0.0
     self.keyed = false
   end
 

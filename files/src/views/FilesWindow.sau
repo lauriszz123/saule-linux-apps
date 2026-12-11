@@ -275,10 +275,11 @@ export class FilesWindow extends View
     local folder = VStack(alignment: StackAlignment.Fill) do
       FilesBar(browser, refresh)
       space.expanded()
+      -- Bars under the rows: they fade out over them as they scroll.
       if browser.selecting then
-        PickBar(browser, refresh)
+        BarArea(PickBar(browser, refresh))
       else
-        PathBar(browser, FilesWindow.notice, refresh)
+        BarArea(PathBar(browser, FilesWindow.notice, refresh))
       end
       -- On a tablet nothing is kept under the line along its foot.
       if Look.tablet then

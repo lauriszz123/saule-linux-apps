@@ -89,7 +89,7 @@ export class TaskBar extends View
       key: "search:" .. TaskBar.tabName(listing.tab)
     )
 
-    local narrow = self.narrow
+    local narrow = listing.width > 0.0 and listing.width < Look.barNarrowBelow(listing.tab == Tab.Processes)
     local processes = listing.tab == Tab.Processes
     -- In a narrow window the views' names take a line of their own, and
     -- the rest are under them.
@@ -118,26 +118,20 @@ export class TaskBar extends View
       end
     end
 
-    -- The views' names in the middle whatever is at the sides: the two
-    -- sides are given the same width. Whose processes at the left, the
-    -- search at the right, each with a side to itself: both at the right
-    -- had pushed the search off the window's edge.
-    local left = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+    -- Whose processes after the title, the search at the trailing end,
+    -- and the views' names in the middle of the room between: as wide
+    -- as each is, so that nothing is pushed past the window's edge
+    -- (two sides of the same width had been, the title taking from one).
+    return Toolbar(spacing: 8.0) do
       if processes then
         show(scope)
       end
       Spacer()
-    end
-    local right = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      show(tabs)
       Spacer()
       if lists then
         search.frame(width: 150.0, height: 26.0)
       end
-    end
-    return Toolbar(spacing: 8.0) do
-      left.expanded()
-      show(tabs)
-      right.expanded()
     end
   end
 end

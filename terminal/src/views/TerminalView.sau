@@ -2,6 +2,7 @@
 --
 --   typing                    goes to the shell
 --   Ctrl+Shift+C / V          copy what is marked / paste
+--   Super+C / V               the same, as Command+C / V on a Mac
 --   Ctrl+Shift+= / -          the text larger / smaller
 --   Ctrl+comma                the settings (the font and its size)
 --   the wheel, Shift+PageUp   back through what has scrolled away
@@ -302,7 +303,10 @@ export class TerminalView extends View
 
   static fn key(session: Session, selection: Selection, e: KeyEvent) -> boolean
     local screen = session.screen
-    if e.ctrl and e.shift and e.key == "c" then
+    -- Super (a Mac's Command, sent windowed) copies and pastes with no
+    -- Shift: Ctrl+C stays the shell's.
+    local command = e.meta and not e.ctrl and not e.alt
+    if (e.ctrl and e.shift and e.key == "c") or (command and e.key == "c") then
       if selection.any() then
         local firstLine, firstColumn, lastLine, lastColumn = selection.ends()
         Clipboard.set(
@@ -311,7 +315,7 @@ export class TerminalView extends View
       end
       return true
     end
-    if e.ctrl and e.shift and e.key == "v" then
+    if (e.ctrl and e.shift and e.key == "v") or (command and e.key == "v") then
       session.paste(Clipboard.get())
       return true
     end

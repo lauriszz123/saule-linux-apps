@@ -62,7 +62,9 @@ export class TaskWindow extends View
     local now = Os.clock()
     local still = Activity.idle() >= TaskWindow.stillFor
     local held = now - ((bag.shownAt as float?) ?? 0.0) < TaskWindow.holdMost
-    if (still or not held) and self.monitor.poll() then
+    -- The first sample at once, whatever is going on: until then there
+    -- is only "Loading…".
+    if (still or not held or not self.monitor.ready) and self.monitor.poll() then
       bag.shownAt = now
       el.markNeedsBuild()
     end
@@ -127,7 +129,7 @@ export class TaskWindow extends View
     local window = VStack(alignment: StackAlignment.Fill) do
       TaskBar(monitor, listing, narrow, refresh)
       Appear(space, id: TaskBar.tabName(listing.tab)).expanded()
-      TaskWindow.foot(monitor, listing, tasks)
+      BarArea(TaskWindow.foot(monitor, listing, tasks))
     end
 
     local layers: table<View> = {window}
