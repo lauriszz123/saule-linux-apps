@@ -7,10 +7,10 @@
 -- is typed, and Enter keeps it.
 
 from uikit import *
-from "wmapi" import WmSettings
+from "wmapi" import SystemLook, WmSettings
 from model import Pane, SystemSettings
 from theme import Style
-from views import Field, Group, LinkRow, PaneTitle, Row, RowButton, Said, Sidebar
+from views import Field, Group, LinkRow, LoginAppRow, LoginAppSheet, PaneTitle, Row, Said, Sidebar
 
 export class GeneralPane extends View
   settings: SystemSettings
@@ -97,20 +97,19 @@ export class GeneralPane extends View
       end
     end
     Table.insert(items, Group("", links))
-    return Said.pane(items)
+    return ZStack(children: {
+      Said.pane(items),
+      Presence(GeneralPane.addSheet(settings, self.changed, context), key: "sheet"),
+    })
   end
 
-  -- The apps opened at login, each with a way to take it off; and the
-  -- way to add another, which lists those that are not.
+  -- The apps opened at login, as a Mac's Login Items: each with its
+  -- tile and a way to take it off, and Add App… under them, which brings
+  -- down a sheet of the apps that are not.
   static fn atLogin(settings: SystemSettings, changed: Action, context: BuildContext) -> table<View>
     local options = settings.options
     local adding = context.state("adding", 0)
-    local chosen: table<string> = {}
-    for name in String.split(options.loginApps, ",") do
-      if String.trim(name) != "" then
-        Table.insert(chosen, String.trim(name))
-      end
-    end
+    local chosen = GeneralPane.loginApps(settings)
     local keep = fn(names: table<string>)
       options.loginApps = String.join(",", names)
       changed()
@@ -118,7 +117,7 @@ export class GeneralPane extends View
 
     local rows: table<View> = {}
     for name in chosen do
-      local remove = RowButton("Remove", fn()
+      local remove = fn()
         local left: table<string> = {}
         for other in chosen do
           if other != name then
@@ -126,47 +125,66 @@ export class GeneralPane extends View
           end
         end
         keep(left)
-      end)
-      Table.insert(rows, Row(name, remove))
+      end
+      Table.insert(rows, Appear(LoginAppRow(name, remove, key: "app " .. name), id: name, key: "in " .. name))
     end
     if #rows == 0 then
       Table.insert(rows, Row("No apps", Said("")))
     end
-    local open = adding.int(0) == 1
-    local label = "Add App"
-    if open then
-      label = "Done"
-    end
-    Table.insert(rows, Row("", RowButton(label, fn()
-      if open then
-        adding.set(0)
-      else
+    local add = GestureArea(
+      child: HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+        Icon(Icons.add, size: 14.0, color: SystemLook.accent)
+        Text("Add App…").font(13.0).foregroundStyle(SystemLook.accent)
+        Spacer()
+      end.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0)),
+      onTap: fn()
         adding.set(1)
       end
-    end)))
+    ).accessibility(role: AccessRole.Button, label: "Add App")
+    Table.insert(rows, add)
 
-    local out: table<View> = {Group("Open at Login", rows)}
-    if open then
-      local offered: table<View> = {}
-      for name in settings.appNames() do
-        if not Table.contains(chosen, name) then
-          local add = RowButton("Add", fn()
-            local more: table<string> = {}
-            for other in chosen do
-              Table.insert(more, other)
-            end
-            Table.insert(more, name)
-            keep(more)
-          end)
-          Table.insert(offered, Row(name, add))
-        end
-      end
-      if #offered > 0 then
-        Table.insert(out, Group("Apps", offered))
+    return {
+      Group("Open at Login", rows),
+      Said.note("These apps open when you log in."),
+    }
+  end
+
+  -- The apps chosen to open at login, by name.
+  static fn loginApps(settings: SystemSettings) -> table<string>
+    local chosen: table<string> = {}
+    for name in String.split(settings.options.loginApps, ",") do
+      if String.trim(name) != "" then
+        Table.insert(chosen, String.trim(name))
       end
     end
-    Table.insert(out, Said.note("These apps open when you log in."))
-    return out
+    return chosen
+  end
+
+  -- The sheet Add App… brings down, while it is asked for; nil when not.
+  static fn addSheet(settings: SystemSettings, changed: Action, context: BuildContext) -> View?
+    local adding = context.state("adding", 0)
+    if adding.int(0) != 1 then
+      return nil
+    end
+    local chosen = GeneralPane.loginApps(settings)
+    local offered: table<string> = {}
+    for name in settings.appNames() do
+      if not Table.contains(chosen, name) then
+        Table.insert(offered, name)
+      end
+    end
+    return LoginAppSheet(offered, fn(name: string)
+      local more: table<string> = {}
+      for other in chosen do
+        Table.insert(more, other)
+      end
+      Table.insert(more, name)
+      settings.options.loginApps = String.join(",", more)
+      adding.set(0)
+      changed()
+    end, fn()
+      adding.set(0)
+    end, key: "loginSheet")
   end
 
   -- `typed` as the window manager will keep it: letters, digits and

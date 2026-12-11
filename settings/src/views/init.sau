@@ -21,3 +21,4 @@ export from NowPlaying import *
 export from ChoiceRow import *
 export from InstallProgress import *
 export from BackLink import *
+export from LoginApps import *
