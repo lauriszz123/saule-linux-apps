@@ -55,7 +55,8 @@ export class FilesApp extends App
       query = String.sub(folder, 8)
       folder = ""
     end
-    if folder == "" or not Os.exists(folder) then
+    -- Computer is no folder, and is opened by its name.
+    if folder != Places.computer() and (folder == "" or not Os.exists(folder)) then
       folder = Places.home()
     end
     return folder, query

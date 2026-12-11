@@ -58,6 +58,47 @@ export enum Pane
     end
   end
 
+  -- Words a search finds the pane by, besides its name: what is in it.
+  fn words() -> string
+    return match self
+      case Pane.Wifi then "wireless internet network wlan hotspot password"
+      case Pane.Bluetooth then "devices headphones speakers keyboard mouse pair connect"
+      case Pane.Network then "ethernet cable wired ip address dns proxy internet"
+      case Pane.Sound then "volume speakers headphones output input microphone mute alert now playing media music"
+      case Pane.Battery then "power energy low power mode charge charging lid power button percentage time left"
+      case Pane.Notifications then "alerts banners do not disturb focus badges"
+      case Pane.Region then "language format calendar first weekday"
+      case Pane.General then "about storage software update date time language region"
+      case Pane.Displays then "screen resolution brightness scale size night shift"
+      case Pane.Appearance then "dark light mode theme accent colour color font transparency"
+      case Pane.Accessibility then "zoom contrast reduce motion transparency text size cursor"
+      case Pane.Windows then "desktop dock tiling workspaces windows stage"
+      case Pane.Wallpaper then "background picture desktop"
+      case Pane.Password then "login lock security account"
+      case Pane.Keyboard then "layout input source shortcuts typing repeat keys"
+      case Pane.Mouse then "pointer speed scrolling buttons acceleration"
+      case Pane.Trackpad then "touchpad tap to click gestures scrolling right click"
+      case Pane.About then "version computer name processor memory"
+      case Pane.Storage then "disk space files"
+      case Pane.DateTime then "clock time zone date"
+      case Pane.Update then "software update upgrade version"
+      case Pane.LinuxApps then "apps wayland linux programs"
+      case Pane.ProgramUpdates then "packages programs updates"
+    end
+  end
+
+  -- Whether a search for `typed` finds the pane: every word typed is
+  -- the start of a word of its name or of `words`.
+  fn found(typed: string) -> boolean
+    local within = " " .. String.lower(self.title() .. " " .. self.words())
+    for word in String.split(String.lower(String.trim(typed)), " ") do
+      if word != "" and String.find(within, " " .. word, 1, true) == nil then
+        return false
+      end
+    end
+    return true
+  end
+
   -- The pane this one is opened from, and leads back to; nil for one the
   -- sidebar lists.
   fn parent() -> Pane?

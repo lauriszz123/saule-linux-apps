@@ -29,6 +29,18 @@ export class Places
     return Places.homeIs!
   end
 
+  -- Not a folder: the computer's disks, each to be opened, as a Mac's
+  -- Computer shows them.
+  static fn computer() -> string
+    return "saule:computer"
+  end
+
+  -- The disk the system is on, by the name a person sees.
+  static system: string = "Saule HD"
+  -- The disk Saule Linux keeps what it saves on (`SAULE_DATA`), where
+  -- there is one.
+  static data: string = "Saule Data"
+
   static fn trash() -> string
     return Folder.join(Places.home(), ".Trash")
   end
@@ -59,11 +71,7 @@ export class Places
   -- The computer's: everything, the disk things are kept on where there
   -- is one, and what was thrown away.
   static fn locations() -> table<Place>
-    local out: table<Place> = {Place("Computer", "/", "computer")}
-    local data = Os.getenv("SAULE_DATA")
-    if data != nil and Os.exists(data!) then
-      Table.insert(out, Place("Data Disk", data!, "disk"))
-    end
+    local out: table<Place> = {Place("Computer", Places.computer(), "computer")}
     Table.insert(out, Place("Trash", Places.trash(), "trash"))
     return out
   end
@@ -72,6 +80,16 @@ export class Places
   static fn title(path: string) -> string
     if path == Places.home() then
       return "Home"
+    end
+    if path == Places.computer() then
+      return "Computer"
+    end
+    if path == "/" then
+      return Places.system
+    end
+    local data = Os.getenv("SAULE_DATA")
+    if data != nil and path == data! then
+      return Places.data
     end
     -- Where drives are mounted is not a place a person goes: "Drives".
     if path == "/run/media" then

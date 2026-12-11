@@ -8,7 +8,7 @@
 -- once.
 
 import shine
-from "fileskit" import Entry, FileOps, Folder, Places, Room, SortBy
+from "fileskit" import Capacity, Entry, FileOps, Folder, Places, Room, SortBy, Way
 from Apps import Apps
 
 export class Browser
@@ -81,6 +81,8 @@ export class Browser
 
   -- Room left on the folder's disk, in bytes; -1 when not known.
   available: integer
+  -- In Computer, each disk's size and room left, by its path.
+  room: table<string, table<integer>>
 
   -- Everything listed, said as one text: when it differs from last
   -- time, the folder changed behind the window's back.
@@ -123,6 +125,7 @@ export class Browser
     self.toast = ""
     self.undoable = {}
     self.available = -1
+    self.room = {}
     self.listed = ""
     self.stamp = 0
     self.looks = 0
@@ -169,7 +172,17 @@ export class Browser
   fn reload() -> boolean
     self.stamp = self.changedAt()
     self.looks = 0
-    local all = Folder.list(self.folder, self.hidden, false)
+    local all: table<Entry>? = nil
+    -- Computer: its disks, as folders to open, the system's first.
+    if self.atComputer() then
+      local disks: table<Entry> = {}
+      for place in Way.disks() do
+        Table.insert(disks, Entry(place.title, place.path, true, 0, 0))
+      end
+      all = disks
+    else
+      all = Folder.list(self.folder, self.hidden, false)
+    end
     self.readable = all != nil
     local wanted = String.lower(String.trim(self.query))
     local shown: table<Entry> = {}
@@ -178,7 +191,9 @@ export class Browser
     else
       shown = Browser.find(all ?? {}, wanted, self.hidden)
     end
-    Folder.sort(shown, self.by, self.ascending)
+    if not self.atComputer() then
+      Folder.sort(shown, self.by, self.ascending)
+    end
     self.entries = shown
     -- What is no longer listed is no longer picked.
     local still: table<string, boolean> = {}
@@ -209,11 +224,27 @@ export class Browser
   -- How much room the disk has: asked when the folder changes, not with
   -- every look at it, and not waited for (`Room`).
   fn measure() -> nil
+    if self.atComputer() then
+      local paths: table<string> = {}
+      for entry in self.entries do
+        Table.insert(paths, entry.path)
+      end
+      Capacity.ask(paths)
+      return
+    end
     Room.ask(self.folder)
   end
 
   -- Take the answer when it has come. True when it is a new one.
   fn measured() -> boolean
+    if self.atComputer() then
+      local disks = Capacity.take()
+      if disks == nil then
+        return false
+      end
+      self.room = disks!
+      return true
+    end
     local room = Room.take()
     if room == nil or room! == self.available then
       return false
@@ -245,6 +276,16 @@ export class Browser
       end
     end
     return 0
+  end
+
+  -- Showing Computer: the disks, not a folder.
+  fn atComputer() -> boolean
+    return self.folder == Places.computer()
+  end
+
+  -- Whether something new can be made or put here.
+  fn canMake() -> boolean
+    return not self.inTrash() and not self.atComputer()
   end
 
   fn inTrash() -> boolean
@@ -303,6 +344,17 @@ export class Browser
       self.go(parent)
       self.choose(here)
     end
+  end
+
+  -- Order by `by`, as a menu's Sort By chooses it: names and kinds from
+  -- A, dates and sizes from the newest and largest.
+  fn sortTo(by: SortBy) -> nil
+    if by == self.by then
+      return
+    end
+    self.by = by
+    self.ascending = by == SortBy.Name or by == SortBy.Kind
+    self.reload()
   end
 
   -- Order by `by`; asked again for the same, the other way round.
@@ -536,6 +588,9 @@ export class Browser
   -- A terminal starting in the folder chosen, or in this one.
   fn openTerminal() -> nil
     local where = self.folder
+    if self.atComputer() then
+      where = "/"
+    end
     local entry = self.entry(self.chosen)
     if entry != nil and entry!.folder then
       where = entry!.path
@@ -547,6 +602,9 @@ export class Browser
 
   -- A new folder here, with its name ready to be typed over.
   fn newFolder() -> nil
+    if self.atComputer() then
+      return
+    end
     local path = FileOps.newFolder(self.folder)
     if path == nil then
       self.notice = "A folder cannot be created in this location."
@@ -560,7 +618,30 @@ export class Browser
     self.fresh = true
   end
 
+  -- A new text file here, its name ready to be typed: "untitled.txt"
+  -- is what it is called if nothing is, and a name typed without an
+  -- extension is given ".txt" (`finishRenaming`).
+  fn newFile() -> nil
+    if not self.canMake() then
+      return
+    end
+    local path = FileOps.newFile(self.folder)
+    if path == nil then
+      self.notice = "A file cannot be created in this location."
+      return
+    end
+    self.query = ""
+    self.reload()
+    self.choose(path!)
+    self.startRenaming()
+    self.typed = ""
+    self.fresh = true
+  end
+
   fn startRenaming() -> nil
+    if self.atComputer() then
+      return
+    end
     local entry = self.entry(self.chosen)
     if entry != nil then
       self.renaming = entry!.path
@@ -586,12 +667,18 @@ export class Browser
       self.fresh = false
       return
     end
+    local name = self.typed
+    -- A new file named without an extension is a text file.
+    local made = self.entry(path)
+    if self.fresh and made != nil and not made!.folder then
+      name = FileOps.withExtension(name)
+    end
     self.fresh = false
-    local problem = FileOps.rename(path, self.typed)
+    local problem = FileOps.rename(path, name)
     if problem != "" then
       self.notice = problem
     else
-      self.choose(Folder.join(Folder.parent(path), String.trim(self.typed)))
+      self.choose(Folder.join(Folder.parent(path), String.trim(name)))
     end
     self.reload()
   end
@@ -599,6 +686,9 @@ export class Browser
   -- Copy (or cut) everything picked: kept for `paste`, and put on the
   -- clipboard as their paths, a line each.
   fn copy(cutting: boolean) -> nil
+    if self.atComputer() then
+      return
+    end
     local paths = self.pickedPaths()
     if #paths == 0 then
       return
@@ -636,6 +726,9 @@ export class Browser
   -- Put what was copied or cut in this folder: copied, or moved when it
   -- was cut. What is pasted is picked.
   fn paste() -> nil
+    if not self.canMake() then
+      return
+    end
     local paths = self.toPaste()
     if #paths == 0 then
       return
@@ -688,6 +781,9 @@ export class Browser
 
   -- A copy of each picked beside it: "name copy".
   fn duplicate() -> nil
+    if self.atComputer() then
+      return
+    end
     local paths = self.pickedPaths()
     if #paths == 0 then
       return
@@ -760,6 +856,9 @@ export class Browser
   -- them for good. The one after them is chosen next, as a Mac's Finder
   -- does.
   fn trash() -> nil
+    if self.atComputer() then
+      return
+    end
     local paths = self.pickedPaths()
     if #paths == 0 then
       return

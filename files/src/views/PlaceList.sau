@@ -1,9 +1,11 @@
 -- The sidebar: the places a person goes to by name, under two headings
--- as a Mac's Finder has them. The one the window is in is lit.
+-- as a Mac's Finder has them. The one the window is in is lit, and stays
+-- lit in the folders under it: the nearest place holding the folder,
+-- Computer for anywhere else.
 
 from shine import Clipboard
 from uikit import *
-from "fileskit" import Drive, Drives, FileIcon, Place, Places
+from "fileskit" import Drive, Drives, FileIcon, Place, Places, Way
 from model import Browser
 from Look import Look
 from Sidebar import Sidebar
@@ -17,6 +19,33 @@ export class PlaceList extends View
     self.super(key)
     self.browser = browser
     self.refresh = refresh
+  end
+
+  -- The path of the place to light for `folder`.
+  static fn lit(folder: string) -> string
+    if folder == Places.computer() then
+      return folder
+    end
+    local best = ""
+    local all: table<Place> = {}
+    for place in Places.favourites() do
+      Table.insert(all, place)
+    end
+    for place in Places.locations() do
+      Table.insert(all, place)
+    end
+    for place in Drives.places() do
+      Table.insert(all, place)
+    end
+    for place in all do
+      if place.path != Places.computer() and Way.within(folder, place.path) and String.len(place.path) > String.len(best) then
+        best = place.path
+      end
+    end
+    if best == "" then
+      return Places.computer()
+    end
+    return best
   end
 
   fn body(context: BuildContext) -> View
@@ -75,7 +104,7 @@ export class PlaceList extends View
     local browser = self.browser
     local refresh = self.refresh
     local fill: Color? = nil
-    if browser.folder == drive.path or String.starts(browser.folder, drive.path .. "/") then
+    if PlaceList.lit(browser.folder) == drive.path then
       fill = SystemLook.buttonOn
     end
     local go = fn()
@@ -127,7 +156,7 @@ export class PlaceList extends View
     local browser = self.browser
     local refresh = self.refresh
     local fill: Color? = nil
-    if browser.folder == place.path then
+    if PlaceList.lit(browser.folder) == place.path then
       fill = SystemLook.buttonOn
     end
     local go = fn()

@@ -1,12 +1,13 @@
--- The bar along the top of the folder: back and forward, the folder's
--- name, how it is shown, a new folder, and a search of the names in it.
+-- The bar along the top of the folder: back and forward, the way to the
+-- folder (each step of it a place to go), how it is shown, something
+-- new to make, and a search of the names in it.
 --
---   ‹ ›   Documents               [List|Icons] [New Folder] [ Search ]
+--   ‹ ›   Home › Documents › Notes     [List|Icons] [New ▾] [ Search ]
 --
 -- In the Trash there is nothing to make: the button there empties it.
 
 from uikit import *
-from "fileskit" import Folder, Places
+from "fileskit" import Folder, Places, Way
 from model import Browser
 from Look import Look
 from Menus import Menus
@@ -69,7 +70,13 @@ export class FilesBar extends View
         name = tostring(count) .. " Items"
       end
     end
-    local title = Text(name).font(Look.buttonSize + 2.0)
+    local title: View = Text(name).font(Look.buttonSize + 2.0).foregroundStyle(SystemLook.text).lineLimit(1)
+    -- The way to the folder, as a title: where it was come in by, and
+    -- each step on to it a place to go back to. A phone has the folder's
+    -- name alone, as an iPhone's Files does; Select its count.
+    if not browser.selecting and not Sidebar.phone() then
+      title = FilesBar.way(browser, refresh)
+    end
     -- On a tablet, Select, then Done.
     local selectLabel = "Select"
     if browser.selecting then
@@ -93,10 +100,10 @@ export class FilesBar extends View
       key: "layout"
     )
 
-    local action = BarButton("New Folder", fn()
-      browser.newFolder()
-      refresh()
-    end, size: Look.buttonSize)
+    -- Something new: a folder or a text file, as a menu under the button.
+    local action: View = BarButton("New", fn() end, enabled: browser.canMake(), size: Look.buttonSize, menu: fn() -> table<MenuItem>
+      return Menus.forNew(browser, refresh)
+    end)
     if browser.inTrash() then
       action = BarButton("Empty Trash", fn()
         browser.asking = "empty"
@@ -120,8 +127,9 @@ export class FilesBar extends View
     -- back and the name do not.
     local wide = browser.width <= 0.0 or browser.width >= Look.wide(540.0)
     local middling = browser.width <= 0.0 or browser.width >= Look.wide(380.0)
-    -- On a tablet, how the folder is shown is chosen in its menu.
-    if Look.tablet then
+    -- On a tablet, how the folder is shown is chosen in its menu; in
+    -- Computer, the disks are shown one way.
+    if Look.tablet or browser.atComputer() then
       middling = false
     end
     local roomy = browser.width <= 0.0 or browser.width >= Look.wide(250.0)
@@ -172,7 +180,7 @@ export class FilesBar extends View
       end
       Spacer().frame(width: 6.0)
       -- The name takes what room is left, cut short where it is long.
-      title.foregroundStyle(SystemLook.text).lineLimit(1).expanded()
+      title.expanded()
       if middling then
         show(layout)
         Spacer().frame(width: 6.0)
@@ -190,5 +198,57 @@ export class FilesBar extends View
         show(more)
       end
     end
+  end
+
+  -- How many of the way's last steps fit: fewer in a narrow window.
+  static fn stepsShown(width: float) -> integer
+    if width > 0.0 and width < Look.wide(400.0) then
+      return 1
+    end
+    if width > 0.0 and width < Look.wide(520.0) then
+      return 2
+    end
+    if width > 0.0 and width < Look.wide(640.0) then
+      return 3
+    end
+    return 6
+  end
+
+  -- The way to the folder: the steps before it dim, the folder itself
+  -- in the title's ink, and where the way is too long for the room, its
+  -- start left out and marked "…".
+  static fn way(browser: Browser, refresh: Action) -> View
+    local steps = Way.of(browser.folder)
+    local first = Math.max(#steps - FilesBar.stepsShown(browser.width) + 1, 1)
+    local size = Look.buttonSize + 2.0
+    local parts: table<View> = {}
+    local towards = "›"
+    if Locale.rightToLeft() then
+      towards = "‹"
+    end
+    if first > 1 then
+      local cut = Text("… " .. towards).font(size).foregroundStyle(SystemLook.dimText)
+      Table.insert(parts, cut.accessibilityHidden())
+    end
+    for i = first, #steps do
+      local step = steps[i]
+      if i > first then
+        Table.insert(parts, Text(towards).font(size - 2.0).foregroundStyle(SystemLook.dimText).accessibilityHidden())
+      end
+      if i == #steps then
+        local here = Text(step.title).font(size).foregroundStyle(SystemLook.text).lineLimit(1)
+        Table.insert(parts, here.accessibility(role: AccessRole.Heading, label: step.title, level: 1))
+      else
+        local path = step.path
+        local go = fn()
+          browser.go(path)
+          refresh()
+        end
+        local name = Text(step.title).font(size).foregroundStyle(SystemLook.dimText).lineLimit(1)
+        Table.insert(parts, GestureArea(child: name, onTap: go).accessibility(role: AccessRole.Button, label: step.title))
+      end
+    end
+    Table.insert(parts, Spacer())
+    return HStack(alignment: StackAlignment.Center, spacing: 5.0, children: parts)
   end
 end

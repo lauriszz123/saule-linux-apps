@@ -17,6 +17,7 @@ export from Field import *
 export from Said import *
 export from RowButton import *
 export from DetailRow import *
+export from NowPlaying import *
 export from ChoiceRow import *
 export from InstallProgress import *
 export from BackLink import *

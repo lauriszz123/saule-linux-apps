@@ -15,7 +15,7 @@ from History import History
 from Kept import Kept
 from Tab import Tab
 from FileDownload import FileDownload
-from "wmapi" import SystemLook
+from "wmapi" import SystemLook, WmApp
 
 -- A page's question: an alert, a yes or no, a line to type, or whether
 -- to leave a page with changes.
@@ -98,6 +98,12 @@ export class Browser
   -- Something the window shows changed since `changes` was last read.
   local changed: boolean
 
+  -- Now Playing: the tab that last played sound, when it was last asked
+  -- what it plays, and what was last said of it to the window manager.
+  local mediaTab: Tab?
+  local mediaAt: float
+  local mediaSaid: string
+
   fn init()
     self.tabs = {}
     self.current = 1
@@ -125,6 +131,9 @@ export class Browser
     self.height = 0
     self.scale = 1.0
     self.changed = true
+    self.mediaTab = nil
+    self.mediaAt = 0.0
+    self.mediaSaid = ""
     self.restore()
   end
 
@@ -294,6 +303,7 @@ export class Browser
         self.hear(tab)
       end
     end
+    self.followMedia()
     -- What a page copied goes on the system's clipboard, for any app to
     -- paste.
     local copied = Web.clipboardTake()
@@ -567,6 +577,10 @@ export class Browser
   local fn heard(tab: Tab, parts: table<string>) -> nil
     local what = parts[1] ?? ""
     local shown = tab == self.tab()
+    if what == "answer" and parts[2] == "media" then
+      self.mediaHeard(tab, parts)
+      return
+    end
     match what
       case "loaded" then
         self.history.visited(tab.address, tab.title)
@@ -657,8 +671,8 @@ export class Browser
     self.touch()
   end
 
-  -- The pointer a page asks for by its CSS name, as Shine names them:
-  -- the arrow for any it has no picture of.
+  -- The pointer a page asks for by its CSS name, as Shine names them
+  -- ("none" hides it): the arrow for any it has no picture of.
   static fn cursorNamed(css: string) -> string
     match css
       case "pointer" then
@@ -679,6 +693,9 @@ export class Browser
         return "resizeall"
       case "all-scroll" then
         return "resizeall"
+      -- Hidden: a video full screen hides it while the pointer rests.
+      case "none" then
+        return "none"
       case _ then
         if #css > 7 and String.sub(css, #css - 6, #css) == "-resize" then
           return Browser.resizeNamed(String.sub(css, 1, #css - 7))
@@ -749,6 +766,84 @@ export class Browser
       return -1.0
     end
     return done / (going as float)
+  end
+
+  -- ---------------------------------------------------------------------
+  -- Now Playing
+  -- ---------------------------------------------------------------------
+
+  -- How often the tab playing is asked what it plays, in seconds.
+  static mediaEvery: float = 1.5
+
+  -- What the page plays: STATE, TITLE, ARTIST, PREVIOUS, NEXT, tabs
+  -- between, or "" for nothing. The title and artist are the page's own
+  -- (its media session, as YouTube's), else its title and its site. A
+  -- muted video (a preview played on hover) is not playing.
+  static mediaScript: string = "(function(){var all=document.querySelectorAll('video,audio');var m=null;for(var i=0;i<all.length;i++){if(!all[i].paused&&!all[i].muted){m=all[i];break}}if(!m){for(var j=0;j<all.length;j++){if(all[j].currentTime>0&&!all[j].muted){m=all[j];break}}}if(!m)return '';var s=navigator.mediaSession&&navigator.mediaSession.metadata;var c=function(x){return String(x||'').split(String.fromCharCode(9)).join(' ').trim()};var t=c(s&&s.title)||c(document.title);var a=c(s&&s.artist)||location.hostname.replace('www.','');var n=document.querySelector('.ytp-next-button');var nx=n&&n.offsetParent!==null?'1':'0';return [m.paused?'paused':'playing',t,a,'0',nx].join(String.fromCharCode(9))})()"
+  static toggleScript: string = "(function(){var all=document.querySelectorAll('video,audio');for(var i=0;i<all.length;i++){if(!all[i].paused&&!all[i].muted){all[i].pause();return}}for(var j=0;j<all.length;j++){if(all[j].currentTime>0){all[j].play();return}}})()"
+  static nextScript: string = "(function(){var n=document.querySelector('.ytp-next-button');if(n)n.click()})()"
+
+  -- Each turn: the tab that plays sound found, and asked what it plays
+  -- every `mediaEvery`; a tab closed says nothing plays any more.
+  local fn followMedia() -> nil
+    local now = Os.clock()
+    if now - self.mediaAt < Browser.mediaEvery then
+      return
+    end
+    self.mediaAt = now
+    for tab in self.tabs do
+      if tab.page != nil and tab.page!.playingAudio then
+        self.mediaTab = tab
+      end
+    end
+    local tab = self.mediaTab
+    if tab == nil then
+      return
+    end
+    if tab!.page == nil or self.indexOf(tab!) == 0 then
+      self.mediaTab = nil
+      self.tellMedia("", "", "", false, false)
+      return
+    end
+    tab!.page!.ask("media", Browser.mediaScript)
+  end
+
+  local fn mediaHeard(tab: Tab, parts: table<string>) -> nil
+    if tab != self.mediaTab then
+      return
+    end
+    if #parts < 7 or (parts[3] ?? "") == "" then
+      self.mediaTab = nil
+      self.tellMedia("", "", "", false, false)
+      return
+    end
+    self.tellMedia(parts[4], parts[5], parts[3], parts[6] == "1", parts[7] == "1")
+  end
+
+  local fn tellMedia(title: string, artist: string, state: string, previous: boolean, next: boolean) -> nil
+    local said = state .. "\t" .. title .. "\t" .. artist .. "\t" .. tostring(previous) .. tostring(next)
+    if said == self.mediaSaid then
+      return
+    end
+    self.mediaSaid = said
+    WmApp.playing(title, artist, state, previous, next, fn(button: string)
+      self.pressMedia(button)
+    end)
+  end
+
+  -- A button of Now Playing pressed, or a media key: done in the page,
+  -- and the page asked again at once.
+  fn pressMedia(button: string) -> nil
+    local tab = self.mediaTab
+    if tab == nil or tab!.page == nil then
+      return
+    end
+    if button == "playpause" then
+      tab!.page!.run(Browser.toggleScript)
+    elseif button == "next" then
+      tab!.page!.run(Browser.nextScript)
+    end
+    self.mediaAt = 0.0
   end
 
   fn indexOf(tab: Tab) -> integer

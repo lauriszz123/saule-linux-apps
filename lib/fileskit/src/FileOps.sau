@@ -54,6 +54,30 @@ export class FileOps
     return nil
   end
 
+  -- A new, empty text file in `folder`, "untitled.txt" or the next free
+  -- name like it; nil where nothing can be made.
+  static fn newFile(folder: string) -> string?
+    local path = Folder.join(folder, FileOps.free(folder, "untitled.txt"))
+    local file = Io.open(path, IoMode.Write)
+    if file == nil then
+      return nil
+    end
+    file!.close()
+    return path
+  end
+
+  -- `name` with an extension: as typed when it has one, else as a text
+  -- file's (".txt"). A leading dot alone, as in ".profile", is a name.
+  static fn withExtension(name: string) -> string
+    local trimmed = String.trim(name)
+    for i = String.len(trimmed), 2, -1 do
+      if String.sub(trimmed, i, i) == "." then
+        return trimmed
+      end
+    end
+    return trimmed .. ".txt"
+  end
+
   static fn rename(path: string, name: string) -> string
     local wanted = String.trim(name)
     if not FileOps.valid(wanted) then

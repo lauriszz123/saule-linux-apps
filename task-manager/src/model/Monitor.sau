@@ -123,6 +123,12 @@ export class Monitor
   fn poll() -> boolean
     local watch = self.watch
     if watch == nil then
+      -- Stopped by a window going (`TaskWindow.unmounted`) while another
+      -- still shows it: the window built again as a new one, which was
+      -- left "Loading…" for good. Asked again.
+      if self.available then
+        self.start()
+      end
       return false
     end
     self.unread ..= Bytes.toString(watch!.read()) ?? ""

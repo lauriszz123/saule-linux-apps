@@ -1,5 +1,6 @@
 -- The way back from a page to the one it was opened from: "‹ General",
 -- dim, at the top of the page; a finger's height to press on a tablet.
+-- Escape and Backspace take it as well (uikit's `BackKey`).
 
 from uikit import *
 from theme import Style
@@ -38,11 +39,15 @@ export class BackLink extends View
       Icon(Icons.chevronLeft, size: TextRole.Body.size(), color: SystemLook.dimText)
       Text(self.to).role(TextRole.Body).foregroundStyle(SystemLook.dimText)
     end
+    -- A link: the pointing hand over it.
     local link = GestureArea(child: label.padding(insets: inset), onTap: self.go)
+      .cursor("pointer")
       .accessibility(role: AccessRole.Button, label: "Back to " .. self.to)
-    return HStack(alignment: StackAlignment.Center) do
+    local row = HStack(alignment: StackAlignment.Center) do
       show(link)
       Spacer()
     end
+    -- Escape, or Backspace outside a text field, goes back too.
+    return BackKey(row, self.go)
   end
 end

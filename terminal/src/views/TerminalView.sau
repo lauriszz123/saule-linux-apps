@@ -82,7 +82,8 @@ export class TerminalView extends View
 
     local canvas = TerminalCanvas(session, selection, data.focused == true)
     local area = GestureArea(
-      child: canvas,
+      -- The text cursor over it, as over any text.
+      child: canvas.cursor("ibeam"),
       onTapDown: fn()
         selection.clear()
         TerminalView.node.requestFocus()

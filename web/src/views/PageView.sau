@@ -229,6 +229,11 @@ export class PageView extends View
         end
         el.data.scratch.held = true
         PageView.pinching = false
+        -- Back to the page from the address field: its suggestions go,
+        -- as Safari's do.
+        if self.browser.editing then
+          self.browser.stopEditing()
+        end
         PageView.node.requestFocus()
         page!.focus(true)
         if Touch.on() then

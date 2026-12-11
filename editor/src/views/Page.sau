@@ -177,7 +177,8 @@ export class Page extends View
     -- and a finger's drag still scrolls. The sheet is at least the page's
     -- height, so a tap under a short text puts the caret at its end.
     local area = GestureArea(
-      child: sheet.frame(minHeight: context.size().height),
+      -- The text cursor over the page, as over any text.
+      child: sheet.frame(minHeight: context.size().height).cursor("ibeam"),
       onTapDown: fn()
         -- Tapped while it has the focus (given as the window opened, or
         -- kept with the keyboard put away): text is asked for again, so

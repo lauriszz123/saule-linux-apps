@@ -2,7 +2,7 @@
 -- the folder's own empty space.
 
 from uikit import *
-from "fileskit" import Entry
+from "fileskit" import Entry, SortBy
 from model import Browser
 from Look import Look
 
@@ -66,6 +66,44 @@ export class Menus
     return items
   end
 
+  -- Something new to make here: the toolbar's New, and the start of the
+  -- folder's own menu.
+  static fn forNew(browser: Browser, refresh: Action) -> table<MenuItem>
+    return {
+      MenuItem("New Folder", fn()
+        browser.newFolder()
+        refresh()
+      end, enabled: browser.canMake()),
+      MenuItem("New File", fn()
+        browser.newFile()
+        refresh()
+      end, enabled: browser.canMake()),
+    }
+  end
+
+  -- How the folder is ordered, the one in force ticked, as a Mac's
+  -- Sort By has it.
+  static fn sortBy(browser: Browser, refresh: Action) -> table<MenuItem>
+    local items: table<MenuItem> = {}
+    local orders: table<SortBy> = {SortBy.Name, SortBy.Kind, SortBy.Modified, SortBy.Size}
+    for by in orders do
+      Table.insert(items, MenuItem("Sort by " .. Menus.order(by), fn()
+        browser.sortTo(by)
+        refresh()
+      end, enabled: not browser.atComputer(), checked: browser.by == by))
+    end
+    return items
+  end
+
+  static fn order(by: SortBy) -> string
+    return match by
+      case SortBy.Name then "Name"
+      case SortBy.Kind then "Kind"
+      case SortBy.Modified then "Date Modified"
+      case SortBy.Size then "Size"
+    end
+  end
+
   -- What can be done in the folder itself.
   static fn forFolder(browser: Browser, refresh: Action) -> table<MenuItem>
     local done = fn(action: Action) -> Action
@@ -78,10 +116,9 @@ export class Menus
     if browser.hidden then
       hidden = "Hide Hidden Files"
     end
-    return {
-      MenuItem("New Folder", done(fn()
-        browser.newFolder()
-      end), enabled: not browser.inTrash()),
+    local items = Menus.forNew(browser, refresh)
+    local rest: table<MenuItem> = {
+      MenuItem.separator(),
       MenuItem("Paste", done(fn()
         browser.paste()
       end), enabled: browser.canPaste()),
@@ -98,7 +135,15 @@ export class Menus
       MenuItem(hidden, done(fn()
         browser.toggleHidden()
       end)),
+      MenuItem.separator(),
     }
+    for item in rest do
+      Table.insert(items, item)
+    end
+    for item in Menus.sortBy(browser, refresh) do
+      Table.insert(items, item)
+    end
+    return items
   end
 
   -- The folder's menu on a tablet: how it is shown first, as iPadOS

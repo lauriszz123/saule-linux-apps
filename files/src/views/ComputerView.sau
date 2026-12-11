@@ -1,0 +1,172 @@
+-- Computer: the disks, as a Mac's Computer shows them. Each a picture
+-- with its name, the room left on it and a bar of how full it is; a
+-- double click opens it, as a folder.
+--
+--   [disk]          [disk]          [disk]
+--   Saule HD        Saule Data      USB Drive
+--   12 GB of 30 GB  200 GB of 256   3 GB of 8 GB
+--   ▬▬▬▬▬▬▭▭        ▬▭▭▭▭▭▭▭        ▬▬▬▬▬▬▬▭
+
+from uikit import *
+from "fileskit" import Drives, Entry, FileIcon, Said
+from model import Browser
+from Look import Look
+from Picks import Picks
+from "wmapi" import SystemLook
+from shine import Clipboard
+
+export class DiskTile extends View
+  browser: Browser
+  entry: Entry
+  refresh: Action
+
+  static width: float = 170.0
+  static height: float = 150.0
+
+  fn init(browser: Browser, entry: Entry, refresh: Action, key: string? = nil)
+    self.super(key ?? entry.path)
+    self.browser = browser
+    self.entry = entry
+    self.refresh = refresh
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local entry = self.entry
+    local refresh = self.refresh
+    local chosen = browser.isPicked(entry.path)
+
+    local iconFill: Color? = nil
+    local nameFill: Color? = nil
+    if chosen then
+      iconFill = SystemLook.buttonOn
+      nameFill = SystemLook.chosen
+    end
+    local size = Look.tileIcon + 8.0
+    local icon = FileIcon("disk").frame(width: size, height: size).padding(4.0).background(iconFill, SystemLook.corner(8.0))
+    local name = Text(entry.name).font(Look.detailSize).foregroundStyle(SystemLook.text).lineLimit(1)
+    local named = name.padding(insets: EdgeInsets.symmetric(horizontal: 5.0, vertical: 1.0)).background(nameFill, SystemLook.corner(4.0))
+
+    -- How full it is, once `df` has said.
+    local said = ""
+    local full: float? = nil
+    local room: table<integer>? = browser.room[entry.path]
+    if room != nil and room![1] > 0 then
+      said = Said.size(room![2]) .. " available of " .. Said.size(room![1])
+      full = 1.0 - (room![2] as float) / (room![1] as float)
+    end
+    local parts: table<View> = {icon, named}
+    if said != "" then
+      Table.insert(parts, Text(said).font(Look.smallSize).foregroundStyle(SystemLook.dimText).lineLimit(1))
+      Table.insert(parts, ProgressView(value: full, height: 4.0, color: SystemLook.accent).frame(width: DiskTile.width - 40.0))
+    end
+    Table.insert(parts, Spacer())
+    local tile = VStack(alignment: StackAlignment.Center, spacing: 4.0, children: parts)
+
+    local open = fn()
+      browser.open(entry)
+      refresh()
+    end
+    -- On a tablet a tap opens it; on a computer a double click does.
+    local tapped: Action? = nil
+    if Look.tablet then
+      tapped = open
+    end
+    local shown = GestureArea(
+      child: tile.frame(width: DiskTile.width, height: DiskTile.height),
+      onTap: tapped,
+      onTapDown: fn()
+        if Look.tablet then
+          return
+        end
+        Picks.pressed(browser, entry)
+        refresh()
+      end,
+      onDoubleTapAt: fn(x: float, y: float)
+        open()
+      end,
+      onSecondaryTapAt: fn(x: float, y: float)
+        local origin = absoluteOf(context.element())
+        showMenu(context, origin.dx + x, origin.dy + y, items: DiskTile.menu(browser, entry, refresh))
+      end
+    )
+    local value = said
+    if value == "" then
+      value = "Disk"
+    end
+    return shown.accessibility(role: AccessRole.ListItem, label: entry.name, value: value, selected: chosen)
+  end
+
+  static fn menu(browser: Browser, entry: Entry, refresh: Action) -> table<MenuItem>
+    local items: table<MenuItem> = {
+      MenuItem("Open", fn()
+        browser.open(entry)
+        refresh()
+      end),
+      MenuItem("Open in Terminal", fn()
+        browser.choose(entry.path)
+        browser.openTerminal()
+        refresh()
+      end),
+      MenuItem("Copy Path", fn()
+        Clipboard.set(entry.path)
+      end),
+    }
+    -- A drive plugged in can be let go of.
+    local drive = Drives.of(entry.path)
+    if drive != nil and drive!.path == entry.path then
+      Table.insert(items, MenuItem.separator())
+      Table.insert(items, MenuItem("Eject", fn()
+        if Drives.eject(drive!) then
+          browser.notice = "“" .. drive!.label .. "” can be removed once it disappears from the sidebar."
+        else
+          browser.notice = "“" .. drive!.label .. "” could not be ejected."
+        end
+        refresh()
+      end))
+    end
+    return items
+  end
+end
+
+export class ComputerView extends View
+  browser: Browser
+  refresh: Action
+
+  fn init(browser: Browser, refresh: Action, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.refresh = refresh
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local refresh = self.refresh
+    local entries = browser.entries
+    local tile = fn(i: integer) -> View
+      return DiskTile(browser, entries[i], refresh)
+    end
+    -- Built again when a disk is chosen or its room is known.
+    local said = fn(i: integer) -> string
+      local entry = entries[i]
+      local room: table<integer>? = browser.room[entry.path]
+      local known = ""
+      if room != nil then
+        known = tostring(room![2])
+      end
+      return entry.path .. "|" .. Picks.stamp(browser, entry) .. "|" .. known
+    end
+    return LazyGrid(
+      #entries,
+      DiskTile.width,
+      DiskTile.height,
+      tile,
+      stamp: said,
+      reveal: browser.chosenAt(),
+      spacing: 10.0,
+      runSpacing: 10.0,
+      padding: EdgeInsets.all(18.0),
+      key: "computer"
+    )
+  end
+end

@@ -301,6 +301,27 @@ export class SystemSettings
     return self.appList!
   end
 
+  -- What the apps are playing (`WmSettings.nowPlaying`), asked each
+  -- time: it changes by the second.
+  fn nowPlaying() -> table<string>
+    return self.asked(fn(wm: WmSettings) -> table<string>
+      return wm.nowPlaying()
+    end)
+  end
+
+  -- Press a button of what `source` plays.
+  fn pressMedia(source: string, button: string) -> nil
+    local wm = self.wm
+    if wm == nil then
+      return
+    end
+    try
+      wm!.pressMedia(source, button)
+    catch e: Error
+      self.lose(e.message)
+    end
+  end
+
   local fn asked(ask: fn(WmSettings) -> table<string>) -> table<string>
     local wm = self.wm
     if wm == nil then

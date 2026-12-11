@@ -99,9 +99,19 @@ export class BatteryPane extends View
       Table.insert(buttons, Row("Power button", power))
     end
 
+    local shows = Segmented(
+      {"percent", "time", "both"},
+      {"Percentage", "Time Left", "Both"},
+      options.batteryShows,
+      fn(choice: string)
+        options.batteryShows = choice
+        changed()
+      end
+    )
     local items: table<View> = {
       PaneTitle("Battery"),
       state,
+      Group("Menu Bar", {Row("Show", shows)}),
       Group("Energy", energy),
     }
     if machine.powerSaving then

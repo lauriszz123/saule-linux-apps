@@ -1,9 +1,9 @@
--- The foot of the window: the way to the folder, each step of it a
--- place to go, and at the right how many things are in it and how much
--- room its disk has left. Something that just went wrong is said here
--- instead, for a few seconds.
+-- The foot of the window: how many things are in the folder and how
+-- much room its disk has left (the way to it is the title, `FilesBar`).
+-- Something that just went wrong is said here instead, for a few
+-- seconds.
 --
---   Computer › data › home › display › Documents      12 items, 230 GB available
+--                                                12 items, 230 GB available
 
 from uikit import *
 from "fileskit" import Folder, Places, Said
@@ -40,52 +40,11 @@ export class PathBar extends View
     if self.notice != "" then
       local said = Text(self.notice).font(Look.smallSize).foregroundStyle(SystemLook.warning)
       Table.insert(parts, said.lineLimit(1))
-    else
-      -- From the top down: "/", then each folder on the way.
-      local steps: table<string> = {}
-      local at = browser.folder
-      while at != "/" do
-        Table.insert(steps, at, 1)
-        at = Folder.parent(at)
-      end
-      Table.insert(steps, "/", 1)
-      -- A long way is shown by its end: the last five steps, and fewer
-      -- where the window has no room for five.
-      local shown = 5
-      if not roomy then
-        shown = 2
-      elseif not wide then
-        shown = 3
-      end
-      local first = Math.max(#steps - shown + 1, 1)
-      for i = first, #steps do
-        local path = steps[i]
-        -- Pointing the way the path is read: from the right where the
-        -- language is written right to left.
-        if i > first then
-          local towards = "›"
-          if Locale.rightToLeft() then
-            towards = "‹"
-          end
-          local mark = Text(towards).font(Look.smallSize).foregroundStyle(SystemLook.dimText)
-          Table.insert(parts, mark.accessibilityHidden())
-        end
-        local ink = SystemLook.dimText
-        if i == #steps then
-          ink = SystemLook.text
-        end
-        local name = Text(Places.title(path)).font(Look.smallSize).foregroundStyle(ink)
-        local go = fn()
-          browser.go(path)
-          refresh()
-        end
-        Table.insert(parts, GestureArea(child: name.lineLimit(1), onTap: go).accessibility(role: AccessRole.Button, label: Places.title(path)))
-      end
     end
 
     Table.insert(parts, Spacer())
     local count = Said.items(#browser.entries)
-    if browser.available >= 0 and wide then
+    if browser.available >= 0 and wide and not browser.atComputer() then
       count = count .. ", " .. Said.size(browser.available) .. " available"
     end
     if not browser.readable then
@@ -94,6 +53,10 @@ export class PathBar extends View
     if roomy or not browser.readable then
       local counted = Text(count).font(Look.smallSize).foregroundStyle(SystemLook.dimText)
       Table.insert(parts, counted.lineLimit(1))
+    end
+    -- Centred, as a Mac's status bar has it, unless something is said.
+    if self.notice == "" then
+      Table.insert(parts, Spacer())
     end
 
     local row = HStack(

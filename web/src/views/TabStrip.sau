@@ -1,6 +1,6 @@
 -- The tabs, side by side under the bar when there are two or more, as
 -- Safari's on an iPad: each as wide as the rest, the one shown lighter,
--- its × to close it.
+-- its × at the right to close it.
 
 from uikit import *
 from model import Browser, Tab
@@ -68,31 +68,60 @@ export class TabStrip extends View
   end
 
   static fn cell(browser: Browser, index: integer, lit: float) -> View
+    return TabCell(browser, index, lit, key: "tab:" .. browser.tabs[index].id)
+  end
+end
+
+-- One tab: its title in the middle, and its × at the right while it is
+-- the one shown or the pointer is over it, as Safari's on a Mac.
+export class TabCell extends View
+  browser: Browser
+  index: integer
+  lit: float
+
+  fn init(browser: Browser, index: integer, lit: float, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.index = index
+    self.lit = lit
+  end
+
+  fn body(context: BuildContext) -> View
+    local data: ElementData = context.data()
+    local browser = self.browser
+    local index = self.index
     local tab = browser.tabs[index]
     local shown = index == browser.current
+    local hovered = data.hovered == true
     local close = GestureArea(
       child: Icon(Icons.close, size: Look.smallSize + 3.0, color: SystemLook.dimText).frame(width: Look.stripHeight, height: Look.stripHeight),
       onTap: fn()
         browser.closeTab(index)
       end
     ).accessibility(role: AccessRole.Button, label: "Close Tab")
-    local ink = SystemLook.dimText.lerp(SystemLook.text, lit)
+    local ink = SystemLook.dimText.lerp(SystemLook.text, self.lit)
     local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
-      if shown then
+      Spacer().frame(width: Look.stripHeight)
+      Text(tab.label()).font(Look.smallSize + 1.0).foregroundStyle(ink).lineLimit(1).centered().expanded()
+      if shown or hovered then
         show(close)
       else
         Spacer().frame(width: Look.stripHeight)
       end
-      Text(tab.label()).font(Look.smallSize + 1.0).foregroundStyle(ink).lineLimit(1).centered().expanded()
-      Spacer().frame(width: Look.stripHeight)
     end
-    local fill = Look.strip.lerp(Look.tabOn, lit)
+    local fill = Look.strip.lerp(Look.tabOn, self.lit)
+    if hovered and not shown then
+      fill = fill.lerp(Look.tabOn, 0.35)
+    end
     return GestureArea(
       child: row.frame(height: Look.stripHeight).background(fill),
       onTap: fn()
         browser.select(index)
       end,
-      key: "tab:" .. tab.id
+      onHover: fn(inside: boolean)
+        data.hovered = inside
+        context.markNeedsBuild()
+      end
     ).accessibility(role: AccessRole.Tab, label: tab.label(), selected: shown)
   end
 end

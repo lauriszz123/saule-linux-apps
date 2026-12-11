@@ -122,9 +122,56 @@ export class Sidebar extends View
       up = lit.parent()
     end
 
-    local rows: table<View> = {}
+    -- A search, at the top as a Mac's: the panes it finds, in place of
+    -- the groups; Return opens the first.
+    local typed = context.state("search", "")
+    local query = typed.text("")
+    local onOpen = self.onOpen
+    local hits: table<Pane> = {}
+    if String.trim(query) != "" then
+      for pane in Sidebar.every() do
+        if Sidebar.has(pane, self.machine) and pane.found(query) then
+          Table.insert(hits, pane)
+        end
+      end
+    end
+    local field = SearchField(
+      value: query,
+      onChanged: fn(text: string)
+        typed.set(text)
+      end,
+      width: Style.sidebarWidth - 20.0,
+      key: "search"
+    )
+    local search = KeyboardListener(child: field, onKeyDown: fn(e: KeyEvent) -> boolean
+      if e.key == "return" and #hits > 0 then
+        onOpen(hits[1])
+        return true
+      end
+      if e.key == "escape" and query != "" then
+        typed.set("")
+        return true
+      end
+      return false
+    end)
+
+    local rows: table<View> = {search, Spacer().frame(height: 8.0)}
+    if String.trim(query) != "" then
+      for pane in hits do
+        local open = fn()
+          onOpen(pane)
+        end
+        Table.insert(rows, SidebarRow(pane, pane == self.open and not self.stacked, open, leads: self.stacked))
+      end
+      if #hits == 0 then
+        Table.insert(rows, Text("No Results").font(13.0).foregroundStyle(SystemLook.dimText).centered().padding(insets: EdgeInsets.only(top: 12.0)))
+      end
+    end
     for group in Sidebar.shown(self.machine) do
-      if #rows > 0 then
+      if String.trim(query) != "" then
+        break
+      end
+      if #rows > 2 then
         Table.insert(rows, Spacer().frame(height: 12.0))
       end
       for pane in group do

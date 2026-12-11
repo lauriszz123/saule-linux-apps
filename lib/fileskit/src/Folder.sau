@@ -213,3 +213,61 @@ export class Room
     return Folder.availableIn(Room.output)
   end
 end
+
+-- How big each of several disks is and how much room it has left, for
+-- Computer: one `df` for all of them, not waited for, as `Room`.
+export class Capacity
+  static local query: Process? = nil
+  static local output: string = ""
+  static local asked: table<string> = {}
+
+  static fn ask(paths: table<string>) -> nil
+    local running = Capacity.query
+    if running != nil then
+      running!.kill()
+    end
+    Capacity.output = ""
+    Capacity.asked = paths
+    local args: table<string> = {"-kP"}
+    for path in paths do
+      Table.insert(args, path)
+    end
+    Capacity.query = Os.spawn("df", args)
+  end
+
+  -- Each path asked about, with its disk's size and the room left, in
+  -- bytes; nil until `df` has finished, and after it has been taken.
+  static fn take() -> table<string, table<integer>>?
+    local query = Capacity.query
+    if query == nil then
+      return nil
+    end
+    Capacity.output ..= Bytes.toString(query!.read()) ?? ""
+    local code = query!.poll()
+    if code == nil or not query!.atEof() then
+      return nil
+    end
+    Capacity.query = nil
+    local out: table<string, table<integer>> = {}
+    -- A line a path, in the order asked, after the heading:
+    -- "Filesystem 1024-blocks Used Available Capacity Mounted on".
+    local lines = String.split(String.trim(Capacity.output), "\n")
+    for i = 1, #Capacity.asked do
+      local line: string? = lines[i + 1]
+      if line != nil then
+        local words: table<string> = {}
+        for word in String.split(line!, " ") do
+          if word != "" then
+            Table.insert(words, word)
+          end
+        end
+        local size = words[2] as integer?
+        local free = words[4] as integer?
+        if size != nil and free != nil then
+          out[Capacity.asked[i]] = {size! * 1024, free! * 1024}
+        end
+      end
+    end
+    return out
+  end
+end

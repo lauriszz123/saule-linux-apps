@@ -34,6 +34,7 @@ from PlaceList import PlaceList
 from FilesBar import FilesBar
 from FileList import FileList
 from FileTiles import FileTiles
+from ComputerView import ComputerView
 from PathBar import PathBar
 from Menus import Menus
 from FilesMenus import FilesMenus
@@ -209,6 +210,9 @@ export class FilesWindow extends View
     local content: View = FileList(browser, refresh)
     if browser.layout == "icons" then
       content = FileTiles(browser, refresh)
+    end
+    if browser.atComputer() then
+      content = ComputerView(browser, refresh)
     end
     -- Nothing in it: said, in the middle, rather than an empty page.
     if #browser.entries == 0 then
@@ -426,9 +430,14 @@ export class FilesWindow extends View
     end
 
     if e.command() then
+      if e.alt and key == "n" then
+        browser.newFile()
+        return true
+      end
       if e.shift then
         match key
           case "n" then browser.newFolder()
+          case "c" then browser.go(Places.computer())
           case "." then browser.toggleHidden()
           case _ then
             return false
@@ -466,8 +475,17 @@ export class FilesWindow extends View
       case "left" then browser.chooseBy(-1, e.shift)
       case "down" then browser.chooseBy(1, e.shift)
       case "right" then browser.chooseBy(1, e.shift)
-      case "return" then browser.startRenaming()
+      -- In Computer, Return opens the disk: there is no renaming one.
+      case "return" then
+        if browser.atComputer() then
+          browser.openChosen()
+        else
+          browser.startRenaming()
+        end
       case "delete" then browser.trash()
+      -- Back to the folder before, as Escape and Backspace go back
+      -- across the system (uikit's `BackKey`).
+      case "backspace" then browser.back()
       case "escape" then
         if browser.selecting then
           browser.setSelecting(false)

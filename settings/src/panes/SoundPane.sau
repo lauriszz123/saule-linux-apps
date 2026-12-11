@@ -7,7 +7,7 @@ from uikit import *
 from "wmapi" import WmSettings
 from model import SystemSettings
 from theme import Style
-from views import DetailRow, Group, PaneTitle, Row, RowButton, Said, SliderControl
+from views import DetailRow, Group, NowPlaying, PaneTitle, Row, RowButton, Said, SliderControl
 
 export class SoundPane extends View
   settings: SystemSettings
@@ -85,6 +85,7 @@ export class SoundPane extends View
       Said.note(
         "Volume can also be adjusted with the keyboard's volume keys."
       ),
+      NowPlaying(settings, key: "nowPlaying"),
       Group("Sound Effects", {
         Row("Alert volume", alerts),
         Row("Play feedback when volume is changed", feedback),

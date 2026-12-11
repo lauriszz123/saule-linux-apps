@@ -6,7 +6,8 @@
 -- dropped in its `requests` folder, where the app is the session's own
 -- account). Anywhere else there is no such file and no drives are listed.
 
-from Places import Place
+from Folder import Folder
+from Places import Place, Places
 from "wmapi" import WmApp
 
 export class Drive
@@ -94,6 +95,74 @@ export class Drives
     local out: table<Place> = {}
     for drive in Drives.list() do
       Table.insert(out, Place(drive.label, drive.path, "disk"))
+    end
+    return out
+  end
+end
+
+-- The way to a folder, as a title shows it, each step a place to go
+-- back to: from Home for what is in it, from the Trash for what was
+-- thrown away, and otherwise from Computer and the disk it is on.
+--
+--   Home › Downloads › Photos
+--   Computer › Saule HD › etc › fonts
+export class Way
+  -- The computer's disks, the system's first: what Computer shows.
+  static fn disks() -> table<Place>
+    local out: table<Place> = {Place(Places.system, "/", "disk")}
+    local data = Os.getenv("SAULE_DATA")
+    if data != nil and data! != "/" and Os.exists(data!) then
+      Table.insert(out, Place(Places.data, data!, "disk"))
+    end
+    for place in Drives.places() do
+      Table.insert(out, place)
+    end
+    return out
+  end
+
+  -- Whether `path` is `top` or in it.
+  static fn within(path: string, top: string) -> boolean
+    if top == "/" then
+      return String.starts(path, "/")
+    end
+    return path == top or String.starts(path, top .. "/")
+  end
+
+  static fn of(path: string) -> table<Place>
+    local out: table<Place> = {}
+    local computer = Place("Computer", Places.computer(), "computer")
+    if path == Places.computer() then
+      return {computer}
+    end
+    local trash = Places.trash()
+    local home = Places.home()
+    local top = "/"
+    if Way.within(path, trash) then
+      Table.insert(out, Place("Trash", trash, "trash"))
+      top = trash
+    elseif Way.within(path, home) then
+      Table.insert(out, Place("Home", home, "home"))
+      top = home
+    else
+      Table.insert(out, computer)
+      -- The disk it is on: the one mounted deepest that holds it.
+      local disk = Place(Places.system, "/", "disk")
+      for place in Way.disks() do
+        if Way.within(path, place.path) and String.len(place.path) > String.len(disk.path) then
+          disk = place
+        end
+      end
+      Table.insert(out, disk)
+      top = disk.path
+    end
+    local steps: table<Place> = {}
+    local at = path
+    while at != top and at != "/" do
+      Table.insert(steps, Place(Folder.nameOf(at), at, "folder"), 1)
+      at = Folder.parent(at)
+    end
+    for step in steps do
+      Table.insert(out, step)
     end
     return out
   end
