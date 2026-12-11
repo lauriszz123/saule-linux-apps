@@ -5,7 +5,7 @@ from uikit import *
 from model import CalendarEvent, Events, Showing
 from Look import Look
 from "wmapi" import SystemLook
-from "systemui" import BarButton, ContextMenu, EmptyState, Toast
+from "systemui" import BarButton, EmptyState, Toast
 
 -- One event of the day: its time and its title, lit when chosen.
 export class EventRow extends View

@@ -10,7 +10,7 @@ from uikit import *
 from model import Tabs
 from Look import Look
 from "wmapi" import SystemLook
-from "systemui" import ContextMenu, Toast
+from "systemui" import Toast
 
 export class DocumentTabs extends View
   tabs: Tabs

@@ -7,7 +7,6 @@ from model import Listing, SortBy, Tab, Task
 from Look import Look
 from TaskRow import Column, TaskRow
 from "wmapi" import SystemLook
-from "systemui" import ContextMenu
 
 export class TaskList extends View
   listing: Listing

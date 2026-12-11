@@ -21,7 +21,7 @@ from PictureView import PictureView
 from MarkdownView import MarkdownView
 from PreviewMenus import PreviewMenus
 from "wmapi" import SystemLook
-from "systemui" import ContextMenu, Presence, Toast
+from "systemui" import Presence, Toast
 
 export class PreviewWindow extends View
   document: Document
