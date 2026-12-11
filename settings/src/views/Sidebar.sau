@@ -155,6 +155,7 @@ export class Sidebar extends View
     if self.stacked then
       return scroll.background(SystemLook.sidebar)
     end
-    return WindowGlass(scroll, SystemLook.sidebar)
+    -- Its top, under the window's buttons, moves the window.
+    return WindowGlass(StripReach(scroll), SystemLook.sidebar)
   end
 end
