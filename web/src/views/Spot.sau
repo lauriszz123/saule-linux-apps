@@ -1,0 +1,36 @@
+-- A view that notes where its child was drawn, by name.
+
+from uikit import *
+
+-- Where its child was last drawn, in the window's points, by name: the
+-- address field's place, for the pane to be drawn over it.
+export class Spot extends SingleChildView
+  name: string
+
+  static boxes: table<string, Rect> = {}
+  -- Told when a place moved.
+  static moved: Action? = nil
+
+  fn init(name: string, child: View, key: string? = nil)
+    self.super(child, key)
+    self.name = name
+  end
+
+  static fn of(name: string) -> Rect?
+    return Spot.boxes[name]
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local was: Rect? = Spot.boxes[self.name]
+    local w = el.size.width
+    local h = el.size.height
+    if was == nil or was!.x != x or was!.y != y or was!.width != w or was!.height != h then
+      Spot.boxes[self.name] = Rect(x, y, w, h)
+      local told = Spot.moved
+      if told != nil then
+        told!()
+      end
+    end
+    el.paintChildren(x, y)
+  end
+end

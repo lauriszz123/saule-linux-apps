@@ -69,6 +69,9 @@ export class Browser
   -- The address field is being typed in, and what is in it.
   editing: boolean
   typed: string
+  -- Which suggestion under it the arrow keys are on, 0 for none (the
+  -- field itself).
+  suggestAt: integer = 0
   -- The tabs are shown as a grid of pictures.
   overview: boolean
   -- Find on Page: shown, what is looked for, how many found (-1 not yet).
@@ -462,6 +465,7 @@ export class Browser
       self.typed = tab.address
     end
     self.editing = true
+    self.suggestAt = 0
     self.touch()
   end
 
@@ -477,6 +481,7 @@ export class Browser
 
   fn stopEditing() -> nil
     self.editing = false
+    self.suggestAt = 0
     self.touch()
   end
 
@@ -484,6 +489,7 @@ export class Browser
   fn go(typed: string) -> nil
     local address = Address.of(typed)
     self.editing = false
+    self.suggestAt = 0
     if address == "" then
       self.touch()
       return

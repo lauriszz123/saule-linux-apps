@@ -11,6 +11,7 @@ from uikit import *
 from model import Address, Browser
 from Look import Look
 from Glyph import Glyph
+from Spot import Spot
 from "wmapi" import SystemLook
 
 export class AddressField extends View
@@ -67,10 +68,16 @@ export class AddressField extends View
   end
 
   fn body(context: BuildContext) -> View
-    if self.browser.editing then
-      return self.typing(context.element().data.scratch)
+    local bag = context.element().data.scratch
+    -- On a phone the field types where it is; elsewhere it stays as it
+    -- is, the pane over it (`AddressPanel`) typed in.
+    if self.browser.editing and Look.phone() then
+      return self.typing(bag)
     end
-    return self.showing(context.element().data.scratch)
+    if self.browser.editing then
+      return Spot("field", Spacer().frame(width: self.width, height: Look.fieldHeight))
+    end
+    return Spot("field", self.showing(bag))
   end
 
   local fn showing(bag: table) -> View

@@ -23,7 +23,8 @@ from WebBar import WebBar
 from TabStrip import TabStrip
 from PageView import PageView
 from StartPage import StartPage
-from Suggestions import Suggestions
+from Suggestions import Suggestions, SuggestionList, AddressPanel
+from Spot import Spot
 from TabOverview import TabOverview
 from FindBar import FindBar
 from QuestionSheet import QuestionSheet
@@ -152,7 +153,18 @@ export class BrowserWindow extends View
       Table.insert(layers, Positioned(child: BrowserWindow.zooming(browser, bag), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, key: "zoom"))
     end
 
-    return Focus(child: ZStack(children: layers), global: true, tabStop: false, onKeyDown: fn(e: KeyEvent) -> boolean
+    -- The address field typed in: its pane over it, where it stands.
+    local field = Spot.of("field")
+    local origin = Spot.of("window")
+    if browser.editing and not Look.phone() and field != nil and origin != nil then
+      local pane = AddressPanel(browser, field!.width, key: "pane")
+      Table.insert(layers, Positioned(child: pane, left: field!.x - origin!.x, top: field!.y - origin!.y, key: "address"))
+    end
+    Spot.moved = fn()
+      browser.touch()
+    end
+
+    return Focus(child: Spot("window", ZStack(children: layers)), global: true, tabStop: false, onKeyDown: fn(e: KeyEvent) -> boolean
       if browser.overview and e.key == "escape" then
         browser.overview = false
         browser.touch()
@@ -173,10 +185,12 @@ export class BrowserWindow extends View
     if tab.crashed != "" and not tab.blank() then
       Table.insert(layers, BrowserWindow.crashed(browser, tab.crashed))
     end
-    -- The suggestions drop a little as they come, and lift as they go.
-    if (browser.editing and String.trim(browser.typed) != "") or BrowserWindow.shown(bag, "suggest") > 0.0 then
+    -- On a phone the suggestions drop a little as they come over the
+    -- page, and lift as they go; elsewhere they are the address field's
+    -- pane (`AddressPanel`, put over the window in `body`).
+    if Look.phone() and ((browser.editing and String.trim(browser.typed) != "") or BrowserWindow.shown(bag, "suggest") > 0.0) then
       local fieldWidth = Look.fieldWidth(width)
-      local list = Motion(child: Suggestions(browser, fieldWidth), dy: fn() -> float
+      local list = Motion(child: SuggestionList(browser, fieldWidth), dy: fn() -> float
         return -(1.0 - BrowserWindow.shown(bag, "suggest")) * 8.0
       end, opacity: fn() -> float
         return BrowserWindow.shown(bag, "suggest")

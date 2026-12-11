@@ -1,17 +1,95 @@
--- What is offered under the address field while it is typed in: the
--- search for what was typed, then pages visited that match it.
+-- The address field while it is typed in, with what is offered under it,
+-- as one pane of frosted glass grown down out of the field: the search
+-- for what was typed, then pages visited that match it, a line between
+-- each, as a menu's.
 --
---   🔍 saule linux                      Google Search
---   ─────────────────────────────────
---   Saule Linux — Home
---   saulelinux.org
+--   ( Cancel   saule linux                    ↻ )
+--   │ 🔍 saule linux                Google Search │
+--   │──────────────────────────────────────────│
+--   │ Saule Linux — Home                        │
+--   │ saulelinux.org                            │
+--
+-- Down and Up go through them, Return opens the one chosen (the field's
+-- own text where none is), Escape puts it all away.
 
 from uikit import *
 from model import Address, Browser
 from Look import Look
+from Glyph import Glyph
+from AddressField import AddressField
 from "wmapi" import SystemLook
 
-export class Suggestions extends View
+-- One thing offered: what it says, the site under it, and what choosing
+-- it does.
+export class Suggestion
+  title: string
+  site: string
+  search: boolean
+  open: Action
+
+  fn init(title: string, site: string, search: boolean, open: Action)
+    self.title = title
+    self.site = site
+    self.search = search
+    self.open = open
+  end
+end
+
+export class Suggestions
+  -- What is offered for what was typed: nothing for nothing typed.
+  static fn entries(browser: Browser) -> table<Suggestion>
+    local typed = String.trim(browser.typed)
+    local found: table<Suggestion> = {}
+    if typed == "" then
+      return found
+    end
+    Table.insert(found, Suggestion(typed, "Google Search", true, fn()
+      browser.load(Address.searchPrefix .. Address.encode(typed))
+    end))
+    for visit in browser.history.matching(typed, 6) do
+      local title = visit.title
+      if title == "" then
+        title = Address.site(visit.address)
+      end
+      local address = visit.address
+      Table.insert(found, Suggestion(title, Address.site(address), false, fn()
+        browser.load(address)
+      end))
+    end
+    return found
+  end
+
+  -- Return in the field: the suggestion the arrow keys are on, or what
+  -- was typed.
+  static fn submit(browser: Browser, text: string) -> nil
+    local found = Suggestions.entries(browser)
+    local at = browser.suggestAt
+    if at > 0 and at <= #found then
+      Suggestions.choose(browser, found[at])
+      return
+    end
+    browser.go(text)
+  end
+
+  -- `suggestion` chosen: the field put away, and it opened.
+  static fn choose(browser: Browser, suggestion: Suggestion) -> nil
+    browser.editing = false
+    browser.suggestAt = 0
+    suggestion.open()
+    browser.touch()
+  end
+
+  -- Down (`step` 1) or Up (-1) through what is offered: back past the
+  -- first, to the field.
+  static fn step(browser: Browser, step: integer) -> nil
+    local count = #Suggestions.entries(browser)
+    browser.suggestAt = Math.clamp(browser.suggestAt + step, 0, count)
+    browser.touch()
+  end
+end
+
+-- The pane: the field's row, then what is offered under it.
+export class AddressPanel extends View
   browser: Browser
   width: float
 
@@ -23,40 +101,164 @@ export class Suggestions extends View
 
   fn body(context: BuildContext) -> View
     local browser = self.browser
-    local typed = String.trim(browser.typed)
-    local rows: table<View> = {}
-    if typed == "" then
-      return Spacer().frame(width: 1.0, height: 1.0)
+    local found = Suggestions.entries(browser)
+    local rows: table<View> = {AddressPanel.editRow(browser, self.width)}
+    for i = 1, #found do
+      Table.insert(rows, Spacer().frame(height: 1.0).background(SystemLook.hairline).padding(insets: EdgeInsets.symmetric(horizontal: 10.0)))
+      Table.insert(rows, SuggestionRow(browser, found[i], i, key: "row" .. i))
     end
-    local search = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-      Icon(Icons.search, size: Look.glyph - 4.0, color: SystemLook.dimText)
-      Text(typed).font(Look.textSize).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
-      Text("Google Search").font(Look.smallSize).foregroundStyle(SystemLook.dimText)
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0, children: rows)
+    local foot = 0.0
+    if #found > 0 then
+      foot = 4.0
     end
-    Table.insert(rows, Suggestions.row(search, fn()
-      browser.load(Address.searchPrefix .. Address.encode(typed))
-    end, typed, "Google Search"))
-    local visits = browser.history.matching(typed, 6)
-    for visit in visits do
-      local title = visit.title
-      if title == "" then
-        title = Address.site(visit.address)
+    local pane = Glass.surface(column.padding(insets: EdgeInsets.only(bottom: foot)), Look.fieldHeight * 0.3)
+    return Focus(child: pane.frame(width: self.width), tabStop: false, onKeyDown: fn(e: KeyEvent) -> boolean
+      if e.key == "down" then
+        Suggestions.step(browser, 1)
+        return true
+      elseif e.key == "up" then
+        Suggestions.step(browser, -1)
+        return true
+      elseif e.key == "escape" then
+        browser.stopEditing()
+        return true
       end
-      local address = visit.address
-      local line = VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, spacing: 2.0) do
-        Text(title).font(Look.textSize).foregroundStyle(SystemLook.text).lineLimit(1)
-        Text(Address.site(address)).font(Look.smallSize).foregroundStyle(SystemLook.dimText).lineLimit(1)
-      end
-      Table.insert(rows, Suggestions.row(line, fn()
-        browser.load(address)
-      end, title, Address.site(address)))
-    end
-    local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0, children: rows)
-    return list.frame(width: self.width).background(SystemLook.sheet, 12.0, border: SystemLook.edge)
+      return false
+    end)
   end
 
-  static fn row(content: View, chosen: Action, label: string, value: string = "") -> View
-    local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: Touch.pick(8.0, 12.0))
-    return GestureArea(child: content.padding(insets: inset), onTap: chosen).accessibility(role: AccessRole.Button, label: label, value: value)
+  -- The field's row while it is typed in, where it stood: Cancel where
+  -- "aA" was, what is typed, and reload, none of it moving.
+  static fn editRow(browser: Browser, width: float) -> View
+    local clear = Color(0.0, 0.0, 0.0, 0.0)
+    local field = TextField(
+      value: browser.typed,
+      placeholder: "Search or enter website name",
+      style: TextStyle(SystemLook.text, Look.textSize),
+      placeholderStyle: TextStyle(SystemLook.dimText, Look.textSize),
+      background: clear,
+      border: clear,
+      focusBorder: clear,
+      padding: EdgeInsets.symmetric(horizontal: 4.0, vertical: 4.0),
+      autofocus: true,
+      selectOnFocus: true,
+      node: AddressField.node,
+      onChanged: fn(text: string)
+        browser.typed = text
+        browser.suggestAt = 0
+        browser.touch()
+      end,
+      onSubmitted: fn(text: string)
+        Suggestions.submit(browser, text)
+      end,
+      key: "typing"
+    ).accessibilityLabel("Address")
+    local cancel = GestureArea(
+      child: Text("Cancel").font(Look.textSize).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 10.0)).centered().frame(height: Look.fieldHeight),
+      onTap: fn()
+        browser.stopEditing()
+      end
+    ).accessibility(role: AccessRole.Button, label: "Cancel")
+    local reload = Glyph(Icons.refresh, fn()
+      browser.reloadOrStop()
+    end, enabled: browser.tab().page != nil, size: Look.glyph - 4.0, colour: SystemLook.text, label: "Reload")
+    local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
+      show(cancel)
+      field.expanded()
+      show(reload.frame(width: Look.button, height: Look.fieldHeight))
+    end
+    return row.frame(width: width, height: Look.fieldHeight)
+  end
+end
+
+-- What is offered alone, as a menu over the page: a phone's, whose
+-- field types where it stands, at the foot.
+export class SuggestionList extends View
+  browser: Browser
+  width: float
+
+  fn init(browser: Browser, width: float, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.width = width
+  end
+
+  fn body(context: BuildContext) -> View
+    local found = Suggestions.entries(self.browser)
+    if #found == 0 then
+      return Spacer().frame(width: 1.0, height: 1.0)
+    end
+    local rows: table<View> = {}
+    for i = 1, #found do
+      if i > 1 then
+        Table.insert(rows, Spacer().frame(height: 1.0).background(SystemLook.hairline).padding(insets: EdgeInsets.symmetric(horizontal: 10.0)))
+      end
+      Table.insert(rows, SuggestionRow(self.browser, found[i], i, key: "row" .. i))
+    end
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0, children: rows)
+    return Glass.surface(column.padding(insets: EdgeInsets.symmetric(vertical: 4.0)), 12.0).frame(width: self.width)
+  end
+end
+
+-- One thing offered: lit in the accent under the pointer or the arrow
+-- keys, the light easing in and out as a menu row's.
+class SuggestionRow extends View
+  browser: Browser
+  suggestion: Suggestion
+  index: integer
+
+  fn init(browser: Browser, suggestion: Suggestion, index: integer, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.suggestion = suggestion
+    self.index = index
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if motionOn(el.data.scratch, "lit", self.lit(el.data), Durations.hover).step(dt) then
+      el.markNeedsBuild()
+    end
+  end
+
+  local fn lit(data: ElementData) -> boolean
+    return data.hovered or self.browser.suggestAt == self.index
+  end
+
+  fn body(context: BuildContext) -> View
+    local data: ElementData = context.data()
+    local browser = self.browser
+    local suggestion = self.suggestion
+    local lit = motionOn(data.scratch, "lit", self.lit(data), Durations.hover).value
+    local ink = SystemLook.text
+    local dim = SystemLook.dimText
+    if lit > 0.5 then
+      ink = Color(1.0, 1.0, 1.0, 1.0)
+      dim = Color(1.0, 1.0, 1.0, 0.75)
+    end
+    local content: View = VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, spacing: 2.0) do
+      Text(suggestion.title).font(Look.textSize).foregroundStyle(ink).lineLimit(1)
+      Text(suggestion.site).font(Look.smallSize).foregroundStyle(dim).lineLimit(1)
+    end
+    if suggestion.search then
+      content = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+        Icon(Icons.search, size: Look.glyph - 4.0, color: dim)
+        Text(suggestion.title).font(Look.textSize).foregroundStyle(ink).lineLimit(1).expanded()
+        Text(suggestion.site).font(Look.smallSize).foregroundStyle(dim)
+      end
+    end
+    local inset = EdgeInsets.symmetric(horizontal: 10.0, vertical: Touch.pick(6.0, 10.0))
+    local fill = Colors.labelFill(Colors.primary).withAlpha(lit)
+    local shown = content.padding(insets: inset).background(fill, 6.0).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 2.0))
+    return GestureArea(child: shown, onTap: fn()
+      Suggestions.choose(browser, suggestion)
+    end, onHover: fn(inside: boolean)
+      data.hovered = inside
+      context.markNeedsBuild()
+    end).accessibility(role: AccessRole.Button, label: suggestion.title, value: suggestion.site)
   end
 end
