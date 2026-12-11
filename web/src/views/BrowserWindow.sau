@@ -29,7 +29,6 @@ from FindBar import FindBar
 from QuestionSheet import QuestionSheet
 from AddressField import AddressField
 from "wmapi" import SystemLook
-from "systemui" import Presence
 
 export class BrowserWindow extends View
   browser: Browser

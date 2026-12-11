@@ -28,7 +28,6 @@ from panes import BatteryPane, NotificationsPane, ProgramUpdatesPane, RegionPane
 from panes import WifiPane, LinuxAppsPane
 from "wmapi" import SystemLook
 from SettingsMenus import SettingsMenus
-from "systemui" import Appear
 
 export class SettingsWindow extends View
   settings: SystemSettings

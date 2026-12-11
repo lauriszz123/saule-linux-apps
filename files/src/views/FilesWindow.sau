@@ -39,7 +39,7 @@ from Menus import Menus
 from FilesMenus import FilesMenus
 from NameField import NameField
 from "wmapi" import DeviceForm
-from "systemui" import Alert, EmptyState, Presence, SheetButton
+from "systemui" import Alert, EmptyState, SheetButton
 from "wmapi" import SystemLook
 
 export class FilesWindow extends View

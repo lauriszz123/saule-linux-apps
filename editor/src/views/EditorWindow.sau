@@ -27,7 +27,7 @@ from SettingsSheet import SettingsSheet
 from DocumentTabs import DocumentTabs
 from FindSheet import FindSheet, FindState
 from EditorMenus import EditorMenus
-from "systemui" import Alert, Presence, SheetButton
+from "systemui" import Alert, SheetButton
 from "wmapi" import SystemLook
 
 -- What the window is in the middle of, beyond the documents.

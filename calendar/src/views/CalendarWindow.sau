@@ -10,7 +10,6 @@
 --   Delete                 delete the event chosen
 
 from uikit import *
-from "systemui" import Presence
 from model import Events, Showing
 from Look import Look
 from CalendarBar import CalendarBar
