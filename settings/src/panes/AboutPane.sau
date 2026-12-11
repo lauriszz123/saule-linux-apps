@@ -129,9 +129,9 @@ export class AboutPane extends View
     local info = settings.info
 
     local system = AboutPane.title(info)
-    local name = Text(system).font(18.0).foregroundStyle(SystemLook.text)
+    local name = Text(system).role(TextRole.Title2).foregroundStyle(SystemLook.text)
     local version = AboutPane.version(info, settings.machine.version)
-    local said = Text(version).font(12.0).foregroundStyle(SystemLook.dimText)
+    local said = Text(version).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
 
     local software: table<View> = {}
     for fact in AboutPane.software(info) do
@@ -200,7 +200,7 @@ export class AboutPane extends View
     if shown == "" then
       shown = "—"
     end
-    return Row(label, Text(shown).font(13.0).foregroundStyle(SystemLook.dimText))
+    return Row(label, Text(shown).role(TextRole.Body).foregroundStyle(SystemLook.dimText))
   end
 
   -- "2 h 5 min", "12 min", or a dash before any time is known.

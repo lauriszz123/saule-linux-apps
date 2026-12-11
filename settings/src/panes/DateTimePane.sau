@@ -172,8 +172,8 @@ export class DateTimePane extends View
   end
 
   static fn row(city: string, region: string, pick: Action) -> View
-    local name = Text(city).font(13.0).foregroundStyle(SystemLook.text)
-    local part = Text(region).font(12.0).foregroundStyle(SystemLook.dimText)
+    local name = Text(city).role(TextRole.Body).foregroundStyle(SystemLook.text)
+    local part = Text(region).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
     local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
       show(name)
       Spacer()

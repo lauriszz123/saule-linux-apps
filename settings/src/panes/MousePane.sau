@@ -84,7 +84,7 @@ export class MousePane extends View
     local host = MousePane.hostName(settings.info.host)
     if host != "" then
       local said = "Pointer speed is controlled by " .. host .. " while running in a window."
-      local note = Text(said).font(12.0).foregroundStyle(SystemLook.dimText)
+      local note = Text(said).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
       Table.insert(pointerRows, MousePane.noteRow(note))
     end
 

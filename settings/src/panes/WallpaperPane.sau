@@ -44,7 +44,7 @@ export class WallpaperPane extends View
     for preset in presets do
       Table.insert(pictures, self.choice(preset, accent))
     end
-    local heading = Text(title).font(12.0).foregroundStyle(SystemLook.dimText)
+    local heading = Text(title).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
     local items: table<View> = {
       heading.padding(insets: EdgeInsets.only(left: 2.0)),
       Flow(pictures, spacing: 16.0),
@@ -63,7 +63,7 @@ export class WallpaperPane extends View
       width: WallpaperPane.tileWidth,
       height: WallpaperPane.tileHeight
     )
-    local name = Text(preset.title).font(12.0).foregroundStyle(SystemLook.dimText)
+    local name = Text(preset.title).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
     local items: table<View> = {picture, name}
     local center = StackAlignment.Center
     local shown = VStack(alignment: center, spacing: 6.0, children: items)

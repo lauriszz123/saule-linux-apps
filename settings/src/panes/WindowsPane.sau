@@ -173,7 +173,7 @@ export class WindowsPane extends View
 
   -- Words under a group.
   static fn note(words: string) -> View
-    local text = Text(words).font(11.0).foregroundStyle(SystemLook.dimText)
+    local text = Text(words).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText)
     return text.lineLimit(3).padding(insets: EdgeInsets.only(left: 4.0, right: 4.0))
   end
 end

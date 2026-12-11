@@ -14,7 +14,7 @@ export class Said extends View
   end
 
   fn body(context: BuildContext) -> View
-    return Text(self.words).font(13.0).foregroundStyle(SystemLook.dimText)
+    return Text(self.words).role(TextRole.Body).foregroundStyle(SystemLook.dimText)
   end
 
   -- Words under a group, inset as a group's heading is: what a setting

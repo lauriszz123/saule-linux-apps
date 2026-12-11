@@ -48,10 +48,10 @@ export class ShortcutField extends View
         hint = self.problem
         colour = SystemLook.warning
       end
-      inside = Text(hint).font(12.0).foregroundStyle(colour)
+      inside = Text(hint).role(TextRole.Callout).foregroundStyle(colour)
       ring = theme.primary
     elseif #self.keys == 0 then
-      inside = Text("None").font(12.0).foregroundStyle(SystemLook.dimText)
+      inside = Text("None").role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
     end
 
     local fill = SystemLook.button

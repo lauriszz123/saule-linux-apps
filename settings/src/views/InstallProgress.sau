@@ -42,12 +42,12 @@ export class InstallProgress extends View
     local stage = machine.packagesStage
     local single = stage == "downloading" or stage == "installing"
 
-    local title = Text("Installing Updates").font(13.0).foregroundStyle(SystemLook.text).lineLimit(1)
-    local percent = Text(tostring(machine.packagesAllPercent) .. "%").font(13.0).foregroundStyle(SystemLook.dimText)
-    local now = Text(InstallProgress.doing(machine)).font(11.0).foregroundStyle(SystemLook.dimText).lineLimit(1)
-    local nowPercent = Text("").font(11.0)
+    local title = Text("Installing Updates").role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(1)
+    local percent = Text(tostring(machine.packagesAllPercent) .. "%").role(TextRole.Body).foregroundStyle(SystemLook.dimText)
+    local now = Text(InstallProgress.doing(machine)).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(1)
+    local nowPercent = Text("").role(TextRole.Subheadline)
     if single then
-      nowPercent = Text(tostring(machine.packagesPercent) .. "%").font(11.0).foregroundStyle(SystemLook.dimText)
+      nowPercent = Text(tostring(machine.packagesPercent) .. "%").role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText)
     end
     local column = VStack(alignment: StackAlignment.Fill, spacing: 6.0) do
       HStack(alignment: StackAlignment.Center, spacing: 8.0) do

@@ -440,7 +440,7 @@ export class KeyboardPane extends View
   static fn footer(restore: Action) -> View
     local how = "Click a shortcut, then press the new key combination."
     local help = how .. " Press Escape to cancel or Backspace to restore the default."
-    local text = Text(help).font(12.0).foregroundStyle(SystemLook.dimText)
+    local text = Text(help).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
     return HStack(alignment: StackAlignment.Center, spacing: 12.0) do
       text.expanded()
       Button(label: "Restore Defaults", onPressed: restore)

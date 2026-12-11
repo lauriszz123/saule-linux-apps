@@ -21,7 +21,7 @@ export class OfflinePane extends View
     local settings = self.settings
     local retried = self.retried
     local explain = "Settings requires the Saule window manager."
-    local cause = Text(settings.problem).font(12.0).foregroundStyle(
+    local cause = Text(settings.problem).role(TextRole.Callout).foregroundStyle(
       SystemLook.dimText
     )
     local retry = fn()
@@ -31,8 +31,8 @@ export class OfflinePane extends View
 
     return VStack(alignment: StackAlignment.Leading, spacing: 12.0) do
       PaneTitle("Not Connected")
-      Text(explain).font(13.0).foregroundStyle(SystemLook.text)
-      Text("No window manager is available in this session.").font(13.0).foregroundStyle(
+      Text(explain).role(TextRole.Body).foregroundStyle(SystemLook.text)
+      Text("No window manager is available in this session.").role(TextRole.Body).foregroundStyle(
         SystemLook.text
       )
       show(cause)

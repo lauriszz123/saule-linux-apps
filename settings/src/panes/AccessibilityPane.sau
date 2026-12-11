@@ -74,9 +74,9 @@ export class AccessibilityPane extends View
         changed()
       end
     )
-    local small = Text("A").font(11.0).foregroundStyle(SystemLook.dimText)
+    local small = Text("A").role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText)
     local large = Text("A").font(19.0).foregroundStyle(SystemLook.dimText)
-    local said = Text(AccessibilityPane.percent(steps[at]!)).font(12.0).foregroundStyle(SystemLook.dimText)
+    local said = Text(AccessibilityPane.percent(steps[at]!)).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
     local size = HStack(alignment: StackAlignment.Center, spacing: 8.0, sizing: StackSize.Fit, children: {
       small,
       slider,

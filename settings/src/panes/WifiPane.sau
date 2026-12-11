@@ -172,8 +172,8 @@ export class WifiPane extends View
     end
     Table.insert(words, WifiPane.strength(network.signal))
 
-    local name = Text(network.name).font(13.0).foregroundStyle(SystemLook.text)
-    local said = Text(String.join(" · ", words)).font(12.0)
+    local name = Text(network.name).role(TextRole.Body).foregroundStyle(SystemLook.text)
+    local said = Text(String.join(" · ", words)).role(TextRole.Callout)
     local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
       show(name)
       Spacer()

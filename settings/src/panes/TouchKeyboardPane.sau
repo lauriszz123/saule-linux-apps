@@ -407,7 +407,7 @@ export class TouchKeyboardPane extends View
           close()
         end))
       end
-      Text(note.text("")).font(12.0).foregroundStyle(SystemLook.dimText).lineLimit(1).expanded()
+      Text(note.text("")).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).lineLimit(1).expanded()
       show(Button(label: "Save", onPressed: save))
     end
     Table.insert(items, buttons)
