@@ -15,9 +15,15 @@ export class Look
   static barHeight: float = Sizes.bar()
   -- How wide the day's events are beside the month, and how tall under
   -- it in a window too narrow to have them beside.
-  static sideWidth: float = 240.0
-  static sideHeight: float = 170.0
-  static narrowBelow: float = 620.0
+  static fn sideWidth() -> float
+    return 240.0 * Sizes.grown()
+  end
+  static fn sideHeight() -> float
+    return 170.0 * Sizes.grown()
+  end
+  static fn narrowBelow() -> float
+    return 620.0 * Sizes.grown()
+  end
 
   -- The days of the week, Sunday first, as `Date.weekday` counts them.
   static weekdays: table<string> = {

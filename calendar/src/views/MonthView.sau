@@ -63,6 +63,26 @@ export class MonthView extends View
     self.onCompose = onCompose
   end
 
+  -- Read as the month, with the day chosen in it and how many events
+  -- that day has: the days are drawn, not views of their own.
+  fn semantics(el: Element) -> Semantics?
+    local showing = self.showing
+    local day = showing.day
+    local count = #self.events.on(day)
+    local events = count .. " events"
+    if count == 0 then
+      events = "no events"
+    elseif count == 1 then
+      events = "1 event"
+    end
+    return Semantics(
+      role: AccessRole.Table,
+      label: Date.monthName(showing.month.month) .. " " .. showing.month.year,
+      value: Look.weekday(day) .. " " .. day.describe() .. ", " .. events,
+      hint: "Arrow keys choose a day"
+    )
+  end
+
   fn ticks() -> boolean
     return true
   end
@@ -295,11 +315,26 @@ export class MonthView extends View
     local lineHeight = Math.floor(line.lineHeight() + 4.0) as float
 
     -- The days' names, the week's first first; shorter where the
-    -- columns are narrow.
+    -- columns are narrow, measured, so larger text is shorter sooner:
+    -- three letters, or one, as an iPhone's month has them.
+    -- One length for the whole week, the longest that every name fits.
+    local letters = 0
+    for weekday in Look.weekdays do
+      if names.measure(weekday).width + 12.0 > wide then
+        letters = 3
+      end
+    end
+    if letters == 3 then
+      for weekday in Look.weekdays do
+        if names.measure(String.sub(weekday, 1, 3)).width + 12.0 > wide then
+          letters = 1
+        end
+      end
+    end
     for column = 0, 6 do
       local name = Look.weekdays[(column + Locale.firstWeekday()) % 7 + 1]
-      if wide < 90.0 then
-        name = String.sub(name, 1, 3)
+      if letters > 0 then
+        name = String.sub(name, 1, letters)
       end
       local across = names.measure(name).width
       names.draw(

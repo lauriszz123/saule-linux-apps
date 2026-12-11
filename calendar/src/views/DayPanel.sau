@@ -40,8 +40,8 @@ export class EventRow extends View
       SystemLook.accent,
       1.5
     )
-    local title = Text(self.event.title).font(13.0).foregroundStyle(SystemLook.text)
-    local time = Text(self.event.time()).font(11.0).foregroundStyle(
+    local title = Text(self.event.title).role(TextRole.Body).foregroundStyle(SystemLook.text)
+    local time = Text(self.event.time()).role(TextRole.Subheadline).foregroundStyle(
       SystemLook.dimText
     )
     local words = VStack(
@@ -63,7 +63,7 @@ export class EventRow extends View
       onDoubleTapAt: fn(x: float, y: float)
         onOpened()
       end
-    )
+    ).accessibility(role: AccessRole.ListItem, label: self.event.title, value: self.event.time(), selected: self.chosen)
     local chosen = self.onChosen
     local deleted = self.onDeleted
     -- A right-click (a finger held, on a tablet): what can be done to it.
@@ -109,8 +109,9 @@ export class DayPanel extends View
     local refresh = self.refresh
     local day = showing.day
 
-    local name = Text(Look.weekday(day)).font(16.0).foregroundStyle(SystemLook.text)
-    local date = Text(day.describe()).font(12.0).foregroundStyle(SystemLook.dimText)
+    local name = Text(Look.weekday(day)).role(TextRole.Title3).foregroundStyle(SystemLook.text)
+      .accessibility(role: AccessRole.Heading, label: Look.weekday(day) .. " " .. day.describe(), level: 2)
+    local date = Text(day.describe()).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).accessibilityHidden()
     local add = BarButton("New Event", fn()
       showing.compose()
       refresh()
@@ -152,7 +153,7 @@ export class DayPanel extends View
           sizing: StackSize.Fit,
           spacing: 2.0,
           children: rows
-        ),
+        ).accessibility(role: AccessRole.List, label: "Events"),
         key: "events:" .. day.toString()
       )
     end

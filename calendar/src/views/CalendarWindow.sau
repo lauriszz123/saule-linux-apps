@@ -46,7 +46,7 @@ export class CalendarWindow extends View
       bag.today = today
       el.markNeedsBuild()
     end
-    local narrow = el.size.width > 0.0 and el.size.width < Look.narrowBelow
+    local narrow = el.size.width > 0.0 and el.size.width < Look.narrowBelow()
     if narrow != ((bag.narrow as boolean?) ?? false) then
       bag.narrow = narrow
       el.markNeedsBuild()
@@ -74,12 +74,12 @@ export class CalendarWindow extends View
       if narrow then
         month.expanded()
         Divider()
-        panel.frame(height: Look.sideHeight)
+        panel.frame(height: Look.sideHeight())
       else
         HStack(alignment: StackAlignment.Fill) do
           month.expanded()
           VerticalDivider()
-          panel.frame(width: Look.sideWidth)
+          panel.frame(width: Look.sideWidth())
         end.expanded()
       end
       if events.problem != "" then
@@ -137,7 +137,7 @@ export class CalendarWindow extends View
 
   -- What went wrong, along the foot.
   static fn notice(said: string) -> View
-    local text = Text(said).font(12.0).foregroundStyle(SystemLook.warning)
+    local text = Text(said).role(TextRole.Callout).foregroundStyle(SystemLook.warning)
     local inset = EdgeInsets.symmetric(horizontal: 12.0)
     return text.lineLimit(1).padding(insets: inset).frame(height: 26.0).background(
       SystemLook.bar

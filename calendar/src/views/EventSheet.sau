@@ -30,14 +30,9 @@ export class EventSheet extends View
     self.refresh = refresh
   end
 
-  -- A small button that steps the time.
-  static fn step(label: string, onPressed: Action) -> View
-    local text = Text(label).font(13.0).foregroundStyle(SystemLook.text)
-    local face = text.centered().frame(width: 26.0, height: 24.0).background(
-      SystemLook.button,
-      SystemLook.corner(6.0)
-    )
-    return GestureArea(child: face, onTap: onPressed, key: label)
+  -- A small button that steps the time, named by what it does.
+  static fn step(label: string, onPressed: Action, said: string) -> View
+    return Button(label, onPressed, key: label).accessibilityLabel(said)
   end
 
   fn body(context: BuildContext) -> View
@@ -51,14 +46,15 @@ export class EventSheet extends View
     if changing then
       heading = "Edit Event"
     end
-    local title = Text(heading).font(14.0).foregroundStyle(SystemLook.text)
+    local title = Text(heading).role(TextRole.Headline).bold().foregroundStyle(SystemLook.text)
+      .accessibility(role: AccessRole.Heading, label: heading, level: 1)
     local day = Text(Look.weekday(draft.date) .. ", " .. draft.date.describe())
 
     local field = TextField(
       value: draft.title,
       placeholder: "Title",
-      style: TextStyle(SystemLook.text, 13.0),
-      placeholderStyle: TextStyle(SystemLook.dimText, 13.0),
+      style: TextStyle(SystemLook.text, TextRole.Body.size()),
+      placeholderStyle: TextStyle(SystemLook.dimText, TextRole.Body.size()),
       background: SystemLook.well,
       border: SystemLook.edge,
       focusBorder: SystemLook.accent,
@@ -79,7 +75,7 @@ export class EventSheet extends View
           onDone()
         end
       end
-    )
+    ).accessibilityLabel("Title")
 
     local allDay = Toggle(
       value: draft.allDay,
@@ -95,55 +91,35 @@ export class EventSheet extends View
         refresh()
       end
     end
-    local clock = Text(CalendarEvent.clock(draft.minutes)).font(15.0)
+    local clock = Text(CalendarEvent.clock(draft.minutes)).role(TextRole.Title3)
     local time = HStack(
       alignment: StackAlignment.Center,
       sizing: StackSize.Fit,
       spacing: 6.0
     ) do
-      Text("Time").font(13.0).foregroundStyle(SystemLook.dimText)
+      Text("Time").role(TextRole.Body).foregroundStyle(SystemLook.dimText).accessibilityHidden()
       Spacer().frame(width: 6.0)
-      show(EventSheet.step("−", shift(-60)))
-      show(EventSheet.step("‹", shift(-5)))
-      clock.foregroundStyle(SystemLook.text).centered().frame(width: 58.0)
-      show(EventSheet.step("›", shift(5)))
-      show(EventSheet.step("+", shift(60)))
-    end
+      show(EventSheet.step("−", shift(-60), "An hour earlier"))
+      show(EventSheet.step("‹", shift(-5), "5 minutes earlier"))
+      TabularFigures(clock.foregroundStyle(SystemLook.text).lineLimit(1).centered().frame(minWidth: 58.0))
+      show(EventSheet.step("›", shift(5), "5 minutes later"))
+      show(EventSheet.step("+", shift(60), "An hour later"))
+    end.accessibility(role: AccessRole.Group, label: "Time")
 
-    local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 6.0)
-    local cancel = Button(
-      label: "Cancel",
-      onPressed: onCancel,
-      color: SystemLook.button,
-      textColor: SystemLook.text,
-      padding: inset
-    )
+    local cancel = Button("Cancel", onCancel)
     local keep = "Add"
     if changing then
       keep = "Save"
     end
-    local done = Button(
-      label: keep,
-      onPressed: onDone,
-      color: SystemLook.accent,
-      textColor: SystemLook.text,
-      padding: inset,
-      enabled: draft.ready()
-    )
-    local delete = Button(
-      label: "Delete",
-      onPressed: self.onDelete,
-      color: SystemLook.button,
-      textColor: SystemLook.warning,
-      padding: inset
-    )
-    local buttons = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+    local done = Button(keep, onDone, style: ButtonStyle.Prominent, enabled: draft.ready())
+    local delete = Button("Delete", self.onDelete, style: ButtonStyle.Destructive)
+    local buttons = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
       if changing then
-        delete.frame(width: 84.0)
+        show(delete)
       end
       Spacer()
-      cancel.frame(width: 84.0)
-      done.frame(width: 84.0)
+      show(cancel)
+      show(done)
     end
 
     local column = VStack(
@@ -152,7 +128,7 @@ export class EventSheet extends View
       spacing: 10.0
     ) do
       show(title)
-      day.font(12.0).foregroundStyle(SystemLook.dimText)
+      day.role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
       show(field)
       allDay.aligned(Alignment.centerLeft())
       if not draft.allDay then
