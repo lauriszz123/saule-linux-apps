@@ -11,14 +11,22 @@ export class Glyph extends View
   enabled: boolean
   size: float
   colour: Color?
+  -- What it does, for a screen reader.
+  label: string
 
-  fn init(icon: integer, action: Action, enabled: boolean = true, size: float = 0.0, colour: Color? = nil, key: string? = nil)
+  fn init(icon: integer, action: Action, enabled: boolean = true, size: float = 0.0, colour: Color? = nil, label: string = "", key: string? = nil)
     self.super(key)
+    self.label = label
     self.icon = icon
     self.action = action
     self.enabled = enabled
     self.size = size
     self.colour = colour
+  end
+
+  -- Read as a button by what it does.
+  fn semantics(el: Element) -> Semantics?
+    return Semantics(role: AccessRole.Button, label: self.label, disabled: not self.enabled)
   end
 
   fn ticks() -> boolean

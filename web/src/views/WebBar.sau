@@ -56,28 +56,28 @@ export class WebBar extends View
 
     local back = Glyph(Icons.chevronLeft, fn()
       browser.back()
-    end, enabled: canBack, size: Look.glyph + 6.0)
+    end, enabled: canBack, size: Look.glyph + 6.0, label: "Back")
     local forward = Glyph(Icons.chevronRight, fn()
       browser.forward()
-    end, enabled: canForward, size: Look.glyph + 6.0)
+    end, enabled: canForward, size: Look.glyph + 6.0, label: "Forward")
     local star = Glyph(Icons.starBorder, fn()
       browser.favorites.add(tab.title, tab.address)
       browser.say("Added to Favorites.")
-    end, enabled: not tab.blank())
+    end, enabled: not tab.blank(), label: "Add to Favorites")
     if favourite then
       star = Glyph(Icons.star, fn()
         browser.favorites.remove(tab.address)
         browser.say("Removed from Favorites.")
-      end)
+      end, label: "Remove from Favorites")
     end
     local add = Glyph(Icons.add, fn()
       browser.newTab()
-    end)
+    end, label: "New Tab")
     local tabs = Glyph(Icons.gridView, fn()
       browser.stopEditing()
       browser.overview = true
       browser.touch()
-    end)
+    end, label: "Show All Tabs")
 
     local fieldWidth = Look.barFieldWidth(self.width)
     local field = AddressField(browser, fieldWidth, self.onMenu, key: "field")
@@ -111,11 +111,27 @@ export class WebBar extends View
       end
       return 1.0 - typing!.value
     end
+    -- The window's strip, where the system takes it, as Safari's bar is:
+    -- the window's buttons over its leading end, dragged where none of
+    -- its controls is (`StripGrip`).
+    local unified = TitleStrip.on
+    local leading = 8.0
+    local trailing = 8.0
+    if unified then
+      local first, last = TitleStrip.reach(0.0, 0.0)
+      leading = Math.max(first, 8.0)
+      trailing = Math.max(last, 8.0)
+      Table.insert(layers, Positioned(child: StripGrip(), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, key: "grip"))
+    end
     if faded() > 0.0 then
-      Table.insert(layers, Positioned(child: Motion(child: left, opacity: faded), left: 8.0, top: 0.0, bottom: 0.0, width: side, key: "left"))
-      Table.insert(layers, Positioned(child: Motion(child: right, opacity: faded), right: 8.0, top: 0.0, bottom: 0.0, width: side, key: "right"))
+      Table.insert(layers, Positioned(child: Motion(child: left, opacity: faded), left: leading, top: 0.0, bottom: 0.0, width: side, key: "left"))
+      Table.insert(layers, Positioned(child: Motion(child: right, opacity: faded), right: trailing, top: 0.0, bottom: 0.0, width: side, key: "right"))
     end
     Table.insert(layers, Positioned(child: row, left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, key: "row"))
-    return ZStack(children: layers).frame(height: Look.barHeight).background(SystemLook.bar)
+    local bar = ZStack(children: layers).frame(height: Look.barHeight).background(SystemLook.bar).accessibility(role: AccessRole.Toolbar)
+    if unified then
+      return StripClaim(bar, Look.barHeight)
+    end
+    return bar
   end
 end

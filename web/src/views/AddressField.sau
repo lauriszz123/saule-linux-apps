@@ -110,20 +110,20 @@ export class AddressField extends View
     local middleTap = GestureArea(child: middle, onTap: fn()
       browser.edit()
       AddressField.node.requestFocus()
-    end)
+    end).accessibility(role: AccessRole.TextField, label: "Address", value: said)
 
     local reload = Glyph(Icons.refresh, fn()
       browser.reloadOrStop()
-    end, enabled: page != nil, size: Look.glyph - 4.0, colour: SystemLook.text)
+    end, enabled: page != nil, size: Look.glyph - 4.0, colour: SystemLook.text, label: "Reload")
     if loading then
       reload = Glyph(Icons.close, fn()
         browser.reloadOrStop()
-      end, size: Look.glyph - 4.0, colour: SystemLook.text)
+      end, size: Look.glyph - 4.0, colour: SystemLook.text, label: "Stop")
     end
     local menu = GestureArea(
       child: Text("aA").font(Look.textSize).foregroundStyle(SystemLook.text).centered().frame(width: Look.button, height: Look.fieldHeight),
       onTap: self.onMenu
-    )
+    ).accessibility(role: AccessRole.Button, label: "Page Menu")
 
     local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
       show(menu)
@@ -168,13 +168,13 @@ export class AddressField extends View
         browser.go(text)
       end,
       key: "typing"
-    )
+    ).accessibilityLabel("Address")
     local cancel = GestureArea(
       child: Text("Cancel").font(Look.textSize).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 8.0)),
       onTap: fn()
         browser.stopEditing()
       end
-    )
+    ).accessibility(role: AccessRole.Button, label: "Cancel")
     -- As it opens, Cancel fades in from the right, and the field moves
     -- from the middle of the bar to make room for it, rather than either
     -- jumping there.

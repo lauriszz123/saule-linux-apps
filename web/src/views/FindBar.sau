@@ -47,16 +47,16 @@ export class FindBar extends View
     end
     local up = Glyph(Icons.expandLess, fn()
       browser.findOnPage(browser.sought, true)
-    end, enabled: browser.found > 0)
+    end, enabled: browser.found > 0, label: "Previous")
     local down = Glyph(Icons.expandMore, fn()
       browser.findOnPage(browser.sought, false)
-    end, enabled: browser.found > 0)
+    end, enabled: browser.found > 0, label: "Next")
     local done = GestureArea(
       child: Text("Done").font(Look.textSize).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 10.0)),
       onTap: fn()
         browser.showFind(false)
       end
-    )
+    ).accessibility(role: AccessRole.Button, label: "Done")
     local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
       field.frame(width: 260.0, height: Look.fieldHeight)
       Text(said).font(Look.smallSize + 1.0).foregroundStyle(SystemLook.dimText)

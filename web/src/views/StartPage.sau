@@ -17,8 +17,14 @@ export class StartPage extends View
   browser: Browser
   width: float
 
-  static tileSize: float = Touch.pick(64.0, 76.0)
-  static cellWidth: float = Touch.pick(92.0, 108.0)
+  -- A tile and the room it is given, grown with the text chosen.
+  static fn tileSize() -> float
+    return Touch.pick(64.0, 76.0) * Sizes.grown()
+  end
+
+  static fn cellWidth() -> float
+    return Touch.pick(92.0, 108.0) * Sizes.grown()
+  end
 
   fn init(browser: Browser, width: float, key: string? = nil)
     self.super(key)
@@ -29,7 +35,7 @@ export class StartPage extends View
   fn body(context: BuildContext) -> View
     local browser = self.browser
     local width = Math.max(self.width, 200.0)
-    local columns = Math.max(Math.floor((Math.min(width, 760.0) - 40.0) / StartPage.cellWidth), 2)
+    local columns = Math.max(Math.floor((Math.min(width, 760.0) - 40.0) / StartPage.cellWidth()), 2)
     local across = columns as float
 
     local favourites: table<View> = {}
@@ -62,12 +68,12 @@ export class StartPage extends View
       Table.insert(sections, StartPage.grid(frequent, columns))
     end
     local column = VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, spacing: 14.0, children: sections)
-    local inset = EdgeInsets.symmetric(horizontal: Math.max((width - across * StartPage.cellWidth) / 2.0, 20.0), vertical: 36.0)
+    local inset = EdgeInsets.symmetric(horizontal: Math.max((width - across * StartPage.cellWidth()) / 2.0, 20.0), vertical: 36.0)
     return ScrollView(child: column.padding(insets: inset)).background(Look.start)
   end
 
   static fn heading(title: string) -> View
-    return Text(title).font(20.0).foregroundStyle(SystemLook.text).padding(insets: EdgeInsets.symmetric(horizontal: 6.0))
+    return Text(title).role(TextRole.Title2).foregroundStyle(SystemLook.text).padding(insets: EdgeInsets.symmetric(horizontal: 6.0))
   end
 
   -- `cells` in rows of `columns`.
@@ -93,22 +99,22 @@ export class StartPage extends View
     if letter == "" then
       letter = "•"
     end
-    local square = Text(letter).font(StartPage.tileSize * 0.42).foregroundStyle(Look.accent)
+    local square = Text(letter).font(StartPage.tileSize() / Sizes.grown() * 0.42).foregroundStyle(Look.accent)
       .centered()
-      .frame(width: StartPage.tileSize, height: StartPage.tileSize)
-      .background(Look.tile, StartPage.tileSize * 0.22)
+      .frame(width: StartPage.tileSize(), height: StartPage.tileSize())
+      .background(Look.tile, StartPage.tileSize() * 0.22)
     local label = Text(name).font(Look.smallSize).foregroundStyle(SystemLook.text).lineLimit(2)
       .multilineTextAlignment(TextAlign.Center)
     local cell = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 6.0) do
       show(square)
-      label.frame(width: StartPage.cellWidth - 12.0)
+      label.frame(width: StartPage.cellWidth() - 12.0)
     end
     return GestureArea(
-      child: cell.frame(width: StartPage.cellWidth),
+      child: cell.frame(width: StartPage.cellWidth()),
       onTap: fn()
         browser.load(address)
       end,
       key: "tile:" .. address
-    )
+    ).accessibility(role: AccessRole.Button, label: name)
   end
 end

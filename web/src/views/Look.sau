@@ -3,7 +3,7 @@
 -- in a strip under it, and the page filling the rest. Light or dark as
 -- the system is (`follow`).
 
-from uikit import Color, TextStyle, ThemeData, Touch
+from uikit import Color, Colors, Sizes, TextRole, TextStyle, ThemeData, Touch
 from "wmapi" import SystemLook
 
 export class Look
@@ -13,19 +13,32 @@ export class Look
 
   static field: Color = Color(1.0, 1.0, 1.0, 0.10)
 
-  static accent: Color = Color(0.04, 0.52, 1.0)
+  -- The system's accent (`Colors.primary`), as Safari's buttons are.
+  static accent: Color = Colors.primary
 
   static start: Color = Color(0.11, 0.11, 0.12)
   static tile: Color = Color(1.0, 1.0, 1.0, 0.08)
 
-  -- Sizes for a pointer, and a finger's on a tablet.
-  static barHeight: float = Touch.pick(44.0, 52.0)
-  static stripHeight: float = Touch.pick(30.0, 36.0)
-  static fieldHeight: float = Touch.pick(30.0, 36.0)
-  static glyph: float = Touch.pick(20.0, 24.0)
-  static button: float = Touch.pick(32.0, 44.0)
-  static textSize: float = 13.0
-  static smallSize: float = 11.0
+  -- Sizes for a pointer, and a finger's on a tablet, from uikit's
+  -- tokens (`Sizes`, `TextRole`); grown with the text chosen (`fit`).
+  static barHeight: float = Sizes.bar()
+  static stripHeight: float = Sizes.control()
+  static fieldHeight: float = Sizes.control()
+  static glyph: float = Touch.pick(20.0, 24.0) * Sizes.grown()
+  static button: float = Sizes.control()
+  static textSize: float = TextRole.Body.size()
+  static smallSize: float = TextRole.Subheadline.size()
+
+  -- The sizes again, as the text chosen or the form changes.
+  static fn fit() -> nil
+    Look.barHeight = Sizes.bar()
+    Look.stripHeight = Sizes.control()
+    Look.fieldHeight = Sizes.control()
+    Look.glyph = Touch.pick(20.0, 24.0) * Sizes.grown()
+    Look.button = Sizes.control()
+    Look.textSize = TextRole.Body.size()
+    Look.smallSize = TextRole.Subheadline.size()
+  end
 
   -- How wide the address field is in a window `width` wide: half of
   -- it, as Safari's, between a narrow window's whole and 640.
@@ -64,14 +77,14 @@ export class Look
       Look.field = Color(0.0, 0.0, 0.0, 0.06)
       Look.start = Color(0.95, 0.95, 0.97)
       Look.tile = Color(1.0, 1.0, 1.0)
-      Look.accent = Color(0.0, 0.48, 1.0)
     else
       Look.strip = Color(0.13, 0.13, 0.14)
       Look.tabOn = Color(0.24, 0.24, 0.26)
       Look.field = Color(1.0, 1.0, 1.0, 0.10)
       Look.start = Color(0.11, 0.11, 0.12)
       Look.tile = Color(1.0, 1.0, 1.0, 0.08)
-      Look.accent = Color(0.04, 0.52, 1.0)
     end
+    Look.accent = Colors.primary
+    Look.fit()
   end
 end
