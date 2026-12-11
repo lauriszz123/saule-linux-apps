@@ -51,7 +51,8 @@ export class PlaceList extends View
     end
     local inset = EdgeInsets.only(left: side, right: side, top: 10.0 + TitleStrip.clearance(), bottom: 10.0)
     local scroll = ScrollView(child: list.padding(insets: inset))
-    return scroll.background(SystemLook.sidebar)
+    -- Glass, as a Mac's sidebar: the desktop shows through it, blurred.
+    return WindowGlass(scroll, SystemLook.sidebar)
   end
 
   -- A place's symbol: in the link colour, and the text's on a row

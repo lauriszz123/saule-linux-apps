@@ -143,6 +143,11 @@ export class Sidebar extends View
     local list = VStack(alignment: fill, spacing: 2.0, children: rows)
     local inset = EdgeInsets.symmetric(horizontal: 10.0, vertical: 14.0)
     local scroll = ScrollView(child: list.padding(insets: inset))
-    return scroll.background(SystemLook.sidebar)
+    -- Beside a pane, glass, as a Mac's sidebar; filling the window on
+    -- its own, solid.
+    if self.stacked then
+      return scroll.background(SystemLook.sidebar)
+    end
+    return WindowGlass(scroll, SystemLook.sidebar)
   end
 end
