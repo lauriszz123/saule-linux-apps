@@ -43,10 +43,13 @@ export class PlaceList extends View
 
     local fill = StackAlignment.Fill
     local list = VStack(alignment: fill, spacing: 1.0, children: rows)
-    local inset = EdgeInsets.symmetric(horizontal: 8.0, vertical: 10.0)
+    -- Running up to the window's top, under the window's buttons where
+    -- the app draws its own strip: its places start below that.
+    local side = 8.0
     if compact then
-      inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 10.0)
+      side = 6.0
     end
+    local inset = EdgeInsets.only(left: side, right: side, top: 10.0 + TitleStrip.clearance(), bottom: 10.0)
     local scroll = ScrollView(child: list.padding(insets: inset))
     return scroll.background(SystemLook.sidebar)
   end

@@ -144,7 +144,7 @@ export class FilesBar extends View
     if Look.tablet then
       inset = 14.0
     end
-    return Toolbar(height: Look.barHeight, inset: inset) do
+    return Toolbar(height: Look.barHeight, inset: inset, windowTitle: false) do
       if Look.tablet and Sidebar.overlay then
         show(sidebar)
         Spacer().frame(width: 4.0)

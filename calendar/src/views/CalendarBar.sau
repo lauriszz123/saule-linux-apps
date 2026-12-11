@@ -30,7 +30,7 @@ export class CalendarBar extends View
     local said = named .. " " .. month.year
     local name = Text(said).font(TextRole.Title3.size()).foregroundStyle(SystemLook.text)
 
-    return Toolbar() do
+    return Toolbar(windowTitle: false) do
       BarButton("Today", fn()
         showing.today()
         refresh()
