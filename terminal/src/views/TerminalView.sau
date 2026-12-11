@@ -173,6 +173,8 @@ export class TerminalView extends View
     settings = ZStack(children: {settings, Presence(sheet, key: "sheet")})
 
     return Focus(
+      -- The keyboard stays here through a click on the toolbar.
+      keepsKeyboard: true,
       child: settings,
       node: TerminalView.node,
       autofocus: true,

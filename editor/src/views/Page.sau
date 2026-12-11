@@ -202,6 +202,8 @@ export class Page extends View
     local scroll = ScrollView(child: area.cursor("ibeam"), axis: axis, controller: Page.scroller)
 
     return Focus(
+      -- The keyboard stays here through a click on the toolbar.
+      keepsKeyboard: true,
       child: scroll,
       node: Page.node,
       autofocus: true,

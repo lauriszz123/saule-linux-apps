@@ -364,6 +364,8 @@ export class PageView extends View
       return page!.key(name, down, e.ctrl or e.meta, e.shift, e.alt, false)
     end
     return Focus(
+      -- The keyboard stays here through a click on the toolbar.
+      keepsKeyboard: true,
       child: child,
       node: PageView.node,
       wantsText: browser.pageTyping(),
