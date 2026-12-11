@@ -42,7 +42,7 @@ export class PlaceList extends View
     end
 
     local fill = StackAlignment.Fill
-    local list = VStack(alignment: fill, spacing: 1.0, children: rows)
+    local list = VStack(alignment: fill, spacing: 1.0, children: rows).accessibility(role: AccessRole.List, label: "Sidebar")
     -- Running up to the window's top, under the window's buttons where
     -- the app draws its own strip: its places start below that.
     local side = 8.0
@@ -66,7 +66,7 @@ export class PlaceList extends View
 
   static fn heading(title: string) -> View
     local text = Text(title).font(Look.smallSize).foregroundStyle(SystemLook.dimText)
-    return text.padding(insets: EdgeInsets.only(left: 6.0, bottom: 3.0))
+    return text.padding(insets: EdgeInsets.only(left: 6.0, bottom: 3.0)).accessibility(role: AccessRole.Heading, label: title, level: 2)
   end
 
   -- A drive: its name goes to it, and the mark at its right ejects it.

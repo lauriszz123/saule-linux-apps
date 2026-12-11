@@ -73,6 +73,7 @@ export class FilesBar extends View
         refresh()
       end,
       size: Look.buttonSize,
+      label: "View",
       key: "layout"
     )
 
@@ -122,7 +123,7 @@ export class FilesBar extends View
       onTap: fn()
         Sidebar.toggle()
       end
-    )
+    ).accessibility(role: AccessRole.Button, label: "Sidebar")
     local more = GestureArea(
       child: ToolGlyph("more", SystemLook.link).frame(width: glyph, height: glyph),
       onTap: fn()
@@ -135,7 +136,7 @@ export class FilesBar extends View
           width: 220.0
         )
       end
-    )
+    ).accessibility(role: AccessRole.Button, label: "More")
     local searchWidth = 150.0
     if Look.tablet then
       searchWidth = 180.0

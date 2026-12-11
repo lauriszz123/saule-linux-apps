@@ -94,12 +94,17 @@ export class FileList extends View
     local refresh = self.refresh
     local said = title
     local ink = SystemLook.dimText
+    -- Read as a column's heading, with the way it is sorted, as a table's
+    -- are (uikit's `TableView`).
+    local sorted: string? = nil
     if browser.by == by then
       ink = SystemLook.text
       if browser.ascending then
         said = title .. "  ▴"
+        sorted = "sorted ascending"
       else
         said = title .. "  ▾"
+        sorted = "sorted descending"
       end
     end
     local label = Text(said).font(Look.smallSize).foregroundStyle(ink).lineLimit(1)
@@ -107,6 +112,6 @@ export class FileList extends View
       browser.sort(by)
       refresh()
     end
-    return GestureArea(child: label, onTap: order)
+    return GestureArea(child: label, onTap: order).accessibility(role: AccessRole.ColumnHeader, label: title, value: sorted, hint: "sortable")
   end
 end

@@ -1,7 +1,7 @@
 -- The file browser's colours and sizes: dark, as the system is, with a
 -- sidebar a little darker than the folder beside it.
 
-from uikit import Color, TextStyle, ThemeData
+from uikit import Color, TextStyle, ThemeData, Sizes, TextRole, Space
 from "wmapi" import SystemLook
 
 export class Look
@@ -20,20 +20,22 @@ export class Look
     end
     return Look.sidebarWidth
   end
-  static barHeight: float = 40.0
-  static footHeight: float = 24.0
-  static rowHeight: float = 24.0
-  static headHeight: float = 22.0
+  -- Bars, rows and type from uikit's tokens (`Sizes`, `TextRole`), which
+  -- are a finger's on a tablet or a phone.
+  static barHeight: float = Sizes.bar()
+  static footHeight: float = Sizes.foot()
+  static rowHeight: float = Sizes.row()
+  static headHeight: float = Sizes.foot()
+  static nameSize: float = TextRole.Body.size()
+  static detailSize: float = TextRole.Callout.size()
+  static smallSize: float = TextRole.Subheadline.size()
+  static placeSize: float = TextRole.Body.size()
+  static buttonSize: float = TextRole.Callout.size()
 
-  -- Type and pictures, sized for a pointer; a finger's on a tablet.
-  static nameSize: float = 13.0
-  static detailSize: float = 12.0
-  static smallSize: float = 11.0
+  -- Its own: the pictures, and the room round a place's.
   static rowIcon: float = 18.0
-  static placeSize: float = 13.0
   static placeIcon: float = 16.0
-  static placePad: float = 4.0
-  static buttonSize: float = 12.0
+  static placePad: float = Space.s1
 
   -- On a tablet (`useTablet`): worked by touch, and nothing kept under
   -- the line along its foot.
@@ -43,19 +45,14 @@ export class Look
   -- the folder (`Sidebar`).
   static besideFrom: float = 700.0
 
-  -- Sized for fingers, as iPadOS Files is: taller rows, larger pictures,
-  -- a wider sidebar with its names always. The type is larger by itself
-  -- on a tablet (uikit's `Touch.text`): 13 points read as 16.
+  -- Sized for fingers, as iPadOS Files is: larger pictures, a wider
+  -- sidebar with its names always. Bars, rows and type are a finger's by
+  -- themselves (uikit's tokens).
   static fn useTablet() -> nil
     Look.tablet = true
-    Look.barHeight = 52.0
-    Look.footHeight = 30.0
-    Look.rowHeight = 48.0
-    Look.headHeight = 30.0
-    Look.smallSize = 11.0
     Look.rowIcon = 30.0
     Look.placeIcon = 22.0
-    Look.placePad = 10.0
+    Look.placePad = Space.s2
     Look.sidebarWidth = 260.0
     Look.tileWidth = 120.0
     Look.tileIcon = 68.0
@@ -107,7 +104,7 @@ export class Look
       text: SystemLook.text,
       textMuted: SystemLook.dimText,
       primary: SystemLook.accent,
-      body: TextStyle(SystemLook.text, 13.0)
+      body: TextStyle(SystemLook.text, TextRole.Body.size())
     )
   end
 

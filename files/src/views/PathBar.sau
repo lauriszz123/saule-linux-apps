@@ -60,9 +60,15 @@ export class PathBar extends View
       local first = Math.max(#steps - shown + 1, 1)
       for i = first, #steps do
         local path = steps[i]
+        -- Pointing the way the path is read: from the right where the
+        -- language is written right to left.
         if i > first then
-          local mark = Text("›").font(Look.smallSize).foregroundStyle(SystemLook.dimText)
-          Table.insert(parts, mark)
+          local towards = "›"
+          if Locale.rightToLeft() then
+            towards = "‹"
+          end
+          local mark = Text(towards).font(Look.smallSize).foregroundStyle(SystemLook.dimText)
+          Table.insert(parts, mark.accessibilityHidden())
         end
         local ink = SystemLook.dimText
         if i == #steps then
@@ -73,7 +79,7 @@ export class PathBar extends View
           browser.go(path)
           refresh()
         end
-        Table.insert(parts, GestureArea(child: name.lineLimit(1), onTap: go))
+        Table.insert(parts, GestureArea(child: name.lineLimit(1), onTap: go).accessibility(role: AccessRole.Button, label: Places.title(path)))
       end
     end
 

@@ -72,7 +72,7 @@ export class FileTile extends View
         refresh()
       end
     end
-    return GestureArea(
+    local shown = GestureArea(
       child: tile.frame(width: Look.tileWidth, height: Look.tileIcon + 52.0),
       onTap: opened,
       onTapDown: fn()
@@ -109,6 +109,12 @@ export class FileTile extends View
         )
       end
     )
+    -- Read as one item of the folder, its name and what it is (see
+    -- `FileRow`); not while its name is a field.
+    if browser.renaming == entry.path then
+      return shown
+    end
+    return shown.accessibility(role: AccessRole.ListItem, label: entry.name, value: entry.kind(), selected: chosen)
   end
 end
 

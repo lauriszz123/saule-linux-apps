@@ -33,7 +33,7 @@ export class PickBar extends View
         shown = SystemLook.faintText
       end
       local text = Text(label).font(Look.buttonSize + 3.0).foregroundStyle(shown).lineLimit(1)
-      return GestureArea(
+      local pressed = GestureArea(
         child: text.padding(insets: EdgeInsets.symmetric(horizontal: 10.0)).frame(height: PickBar.height),
         onTap: fn()
           if enabled then
@@ -42,6 +42,7 @@ export class PickBar extends View
           end
         end
       )
+      return Accessible(Semantics(role: AccessRole.Button, label: label, disabled: not enabled), pressed)
     end
     local all = "Select All"
     if every then

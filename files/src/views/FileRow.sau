@@ -129,7 +129,7 @@ export class FileRow extends View
         refresh()
       end
     end
-    return GestureArea(
+    local row = GestureArea(
       child: shown,
       onTap: opened,
       onTapDown: fn()
@@ -157,5 +157,16 @@ export class FileRow extends View
       end,
       onSecondaryTapAt: menu
     )
+    -- Read as one item of the folder: its name, then what it is, when it
+    -- changed and its size, and whether it is chosen. Not while it is
+    -- being renamed: its name is a field then.
+    if browser.renaming == entry.path then
+      return row
+    end
+    local about = entry.kind() .. ", " .. Said.date(entry.modified)
+    if not entry.folder then
+      about = about .. ", " .. size
+    end
+    return row.accessibility(role: AccessRole.ListItem, label: entry.name, value: about, selected: chosen)
   end
 end
