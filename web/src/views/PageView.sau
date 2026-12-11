@@ -334,7 +334,7 @@ export class PageView extends View
       -- Escape leaves a video played full screen, as on any computer.
       if e.key == "escape" and browser.fullscreen then
         if down then
-          page!.run("if (document.fullscreenElement || document.webkitFullscreenElement) { (document.exitFullscreen || document.webkitExitFullscreen).call(document) }")
+          browser.leaveFullscreen()
         end
         return true
       end

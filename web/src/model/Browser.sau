@@ -465,6 +465,16 @@ export class Browser
     self.touch()
   end
 
+  -- Out of full screen (Escape): the engine takes the page out, as the
+  -- system's own way out does, whatever the page's scripts do; the
+  -- window follows when the engine says so ("fullscreen").
+  fn leaveFullscreen() -> nil
+    local page = self.tab().page
+    if page != nil then
+      page!.leaveFullscreen()
+    end
+  end
+
   fn stopEditing() -> nil
     self.editing = false
     self.touch()

@@ -405,6 +405,11 @@ export class BrowserWindow extends View
 
   -- The window's keys (see the top of the file).
   static fn keys(browser: Browser, e: KeyEvent) -> boolean
+    -- Full screen, wherever the keyboard is in the window.
+    if e.key == "escape" and browser.fullscreen then
+      browser.leaveFullscreen()
+      return true
+    end
     if e.key == "escape" then
       if browser.editing then
         browser.stopEditing()
