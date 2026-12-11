@@ -39,7 +39,6 @@ from Menus import Menus
 from FilesMenus import FilesMenus
 from NameField import NameField
 from "wmapi" import DeviceForm
-from "systemui" import Alert, SheetButton
 from "wmapi" import SystemLook
 
 export class FilesWindow extends View
@@ -353,7 +352,7 @@ export class FilesWindow extends View
       return Alert(
         "Are you sure you want to empty the Trash?",
         "All items in the Trash will be permanently deleted.",
-        {SheetButton.cancel(no), SheetButton("Empty Trash", yes, role: "destructive", width: 130.0)},
+        {SheetButton.cancel(no), SheetButton("Empty Trash", yes, role: SheetRole.Destructive, width: 130.0)},
         onCancel: no
       )
     end
@@ -365,7 +364,7 @@ export class FilesWindow extends View
     return Alert(
       "Are you sure you want to delete “" .. name .. "”?",
       "This item will be deleted immediately. This cannot be undone.",
-      {SheetButton.cancel(no), SheetButton("Delete", yes, role: "destructive", width: 130.0)},
+      {SheetButton.cancel(no), SheetButton("Delete", yes, role: SheetRole.Destructive, width: 130.0)},
       onCancel: no
     )
   end

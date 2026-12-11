@@ -27,7 +27,6 @@ from SettingsSheet import SettingsSheet
 from DocumentTabs import DocumentTabs
 from FindSheet import FindSheet, FindState
 from EditorMenus import EditorMenus
-from "systemui" import Alert, SheetButton
 from "wmapi" import SystemLook
 
 -- What the window is in the middle of, beyond the documents.
@@ -301,7 +300,7 @@ export class EditorWindow extends View
         "Your changes will be lost if you don't save them.",
         {
           SheetButton.cancel(cancel),
-          SheetButton("Save", saveIt, role: "default"),
+          SheetButton("Save", saveIt, role: SheetRole.Default),
         },
         onCancel: cancel,
         aside: SheetButton("Don't Save", discard, width: 104.0)

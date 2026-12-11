@@ -2,7 +2,6 @@
 -- yes or no, a line to type, or whether to leave a page with changes.
 
 from uikit import *
-from "systemui" import Alert, Sheet, SheetButton
 from model import Browser, PageQuestion
 from Look import Look
 from "wmapi" import SystemLook
@@ -29,12 +28,12 @@ export class QuestionSheet extends View
     end
     match question.kind
       case "confirm" then
-        return Alert(question.message, "", {SheetButton.cancel(cancel), SheetButton("OK", ok, role: "default")}, onCancel: cancel)
+        return Alert(question.message, "", {SheetButton.cancel(cancel), SheetButton("OK", ok, role: SheetRole.Default)}, onCancel: cancel)
       case "leave" then
         return Alert(
           "Are you sure you want to leave this page?",
           "Changes you made may not be saved.",
-          {SheetButton("Stay", cancel, role: "cancel"), SheetButton("Leave", ok, role: "destructive")},
+          {SheetButton("Stay", cancel, role: SheetRole.Cancel), SheetButton("Leave", ok, role: SheetRole.Destructive)},
           onCancel: cancel
         )
       case "prompt" then
@@ -64,7 +63,7 @@ export class QuestionSheet extends View
         end
         return Sheet(column, cancel, width: 380.0, onReturn: send)
       case _ then
-        return Alert(question.message, "", {SheetButton("OK", ok, role: "default")}, onCancel: ok)
+        return Alert(question.message, "", {SheetButton("OK", ok, role: SheetRole.Default)}, onCancel: ok)
     end
   end
 end

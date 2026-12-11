@@ -20,7 +20,6 @@ from OverviewPane import OverviewPane
 from TaskList import TaskList
 from TaskMenus import TaskMenus
 from "wmapi" import DeviceForm
-from "systemui" import Alert, SheetButton
 from "wmapi" import SystemLook
 
 export class TaskWindow extends View
@@ -308,7 +307,7 @@ export class TaskWindow extends View
       {
         SheetButton.cancel(cancel),
         SheetButton("Force Quit", force, width: 104.0),
-        SheetButton("Quit", quit, role: "destructive"),
+        SheetButton("Quit", quit, role: SheetRole.Destructive),
       },
       onCancel: cancel
     )

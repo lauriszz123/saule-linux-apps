@@ -18,7 +18,6 @@
 from uikit import *
 from "fileskit" import Folder
 from "wmapi" import SystemLook
-from "systemui" import Alert, Sheet, SheetButton
 from model import FindInFiles, Match, Tabs
 from Look import Look
 
@@ -173,7 +172,7 @@ export class FindSheet extends View
       sheet = Alert(
         "Replace “" .. state.wanted .. "” with “" .. state.replacement .. "” in every file in " .. Folder.nameOf(folder) .. "?",
         "Files that are not open are changed on disk at once. This can't be undone.",
-        {SheetButton.cancel(stop), SheetButton("Replace All", go, role: "destructive", width: 110.0)},
+        {SheetButton.cancel(stop), SheetButton("Replace All", go, role: SheetRole.Destructive, width: 110.0)},
         onCancel: stop
       )
     end

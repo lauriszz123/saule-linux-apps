@@ -6,7 +6,6 @@ from uikit import *
 from model import CalendarEvent, Draft
 from Look import Look
 from "wmapi" import SystemLook
-from "systemui" import Sheet
 
 export class EventSheet extends View
   draft: Draft

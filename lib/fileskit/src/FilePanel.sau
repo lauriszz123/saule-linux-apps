@@ -22,7 +22,6 @@ from Said import Said
 from FileOps import FileOps
 from FileIcon import FileIcon
 from "wmapi" import SystemLook
-from "systemui" import Sheet
 
 export class PanelState
   -- Whether the panel is up, and whether it asks where to save rather
