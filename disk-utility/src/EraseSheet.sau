@@ -43,22 +43,28 @@ export class EraseSheet extends View
     end
     local said = "Erasing “" .. volume.name() .. "” will delete all data stored on it. This can't be undone."
     local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 10.0) do
-      Text("Erase “" .. volume.name() .. "”?").font(15.0).foregroundStyle(SystemLook.text)
-      Text(said).font(12.0).foregroundStyle(SystemLook.dimText).lineLimit(3)
+      Text("Erase “" .. volume.name() .. "”?").role(TextRole.Headline).bold().foregroundStyle(SystemLook.text)
+        .accessibility(role: AccessRole.Heading, label: "Erase “" .. volume.name() .. "”?", level: 1)
+      Text(said).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).lineLimit(3)
       HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-        Text("Name").font(12.0).foregroundStyle(SystemLook.dimText).frame(width: 60.0)
-        field.expanded()
+        Text("Name").role(TextRole.Callout).foregroundStyle(SystemLook.dimText).frame(width: 60.0 * Sizes.grown()).accessibilityHidden()
+        field.accessibilityLabel("Name").expanded()
       end
       HStack(alignment: StackAlignment.Center, spacing: 6.0) do
-        Text("Format").font(12.0).foregroundStyle(SystemLook.dimText).frame(width: 60.0)
-        BarButton("MS-DOS (FAT32)", fat, on: format.text() == "fat32")
-        BarButton("Linux (ext4)", ext, on: format.text() == "ext4")
+        Text("Format").role(TextRole.Callout).foregroundStyle(SystemLook.dimText).frame(width: 60.0 * Sizes.grown()).accessibilityHidden()
+        Segmented({"fat32", "ext4"}, {"MS-DOS (FAT32)", "Linux (ext4)"}, format.text(), fn(chosen: string)
+          if chosen == "fat32" then
+            fat()
+          else
+            ext()
+          end
+        end, label: "Format")
       end
       Spacer().frame(height: 4.0)
       HStack(alignment: StackAlignment.Center, spacing: 8.0) do
         Spacer()
-        BarButton("Cancel", onDone)
-        BarButton("Erase", erase, fill: SystemLook.danger)
+        Button("Cancel", onDone)
+        Button("Erase", erase, style: ButtonStyle.Destructive)
       end
     end
     return Sheet(column, onDone, width: 420.0)

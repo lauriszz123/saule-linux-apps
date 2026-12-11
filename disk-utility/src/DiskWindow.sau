@@ -34,7 +34,9 @@ export class DiskWindow extends View
   -- over them, with the way back. On a tablet the type is a fifth
   -- larger (uikit's `Touch`), and so is the room it takes: an upright
   -- one (533 points) is narrow.
-  static narrowBelow: float = Touch.pick(480.0, 624.0)
+  static fn narrowBelow() -> float
+    return Touch.pick(480.0, 624.0) * Sizes.grown()
+  end
 
   fn init(key: string? = nil)
     self.super(key)
@@ -120,15 +122,29 @@ export class DiskWindow extends View
         show(line)
         main.expanded()
       end
-    elseif not listing.flag(true) or volume == nil then
-      local back = Text("‹  Disks").font(13.0).foregroundStyle(SystemLook.dimText)
-      local way = GestureArea(child: back.padding(insets: EdgeInsets.symmetric(horizontal: 18.0, vertical: Touch.pick(6.0, 12.0))), onTap: fn()
-        listing.set(true)
-      end)
-      row = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
-        way.aligned(Alignment.centerLeft())
-        main.expanded()
+    else
+      -- One at a time, as an iPhone's lists are (uikit's
+      -- `NavigationStack`): the disks, and a volume pushed over them.
+      local root: View = side
+      if #volumes.disks == 0 then
+        root = DiskWindow.empty(volumes)
       end
+      local top: View? = nil
+      if not listing.flag(true) and volume != nil then
+        -- The way back, its chevron facing the way reading goes back.
+        local back = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 4.0) do
+          Icon(Icons.chevronLeft, size: TextRole.Body.size() * Sizes.grown(), color: SystemLook.accent)
+          Text("Disks").role(TextRole.Body).foregroundStyle(SystemLook.accent)
+        end
+        local way = GestureArea(child: back.padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: Touch.pick(6.0, 12.0))), onTap: fn()
+          listing.set(true)
+        end).accessibility(role: AccessRole.Button, label: "Back to Disks")
+        top = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+          way.aligned(Alignment.centerLeft())
+          main.expanded()
+        end.background(SystemLook.window)
+      end
+      row = NavigationStack(root: root, top: top, key: "stack")
     end
     -- The menus in the bar, and their keys: Ctrl+E ejects, Ctrl+Shift+E
     -- erases, as on a Mac.
@@ -200,10 +216,10 @@ export class DiskWindow extends View
   -- How wide the sidebar is in a window `width` wide; 0 when the disks
   -- and the volume are shown one at a time.
   static fn sideWidth(width: float) -> float
-    if width > 0.0 and width < DiskWindow.narrowBelow then
+    if width > 0.0 and width < DiskWindow.narrowBelow() then
       return 0.0
     end
-    return 230.0
+    return 230.0 * Sizes.grown()
   end
 
   -- The disks, Internal then External, each with its volumes under it.
@@ -221,7 +237,7 @@ export class DiskWindow extends View
         if disk.removable == external then
           if not any then
             any = true
-            Table.insert(rows, Text(heading).font(11.0).foregroundStyle(SystemLook.dimText).padding(insets: EdgeInsets.only(left: 10.0, top: 10.0, bottom: 2.0)))
+            Table.insert(rows, Text(heading).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).accessibility(role: AccessRole.Heading, label: heading, level: 2).padding(insets: EdgeInsets.only(left: 10.0, top: 10.0, bottom: 2.0)))
           end
           Table.insert(rows, DiskWindow.diskRow(disk))
           for volume in disk.volumes do
@@ -230,14 +246,14 @@ export class DiskWindow extends View
         end
       end
     end
-    local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 2.0, children: rows)
+    local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 2.0, children: rows).accessibility(role: AccessRole.List, label: "Disks")
     return ScrollView(child: list.padding(6.0)).background(SystemLook.sidebar)
   end
 
   static fn diskRow(disk: Disk) -> View
     local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      DriveGlyph(disk.removable).frame(width: 18.0, height: 14.0)
-      Text(disk.title()).font(13.0).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
+      DriveGlyph(disk.removable).frame(width: 18.0, height: 14.0).accessibilityHidden()
+      Text(disk.title()).role(TextRole.Body).bold().foregroundStyle(SystemLook.text).lineLimit(1).expanded()
     end
     return row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: Touch.pick(4.0, 8.0)))
   end
@@ -248,15 +264,19 @@ export class DiskWindow extends View
     if lit then
       fill = SystemLook.chosen
     end
-    local name = Text(volume.name()).font(13.0).foregroundStyle(ink).lineLimit(1)
+    local name = Text(volume.name()).role(TextRole.Body).foregroundStyle(ink).lineLimit(1).accessibilityHidden()
     local row = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
       name.expanded()
       if volume.at == "" then
-        Text("Not mounted").font(10.0).foregroundStyle(SystemLook.faintText)
+        Text("Not mounted").role(TextRole.Caption1).foregroundStyle(SystemLook.faintText).accessibilityHidden()
       end
       if leads then
-        Text("›").font(16.0).foregroundStyle(SystemLook.dimText)
+        Icon(Icons.chevronRight, size: TextRole.Body.size() * Sizes.grown(), color: SystemLook.dimText).accessibilityHidden()
       end
+    end
+    local state = ""
+    if volume.at == "" then
+      state = "not mounted"
     end
     -- A finger's height on a touchscreen (44 points with the type).
     local tall = Touch.pick(4.0, 11.0)
@@ -264,7 +284,7 @@ export class DiskWindow extends View
     local device = volume.device
     return GestureArea(child: shown, onTap: fn()
       pick(device)
-    end, key: "volume:" .. device)
+    end, key: "volume:" .. device).accessibility(role: AccessRole.ListItem, label: volume.name(), value: state, selected: lit)
   end
 
   -- Where no volume is chosen: there are none, or one is to be picked.
@@ -307,8 +327,9 @@ export class DiskWindow extends View
     end
 
     local size = Said.size(volume.bytes)
-    local title = Text(volume.name()).font(22.0).foregroundStyle(SystemLook.text).lineLimit(1)
-    local kind = Text(volume.format() .. " · " .. size).font(13.0).foregroundStyle(SystemLook.dimText)
+    local title = Text(volume.name()).role(TextRole.Title1).bold().foregroundStyle(SystemLook.text).lineLimit(1)
+      .accessibility(role: AccessRole.Heading, label: volume.name(), level: 1)
+    local kind = Text(volume.format() .. " · " .. size).role(TextRole.Body).foregroundStyle(SystemLook.dimText)
     local rows: table<View> = {
       bar.aligned(Alignment.centerLeft()),
       Spacer().frame(height: 8.0),
@@ -317,17 +338,17 @@ export class DiskWindow extends View
       Spacer().frame(height: 10.0),
     }
     if busy then
-      Table.insert(rows, Text("Erasing…").font(13.0).foregroundStyle(SystemLook.text))
+      Table.insert(rows, Text("Erasing…").role(TextRole.Body).foregroundStyle(SystemLook.text))
     elseif job == "failed" then
       local why = volumes.said[device] ?? ""
-      Table.insert(rows, Text("The drive could not be erased. " .. why).font(13.0).foregroundStyle(SystemLook.danger).lineLimit(2))
+      Table.insert(rows, Text("The drive could not be erased. " .. why).role(TextRole.Body).foregroundStyle(SystemLook.danger).lineLimit(2))
     elseif job == "done" then
-      Table.insert(rows, Text("The drive was erased.").font(13.0).foregroundStyle(SystemLook.dimText))
+      Table.insert(rows, Text("The drive was erased.").role(TextRole.Body).foregroundStyle(SystemLook.dimText))
     end
     if mounted and volume.free >= 0 and volume.bytes > 0 then
       local used = Math.max(volume.bytes - volume.free, 0)
       Table.insert(rows, UsageBar((used as float) / (volume.bytes as float)).frame(height: 14.0))
-      Table.insert(rows, Text(Said.size(used) .. " used, " .. Said.size(volume.free) .. " available").font(12.0).foregroundStyle(SystemLook.dimText))
+      Table.insert(rows, Text(Said.size(used) .. " used, " .. Said.size(volume.free) .. " available").role(TextRole.Callout).foregroundStyle(SystemLook.dimText))
     end
     Table.insert(rows, Spacer().frame(height: 10.0))
     local where = volume.at
