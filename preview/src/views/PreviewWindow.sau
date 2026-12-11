@@ -21,7 +21,7 @@ from PictureView import PictureView
 from MarkdownView import MarkdownView
 from PreviewMenus import PreviewMenus
 from "wmapi" import SystemLook
-from "systemui" import Presence, Toast
+from "systemui" import Presence
 
 export class PreviewWindow extends View
   document: Document
@@ -213,7 +213,7 @@ export class PreviewWindow extends View
       local path = document.path
       Table.insert(items, MenuItem("Copy Path", fn()
         Clipboard.set(path)
-        Toast.show(context, "Copied the path of “" .. Folder.nameOf(path) .. "”")
+        showToast(context, "Copied the path of “" .. Folder.nameOf(path) .. "”")
       end))
       Table.insert(items, MenuItem("Open…", open))
       return items

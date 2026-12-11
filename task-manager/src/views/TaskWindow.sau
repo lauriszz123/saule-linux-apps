@@ -20,7 +20,7 @@ from OverviewPane import OverviewPane
 from TaskList import TaskList
 from TaskMenus import TaskMenus
 from "wmapi" import DeviceForm
-from "systemui" import Alert, Appear, EmptyState, Presence, SheetButton, Toast
+from "systemui" import Alert, Appear, EmptyState, Presence, SheetButton
 from "wmapi" import SystemLook
 
 export class TaskWindow extends View
@@ -218,7 +218,7 @@ export class TaskWindow extends View
       return {
         MenuItem("Copy Process ID", fn()
           Clipboard.set(tostring(pid))
-          Toast.show(context, "Copied process ID " .. tostring(pid))
+          showToast(context, "Copied process ID " .. tostring(pid))
         end),
         MenuItem.separator(),
         MenuItem("Quit…", fn()

@@ -33,7 +33,7 @@ from AboutMenus import AboutMenus
 from SunMark import SunMark
 from SystemWatch import SystemWatch
 from "wmapi" import DeviceForm, SystemLook
-from "systemui" import Group, Row, Toast
+from "systemui" import Group, Row
 
 export class AboutView extends View
   watch: SystemWatch
@@ -172,7 +172,7 @@ export class AboutView extends View
     local keys = fn(e: KeyEvent) -> boolean
       if e.command() and not e.shift and not e.alt and e.key == "c" then
         Clipboard.set(AboutView.copied(info))
-        Toast.show(context, "Copied this computer's details")
+        showToast(context, "Copied this computer's details")
         return true
       end
       return false

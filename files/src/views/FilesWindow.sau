@@ -39,7 +39,7 @@ from Menus import Menus
 from FilesMenus import FilesMenus
 from NameField import NameField
 from "wmapi" import DeviceForm
-from "systemui" import Alert, EmptyState, Presence, SheetButton, Toast
+from "systemui" import Alert, EmptyState, Presence, SheetButton
 from "wmapi" import SystemLook
 
 export class FilesWindow extends View
@@ -189,7 +189,7 @@ export class FilesWindow extends View
     if browser.toast != "" then
       local done = browser.toast
       browser.toast = ""
-      Toast.show(context, done, undo: fn()
+      showToast(context, done, onAction: fn()
         browser.undo()
         refresh()
       end)

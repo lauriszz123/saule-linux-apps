@@ -10,7 +10,6 @@ from uikit import *
 from model import Tabs
 from Look import Look
 from "wmapi" import SystemLook
-from "systemui" import Toast
 
 export class DocumentTabs extends View
   tabs: Tabs
@@ -93,7 +92,7 @@ export class DocumentTabs extends View
         MenuItem("New Tab", onAdd),
         MenuItem("Copy Path", fn()
           Clipboard.set(path)
-          Toast.show(context, "Copied the path of “" .. document.title() .. "”")
+          showToast(context, "Copied the path of “" .. document.title() .. "”")
         end, enabled: path != ""),
       }
     end, key: "tab:" .. tostring(document.id))
