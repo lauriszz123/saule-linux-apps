@@ -35,7 +35,7 @@ export class StartPage extends View
   fn body(context: BuildContext) -> View
     local browser = self.browser
     local width = Math.max(self.width, 200.0)
-    local columns = Math.max(Math.floor((Math.min(width, 760.0) - 40.0) / StartPage.cellWidth()), 2)
+    local columns = Math.max(Math.floor((Math.min(width, 760.0) - 40.0) / StartPage.cellWidth()), 1)
     local across = columns as float
 
     local favourites: table<View> = {}
@@ -68,7 +68,13 @@ export class StartPage extends View
       Table.insert(sections, StartPage.grid(frequent, columns))
     end
     local column = VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, spacing: 14.0, children: sections)
-    local inset = EdgeInsets.symmetric(horizontal: Math.max((width - across * StartPage.cellWidth()) / 2.0, 20.0), vertical: 36.0)
+    -- The tiles at the middle; one to a row (a phone with large text),
+    -- at the margin, so that the headings have the width.
+    local side = Math.max((width - across * StartPage.cellWidth()) / 2.0, 20.0)
+    if columns == 1 then
+      side = 20.0
+    end
+    local inset = EdgeInsets.symmetric(horizontal: side, vertical: 36.0)
     return ScrollView(child: column.padding(insets: inset)).background(Look.start)
   end
 

@@ -4,7 +4,7 @@
 -- the system is (`follow`).
 
 from uikit import Color, Colors, Sizes, TextRole, TextStyle, ThemeData, Touch
-from "wmapi" import SystemLook
+from "wmapi" import DeviceForm, SystemLook
 
 export class Look
 
@@ -40,9 +40,25 @@ export class Look
     Look.smallSize = TextRole.Subheadline.size()
   end
 
+  -- On a phone, as Safari on an iPhone: the address field the window's
+  -- width along its foot, the buttons in a toolbar under it.
+  static fn phone() -> boolean
+    return DeviceForm.phone()
+  end
+
+  -- How high that foot is: the field with room round it, and the
+  -- toolbar.
+  static fn phoneBar() -> float
+    return Look.fieldHeight + 16.0 + Look.barHeight
+  end
+
   -- How wide the address field is in a window `width` wide: half of
-  -- it, as Safari's, between a narrow window's whole and 640.
+  -- it, as Safari's, between a narrow window's whole and 640; a phone's
+  -- whole width, less its margins.
   static fn fieldWidth(width: float) -> float
+    if Look.phone() then
+      return width - 24.0
+    end
     return Math.min(Math.max(width * 0.5, Math.min(width - 200.0, 320.0)), 640.0)
   end
 
@@ -50,6 +66,9 @@ export class Look
   -- buttons each side of it would not fit beside that (a tablet upright):
   -- three on either side, and the bar's edges.
   static fn barFieldWidth(width: float) -> float
+    if Look.phone() then
+      return Look.fieldWidth(width)
+    end
     return Math.min(Look.fieldWidth(width), width - 16.0 - 2.0 * Look.barSide())
   end
 

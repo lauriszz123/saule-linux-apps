@@ -170,11 +170,16 @@ export class BrowserWindow extends View
       end, opacity: fn() -> float
         return BrowserWindow.shown(bag, "suggest")
       end)
-      Table.insert(layers, Positioned(child: list, top: 6.0, left: (width - fieldWidth) / 2.0, key: "suggestions"))
+      if Look.phone() then
+        Table.insert(layers, Positioned(child: list, bottom: 6.0, left: (width - fieldWidth) / 2.0, key: "suggestions"))
+      else
+        Table.insert(layers, Positioned(child: list, top: 6.0, left: (width - fieldWidth) / 2.0, key: "suggestions"))
+      end
     end
 
     local column: table<View> = {}
-    if not browser.fullscreen then
+    local phone = Look.phone()
+    if not browser.fullscreen and not phone then
       Table.insert(column, WebBar(browser, width, fn()
         BrowserWindow.pageMenu(context, browser, width)
       end))
@@ -191,6 +196,11 @@ export class BrowserWindow extends View
       end, opacity: fn() -> float
         return BrowserWindow.shown(bag, "find")
       end, key: "find"))
+    end
+    if phone and not browser.fullscreen then
+      Table.insert(column, WebBar(browser, width, fn()
+        BrowserWindow.pageMenu(context, browser, width)
+      end, key: "bar"))
     end
     local window: View = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fill, spacing: 0.0, children: column)
 
@@ -333,6 +343,12 @@ export class BrowserWindow extends View
     }
     local origin = absoluteOf(context.element())
     local left = origin.dx + (width - Look.barFieldWidth(width)) / 2.0
+    if Look.phone() then
+      -- Up from the field at the foot.
+      local top = origin.dy + context.element().size.height - Look.phoneBar() + 8.0
+      showMenu(context, left, top + Look.fieldHeight, items: items, width: 220.0, above: top)
+      return
+    end
     showMenu(context, left, origin.dy + Look.barHeight - 4.0, items: items, width: 220.0)
   end
 
