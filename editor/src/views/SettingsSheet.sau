@@ -7,7 +7,7 @@ from uikit import *
 from model import Settings
 from Look import Look
 from "wmapi" import SystemLook
-from "systemui" import BarButton, Sheet
+from "systemui" import Sheet
 
 export class SettingsSheet extends View
   settings: Settings

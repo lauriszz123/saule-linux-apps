@@ -7,7 +7,6 @@ from "wmapi" import WmSettings
 from model import SystemSettings
 from theme import Style
 from views import Group, PaneTitle, Row, Said, SliderControl
-from "systemui" import Segmented
 
 export class DisplaysPane extends View
   settings: SystemSettings

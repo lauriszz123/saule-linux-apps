@@ -4,7 +4,7 @@
 from uikit import *
 from model import Showing
 from Look import Look
-from "systemui" import AppBar, BarButton
+from "systemui" import AppBar
 from "wmapi" import SystemLook
 
 export class CalendarBar extends View

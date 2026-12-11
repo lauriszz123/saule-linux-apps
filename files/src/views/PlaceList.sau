@@ -7,7 +7,6 @@ from "fileskit" import Drive, Drives, FileIcon, Place, Places
 from model import Browser
 from Look import Look
 from Sidebar import Sidebar
-from "systemui" import SourceRow
 from "wmapi" import SystemLook
 
 export class PlaceList extends View

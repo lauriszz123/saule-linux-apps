@@ -3,7 +3,6 @@
 from uikit import *
 from "wmapi" import MachineInfo
 from theme import Style
-from "systemui" import Group, Row
 from "wmapi" import SystemLook
 
 export class Said extends View

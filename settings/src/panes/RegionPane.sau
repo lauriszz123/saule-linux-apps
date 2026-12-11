@@ -5,7 +5,6 @@
 from uikit import *
 from model import SystemSettings
 from views import Group, PaneTitle, Row, Said
-from "systemui" import Segmented
 
 export class RegionPane extends View
   settings: SystemSettings

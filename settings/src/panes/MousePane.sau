@@ -10,7 +10,6 @@ from uikit import *
 from model import SystemSettings
 from theme import Style
 from views import Group, PaneTitle, Row, Said, SliderControl
-from "systemui" import Segmented
 from "wmapi" import SystemLook
 
 export class MousePane extends View

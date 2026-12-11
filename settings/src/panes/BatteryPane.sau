@@ -7,7 +7,6 @@ from "wmapi" import MachineInfo
 from model import SystemSettings
 from theme import Style
 from views import Group, PaneTitle, Row, Said
-from "systemui" import Segmented
 from "wmapi" import SystemLook
 
 export class BatteryPane extends View

@@ -20,7 +20,6 @@ import shine
 from uikit import *
 from "fileskit" import Drives, Said
 from "wmapi" import SystemLook
-from "systemui" import BarButton, EmptyState, Group, Row
 from Volumes import Disk, Volume, Volumes
 from EraseSheet import EraseSheet
 from DiskMenus import DiskMenus

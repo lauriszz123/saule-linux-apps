@@ -18,7 +18,6 @@ from uikit import *
 from model import SystemSettings
 from theme import Style
 from views import BackLink, Group, PaneTitle, Row, Said
-from "systemui" import Segmented
 from "wmapi" import SystemLook
 
 export class NotificationsPane extends View

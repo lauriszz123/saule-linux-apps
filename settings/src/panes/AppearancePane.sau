@@ -10,7 +10,6 @@ from "wmapi" import FontFamily, Fonts, Presets
 from model import SystemSettings
 from theme import Style
 from views import Group, PaneTitle, Row, Said, SliderControl, Swatch
-from "systemui" import Segmented
 
 export class AppearancePane extends View
   settings: SystemSettings

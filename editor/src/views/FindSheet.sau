@@ -18,7 +18,7 @@
 from uikit import *
 from "fileskit" import Folder
 from "wmapi" import SystemLook
-from "systemui" import Alert, BarButton, Sheet, SheetButton
+from "systemui" import Alert, Sheet, SheetButton
 from model import FindInFiles, Match, Tabs
 from Look import Look
 

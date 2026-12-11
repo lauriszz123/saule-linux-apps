@@ -33,7 +33,6 @@ from AboutMenus import AboutMenus
 from SunMark import SunMark
 from SystemWatch import SystemWatch
 from "wmapi" import DeviceForm, SystemLook
-from "systemui" import Group, Row
 
 export class AboutView extends View
   watch: SystemWatch

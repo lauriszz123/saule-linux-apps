@@ -5,7 +5,7 @@
 from uikit import *
 from model import Document, Kind
 from Look import Look
-from "systemui" import AppBar, BarButton
+from "systemui" import AppBar
 from "wmapi" import SystemLook
 
 export class PreviewBar extends View

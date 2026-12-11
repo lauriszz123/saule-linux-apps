@@ -13,7 +13,7 @@ from uikit import *
 from "wmapi" import WmApp, SystemLook
 from ClockLook import ClockLook
 from ClockFace import ClockFace
-from "systemui" import AppBar, Segmented
+from "systemui" import AppBar
 from Stopwatch import Stopwatch
 from Countdown import Countdown
 from ClockMenus import ClockMenus

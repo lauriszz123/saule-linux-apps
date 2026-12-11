@@ -20,7 +20,6 @@ from "wmapi" import KeyAction, KeyActions, TouchLayouts
 from model import SystemSettings
 from theme import Style
 from views import BackLink, Field, Group, PaneTitle, Row, RowButton, Said, SliderControl
-from "systemui" import Segmented
 from views import ShortcutField, ChoiceRow
 from TouchKeyboardPane import TouchKeyboardPane
 from "wmapi" import SystemLook

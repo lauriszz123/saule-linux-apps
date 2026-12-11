@@ -8,7 +8,6 @@ from "wmapi" import InstalledApp, SystemLook
 from Catalog import Catalog, Offer
 from Store import Store
 from Style import Style
-from "systemui" import Group, Segmented
 
 export class StoreView extends View
   store: Store
