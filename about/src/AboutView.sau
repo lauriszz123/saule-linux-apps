@@ -144,8 +144,9 @@ export class AboutView extends View
 
     local version = "Version " .. AboutView.dash(AboutView.version(info))
     local title = AboutView.title(info)
-    local name = Text(title).font(20.0).foregroundStyle(text)
-    local said = Text(version).font(11.0).foregroundStyle(dim)
+    local name = Text(title).role(TextRole.Title1).foregroundStyle(text)
+      .accessibility(role: AccessRole.Heading, label: title, level: 1)
+    local said = Text(version).role(TextRole.Subheadline).foregroundStyle(dim)
     local rows: table<View> = {}
     for fact in AboutView.facts(info) do
       Table.insert(rows, AboutView.fact(fact[1], fact[2]))
@@ -194,8 +195,9 @@ export class AboutView extends View
   --   ╰──────────────────────────────────╯
   static fn tablet(info: SystemInfo) -> View
     local version = "Version " .. AboutView.dash(AboutView.version(info))
-    local name = Text(AboutView.title(info)).font(28.0).foregroundStyle(SystemLook.text)
-    local said = Text(version).font(15.0).foregroundStyle(SystemLook.dimText)
+    local name = Text(AboutView.title(info)).role(TextRole.Display).foregroundStyle(SystemLook.text)
+      .accessibility(role: AccessRole.Heading, label: AboutView.title(info), level: 1)
+    local said = Text(version).role(TextRole.Body).foregroundStyle(SystemLook.dimText).multilineTextAlignment(TextAlign.Center)
 
     local rows: table<View> = {}
     for fact in AboutView.facts(info) do
@@ -220,13 +222,14 @@ export class AboutView extends View
   -- One fact: its name right-aligned against the middle, its value from
   -- the middle on, dim, on two lines at most.
   static fn fact(label: string, value: string) -> View
-    local name = Text(label).font(11.0).foregroundStyle(SystemLook.text)
-    local said = Text(AboutView.dash(value)).font(11.0).lineLimit(2)
+    local name = Text(label).role(TextRole.Subheadline).foregroundStyle(SystemLook.text)
+    local said = Text(AboutView.dash(value)).role(TextRole.Subheadline).lineLimit(2)
     local right = name.multilineTextAlignment(TextAlign.Right)
+    -- Read as one: the fact's name, then its value.
     return HStack(alignment: StackAlignment.Leading, spacing: 8.0) do
-      right.frame(width: AboutView.names)
-      said.foregroundStyle(SystemLook.dimText).frame(width: AboutView.values)
-    end
+      right.frame(width: AboutView.names * Sizes.grown()).accessibilityHidden()
+      said.foregroundStyle(SystemLook.dimText).frame(width: AboutView.values * Sizes.grown()).accessibilityHidden()
+    end.accessibility(role: AccessRole.Text, label: label, value: AboutView.dash(value))
   end
 
   -- The processor as a Mac names its chip: without the "(R)", "(TM)" and
