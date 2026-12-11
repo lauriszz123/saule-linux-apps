@@ -1,9 +1,8 @@
 -- Task Manager's colours and sizes: dark, as the system is, and the
 -- same as the file browser's, so the two sit side by side as one.
 
-from uikit import Color, Touch, TextStyle, ThemeData
+from uikit import Color, Sizes, TextStyle, ThemeData, Touch
 from "wmapi" import SystemLook
-from "systemui" import Metrics
 
 export class Look
 
@@ -15,8 +14,8 @@ export class Look
 
   -- On a tablet (uikit's `Touch`), sized for a finger: the type is larger
   -- by itself there, and the bars and rows round it are taller.
-  static barHeight: float = Metrics.barHeight
-  static footHeight: float = Metrics.footHeight
+  static barHeight: float = Sizes.bar()
+  static footHeight: float = Sizes.foot()
   static rowHeight: float = Touch.pick(24.0, 40.0)
 
   -- A window narrower than this lays the overview's three cards one

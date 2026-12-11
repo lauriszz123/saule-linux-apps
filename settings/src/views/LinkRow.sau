@@ -6,7 +6,7 @@ from model import Pane
 from theme import Style
 from PaneIcon import PaneIcon
 from "wmapi" import SystemLook
-from "systemui" import FocusRing, Metrics, Pressable
+from "systemui" import FocusRing, Pressable
 
 export class LinkRow extends View
   pane: Pane
@@ -28,8 +28,8 @@ export class LinkRow extends View
     end
     local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 9.0)
     -- Held, it darkens, as a list's row does on an iPad.
-    local held = Pressable(row.padding(insets: inset), onTap: self.onOpen, shrink: 1.0, radius: Metrics.rowCorner())
+    local held = Pressable(row.padding(insets: inset), onTap: self.onOpen, shrink: 1.0, radius: Radius.md())
     -- Reached with Tab too, and opened with Return or Space.
-    return FocusRing(held, onActivate: self.onOpen, radius: Metrics.rowCorner())
+    return FocusRing(held, onActivate: self.onOpen, radius: Radius.md())
   end
 end

@@ -7,7 +7,7 @@ from uikit import *
 from model import Listing, Monitor, Tab
 from Look import Look
 from "wmapi" import SystemLook
-from "systemui" import AppBar, Hairline, Metrics, SearchField, Segmented
+from "systemui" import AppBar, Hairline, SearchField, Segmented
 
 export class TaskBar extends View
   monitor: Monitor
@@ -106,7 +106,7 @@ export class TaskBar extends View
       end
       local inset = EdgeInsets.symmetric(horizontal: 10.0)
       local column = VStack(alignment: StackAlignment.Fill) do
-        tabs.centered().frame(height: Metrics.barHeight)
+        tabs.centered().frame(height: Sizes.bar())
         if lists then
           second.padding(insets: inset).frame(height: 34.0)
         end

@@ -1,15 +1,14 @@
 -- Preview's colours and sizes: dark, as the system is, with what is
 -- looked at on a desk a little darker than the bar.
 
-from uikit import Color, Touch, TextStyle, ThemeData
+from uikit import Color, Sizes, TextStyle, ThemeData, Touch
 from "wmapi" import SystemLook
-from "systemui" import Metrics
 
 export class Look
 
   -- On a tablet (uikit's `Touch`), sized for a finger: the type is larger
   -- by itself there, and the bars round it are taller.
-  static barHeight: float = Metrics.barHeight
+  static barHeight: float = Sizes.bar()
 
   -- A window narrower than this leaves the document's name out of the
   -- bar.

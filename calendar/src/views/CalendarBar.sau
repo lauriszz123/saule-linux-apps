@@ -4,7 +4,7 @@
 from uikit import *
 from model import Showing
 from Look import Look
-from "systemui" import AppBar, BarButton, Metrics
+from "systemui" import AppBar, BarButton
 from "wmapi" import SystemLook
 
 export class CalendarBar extends View
@@ -29,7 +29,7 @@ export class CalendarBar extends View
       named = String.sub(named, 1, 3)
     end
     local said = named .. " " .. month.year
-    local name = Text(said).font(Metrics.heading).foregroundStyle(SystemLook.text)
+    local name = Text(said).font(TextRole.Title3.size()).foregroundStyle(SystemLook.text)
 
     return AppBar() do
       BarButton("Today", fn()
