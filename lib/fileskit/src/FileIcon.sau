@@ -6,11 +6,10 @@
 --   "home"       a house
 --   "desktop"    a screen
 --   "downloads"  an arrow into a tray
+--   "documents"  a sheet with its corner folded, in lines
 --   "computer"   a laptop
 --   "disk"       a drive
 --   "trash"      a bin
---
--- "documents" is a folder's picture: it is one.
 
 import shine
 from uikit import *
@@ -43,7 +42,7 @@ export class FileIcon extends View
     local top = y + (el.size.height - s) / 2.0
     match self.kind
       case "folder" then FileIcon.drawFolder(left, top, s)
-      case "documents" then FileIcon.drawFolder(left, top, s)
+      case "documents" then self.documents(left, top, s)
       case "document" then FileIcon.drawDocument(left, top, s)
       case "home" then self.home(left, top, s)
       case "desktop" then self.desktop(left, top, s)
@@ -162,6 +161,33 @@ export class FileIcon extends View
     )
     Graphics.line(x + s * 0.36, y + s * 0.8, x + s * 0.64, y + s * 0.8)
     Graphics.line(x + s * 0.5, y + s * 0.66, x + s * 0.5, y + s * 0.8)
+  end
+
+  -- Drawn in lines as the other places are, so it takes the row's colour
+  -- (white on the one chosen) as they do.
+  local fn documents(x: float, y: float, s: float) -> nil
+    self.pen(s)
+    local left = x + s * 0.24
+    local top = y + s * 0.14
+    local right = x + s * 0.76
+    local bottom = y + s * 0.86
+    local corner = s * 0.18
+    Graphics.polygon("line", {
+      left,
+      top,
+      right - corner,
+      top,
+      right,
+      top + corner,
+      right,
+      bottom,
+      left,
+      bottom,
+    })
+    Graphics.line(right - corner, top, right - corner, top + corner)
+    Graphics.line(right - corner, top + corner, right, top + corner)
+    Graphics.line(left + s * 0.1, y + s * 0.5, right - s * 0.1, y + s * 0.5)
+    Graphics.line(left + s * 0.1, y + s * 0.66, right - s * 0.1, y + s * 0.66)
   end
 
   local fn downloads(x: float, y: float, s: float) -> nil
