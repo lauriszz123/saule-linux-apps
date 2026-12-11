@@ -54,7 +54,7 @@ export class SettingsSheet extends View
       Button("A−", set(fn()
         settings.resize(-1.0)
       end)).accessibilityLabel("Smaller")
-      TabularFigures(points.frame(width: 44.0))
+      TabularFigures(points.lineLimit(1).frame(minWidth: 44.0))
       Button("A+", set(fn()
         settings.resize(1.0)
       end)).accessibilityLabel("Larger")

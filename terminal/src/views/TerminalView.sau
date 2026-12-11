@@ -242,7 +242,7 @@ export class TerminalView extends View
     local points = Text(String.format("%.0f pt", Type.size)).role(TextRole.Body).foregroundStyle(Colors.text)
     local size = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: Space.s2) do
       Button("A−", resize(-1.0)).accessibilityLabel("Smaller")
-      TabularFigures(points.frame(width: 44.0))
+      TabularFigures(points.lineLimit(1).frame(minWidth: 44.0))
       Button("A+", resize(1.0)).accessibilityLabel("Larger")
     end.accessibility(role: AccessRole.Group)
     local families = Type.monospaced()
