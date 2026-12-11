@@ -34,8 +34,8 @@ export class PathBar extends View
     local parts: table<View> = {}
     -- How wide the folder is shown: in a narrow window the way is
     -- shorter and the count says less, so that neither is cut off.
-    local wide = browser.width <= 0.0 or browser.width >= 430.0
-    local roomy = browser.width <= 0.0 or browser.width >= 280.0
+    local wide = browser.width <= 0.0 or browser.width >= Look.wide(430.0)
+    local roomy = browser.width <= 0.0 or browser.width >= Look.wide(280.0)
 
     if self.notice != "" then
       local said = Text(self.notice).font(Look.smallSize).foregroundStyle(SystemLook.warning)

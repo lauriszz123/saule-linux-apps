@@ -66,16 +66,16 @@ export class FileList extends View
       self.heading("Name", SortBy.Name).expanded()
       if columns >= 2 then
         self.heading("Date Modified", SortBy.Modified).frame(
-          width: Look.dateWidth
+          width: Look.wide(Look.dateWidth)
         )
       end
       if columns >= 1 then
         self.heading("Size", SortBy.Size).aligned(right).frame(
-          width: Look.sizeWidth
+          width: Look.wide(Look.sizeWidth)
         )
       end
       if columns >= 3 then
-        self.heading("Kind", SortBy.Kind).frame(width: Look.kindWidth)
+        self.heading("Kind", SortBy.Kind).frame(width: Look.wide(Look.kindWidth))
       end
       if Look.tablet then
         Spacer().frame(width: Look.rowIcon - 4.0)

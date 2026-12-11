@@ -17,7 +17,7 @@ editor's open and save panel.
 from FilesApp import FilesApp
 from uikit import AppLoop
 from "wmapi" import SystemLook, WmApp
-from views import Look
+from views import FilesWindow, Look
 from "fileskit" import FilePanel
 
 class Main
@@ -25,7 +25,10 @@ class Main
     -- The desktop's look, now and whenever it changes (uikit's
     -- `SystemLook`).
     SystemLook.listen(fn()
-      -- Nothing to take: every colour is read from the look itself.
+      -- Every colour is read from the look itself; the sizes are worked
+      -- out again for its Text size.
+      Look.fit()
+      FilesWindow.stale = true
     end)
     -- Each frame paints only what changed in it (uikit's
     -- `AppLoop.partial`): a scrolled list, not the sidebar, the bars and

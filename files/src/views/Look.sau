@@ -1,11 +1,14 @@
 -- The file browser's colours and sizes: dark, as the system is, with a
 -- sidebar a little darker than the folder beside it.
 
-from uikit import Color, TextStyle, ThemeData, Sizes, TextRole, Space
+from uikit import Color, TextStyle, ThemeData, Sizes, TextRole, Space, Touch
 from "wmapi" import SystemLook
 
 export class Look
 
+  -- The sidebar with its names: its usual width, and as wide as the text
+  -- chosen makes it (`fit`).
+  static sidebarBase: float = 168.0
   static sidebarWidth: float = 168.0
   -- In a window narrower than `narrowBelow` the sidebar is its icons
   -- alone, this wide: tiled three or four to a screen, the places'
@@ -32,10 +35,26 @@ export class Look
   static placeSize: float = TextRole.Body.size()
   static buttonSize: float = TextRole.Callout.size()
 
-  -- Its own: the pictures, and the room round a place's.
+  -- Its own: the pictures (at the usual text size, then as large as the
+  -- text chosen makes them, `fit`), and the room round a place's.
+  static rowIconBase: float = 18.0
+  static placeIconBase: float = 16.0
   static rowIcon: float = 18.0
   static placeIcon: float = 16.0
   static placePad: float = Space.s1
+
+  -- Worked out again as the look changes: bars, rows, the sidebar and
+  -- the pictures grow with Accessibility's Text size, as the text does.
+  static fn fit() -> nil
+    Look.barHeight = Sizes.bar()
+    Look.footHeight = Sizes.foot()
+    Look.rowHeight = Sizes.row()
+    Look.headHeight = Sizes.foot()
+    Look.sidebarWidth = Look.wide(Look.sidebarBase)
+    Look.sidebarIcons = Look.wide(44.0)
+    Look.rowIcon = Look.wide(Look.rowIconBase)
+    Look.placeIcon = Look.wide(Look.placeIconBase)
+  end
 
   -- On a tablet (`useTablet`): worked by touch, and nothing kept under
   -- the line along its foot.
@@ -50,12 +69,19 @@ export class Look
   -- themselves (uikit's tokens).
   static fn useTablet() -> nil
     Look.tablet = true
-    Look.rowIcon = 30.0
-    Look.placeIcon = 22.0
+    Look.rowIconBase = 30.0
+    Look.placeIconBase = 22.0
     Look.placePad = Space.s2
-    Look.sidebarWidth = 260.0
+    Look.sidebarBase = 260.0
+    Look.fit()
     Look.tileWidth = 120.0
     Look.tileIcon = 68.0
+  end
+
+  -- A column `points` wide at the usual text size, as wide as the text
+  -- chosen in Accessibility's Text size makes it.
+  static fn wide(points: float) -> float
+    return points * Touch.chosenText
   end
 
   -- The list's columns after the name, which takes what is left.
@@ -67,6 +93,9 @@ export class Look
   -- a folder `width` wide: the kind goes first as the window narrows,
   -- then the date, then the size. 3 is all of them, 0 the name alone.
   static fn columns(width: float) -> integer
+    -- Measured in the type's own size: larger text (Accessibility's Text
+    -- size) leaves room for fewer.
+    width = width / Touch.chosenText
     if width <= 0.0 or width >= 560.0 then
       return 3
     end

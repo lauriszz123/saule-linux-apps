@@ -1,9 +1,12 @@
 -- The places' sidebar on a tablet: beside the folder where there is room
 -- (held on its side), else over it, slid in from the left by its button
 -- and away again by a place chosen or a tap beside it, as iPadOS Files
--- has it upright.
+-- has it upright. On a phone, a screen of its own, the folder pushed
+-- over it (`browsing`), as an iPhone's Files has Browse.
 
 from uikit import *
+from "fileskit" import Drives, Places
+from "wmapi" import DeviceForm
 
 export class Sidebar
   -- Over the folder, not beside it: the window is too narrow for both.
@@ -28,10 +31,41 @@ export class Sidebar
     end
   end
 
-  -- A place chosen from it: over the folder, it goes.
+  -- On a phone, whether the places are the screen shown (uikit's
+  -- `NavigationStack`), not the folder.
+  static browsing: boolean = false
+
+  static fn phone() -> boolean
+    return DeviceForm.phone()
+  end
+
+  -- A place chosen from it: over the folder, it goes; on a phone, the
+  -- folder comes over it.
   static fn chosen() -> nil
     if Sidebar.overlay then
       Sidebar.close()
     end
+    Sidebar.browsing = false
+  end
+
+  -- Whether `folder` is one of the places (or a drive) itself: on a
+  -- phone, Back from it goes to the places.
+  static fn isPlace(folder: string) -> boolean
+    for place in Places.favourites() do
+      if place.path == folder then
+        return true
+      end
+    end
+    for place in Places.locations() do
+      if place.path == folder then
+        return true
+      end
+    end
+    for drive in Drives.list() do
+      if drive.path == folder then
+        return true
+      end
+    end
+    return false
   end
 end

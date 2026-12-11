@@ -124,8 +124,13 @@ export class FilesWindow extends View
       compact = false
       overlay = wide > 0.0 and wide < Look.besideFrom
     end
+    -- A phone's: the places a screen of their own (`Sidebar.browsing`).
+    if Sidebar.phone() then
+      compact = false
+      overlay = false
+    end
     local side = Look.sidebar(compact)
-    if overlay then
+    if overlay or Sidebar.phone() then
       side = 0.0
     end
     local width = Math.max(wide - side, 1.0)
@@ -287,6 +292,14 @@ export class FilesWindow extends View
     if Sidebar.overlay then
       window = FilesWindow.over(folder, PlaceList(browser, refresh, key: "places"))
     end
+    -- On a phone, the places, and the folder pushed over them.
+    if Sidebar.phone() then
+      local shown: View? = nil
+      if not Sidebar.browsing then
+        shown = folder
+      end
+      window = NavigationStack(root: FilesWindow.browse(browser, refresh), top: shown, key: "stack")
+    end
 
     local layers: table<View> = {window}
     local sheet: View? = nil
@@ -305,6 +318,21 @@ export class FilesWindow extends View
     local all = ZStack(children: layers)
     local listening = KeyboardListener(onKeyDown: keys, child: all)
     return Theme(data: Look.theme(), child: listening)
+  end
+
+  -- A phone's places, as a screen: Browse over them, as an iPhone's
+  -- Files has it.
+  static fn browse(browser: Browser, refresh: Action) -> View
+    local title = Text("Browse").font(TextRole.Headline.size()).bold().foregroundStyle(SystemLook.text)
+    return VStack(alignment: StackAlignment.Fill) do
+      Toolbar(height: Look.barHeight, inset: 14.0, windowTitle: false) do
+        Spacer()
+        title.accessibility(role: AccessRole.Heading, label: "Browse", level: 1)
+        Spacer()
+      end
+      PlaceList(browser, refresh, key: "places").expanded()
+      Spacer().frame(height: DeviceForm.homeBar).background(SystemLook.bar)
+    end.background(SystemLook.sidebar)
   end
 
   -- The folder with the sidebar over it, slid in from the left as far

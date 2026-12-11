@@ -102,13 +102,13 @@ export class FileRow extends View
       FileIcon(kind).frame(width: Look.rowIcon, height: Look.rowIcon)
       name.expanded()
       if columns >= 2 then
-        date.foregroundStyle(dim).lineLimit(1).frame(width: Look.dateWidth)
+        date.foregroundStyle(dim).lineLimit(1).frame(width: Look.wide(Look.dateWidth))
       end
       if columns >= 1 then
-        sized.aligned(right).frame(width: Look.sizeWidth)
+        sized.aligned(right).frame(width: Look.wide(Look.sizeWidth))
       end
       if columns >= 3 then
-        kinded.lineLimit(1).frame(width: Look.kindWidth)
+        kinded.lineLimit(1).frame(width: Look.wide(Look.kindWidth))
       end
       if Look.tablet and not browser.selecting then
         show(more)

@@ -6,7 +6,7 @@
 -- In the Trash there is nothing to make: the button there empties it.
 
 from uikit import *
-from "fileskit" import Places
+from "fileskit" import Folder, Places
 from model import Browser
 from Look import Look
 from Menus import Menus
@@ -37,6 +37,22 @@ export class FilesBar extends View
       browser.back()
       refresh()
     end, enabled: browser.canGoBack(), size: arrows - 2.0, icon: Icons.chevronLeft)
+    -- On a phone, Back goes up, as an iPhone's Files does: to the folder
+    -- this one is in, and from a place itself to the places.
+    if Sidebar.phone() then
+      local goal = "Browse"
+      if not Sidebar.isPlace(browser.folder) then
+        goal = Places.title(Folder.parent(browser.folder))
+      end
+      back = BarButton(goal, fn()
+        if Sidebar.isPlace(browser.folder) then
+          Sidebar.browsing = true
+        else
+          browser.up()
+        end
+        refresh()
+      end, size: arrows - 2.0, icon: Icons.chevronLeft)
+    end
     local forward = BarButton("Forward", fn()
       browser.forward()
       refresh()
@@ -102,17 +118,17 @@ export class FilesBar extends View
     -- In a narrow window the search goes first, then the choice of
     -- view, then the button: all three have keys or a menu, and the way
     -- back and the name do not.
-    local wide = browser.width <= 0.0 or browser.width >= 540.0
-    local middling = browser.width <= 0.0 or browser.width >= 380.0
+    local wide = browser.width <= 0.0 or browser.width >= Look.wide(540.0)
+    local middling = browser.width <= 0.0 or browser.width >= Look.wide(380.0)
     -- On a tablet, how the folder is shown is chosen in its menu.
     if Look.tablet then
       middling = false
     end
-    local roomy = browser.width <= 0.0 or browser.width >= 250.0
+    local roomy = browser.width <= 0.0 or browser.width >= Look.wide(250.0)
     -- On a tablet, New Folder is in the folder's menu (`more`), and the
     -- search has its room.
     if Look.tablet then
-      wide = browser.width <= 0.0 or browser.width >= 440.0
+      wide = browser.width <= 0.0 or browser.width >= Look.wide(440.0)
       roomy = roomy and browser.inTrash()
     end
     -- On a tablet: the sidebar's button where it comes over the folder,
@@ -151,7 +167,9 @@ export class FilesBar extends View
         Spacer().frame(width: 4.0)
       end
       show(back)
-      show(forward)
+      if not Sidebar.phone() then
+        show(forward)
+      end
       Spacer().frame(width: 6.0)
       -- The name takes what room is left, cut short where it is long.
       title.foregroundStyle(SystemLook.text).lineLimit(1).expanded()
