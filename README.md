@@ -28,11 +28,9 @@ building every app (below) leaves it alone.
 
 They talk to the window manager, [saule-wm](https://github.com/lauriszz123/saule-wm),
 through its `saule.wm` service, whose interface is the `wmapi` package in
-`saule-wm/api`, and are drawn with the system's own pieces, the
-`systemui` package in `saule-wm/systemui` (the bar across a window's
-top and its buttons, sidebars, segmented controls, sheets, and how
-long things take to move: see saule-wm's README, One interface). Each
-app depends on both by path, so this repository sits beside
+`saule-wm/api`, and are drawn with saule-uikit's pieces in the
+desktop's look (see saule-wm's README, One interface). Each app depends
+on `wmapi` by path, so this repository sits beside
 `saule-wm`, one of the three Saule Linux is built from:
 
 ```

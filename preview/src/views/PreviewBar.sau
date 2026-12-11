@@ -5,7 +5,6 @@
 from uikit import *
 from model import Document, Kind
 from Look import Look
-from "systemui" import AppBar
 from "wmapi" import SystemLook
 
 export class PreviewBar extends View
@@ -81,7 +80,7 @@ export class PreviewBar extends View
     )
 
     local narrow = self.narrow
-    return AppBar(height: Look.barHeight, spacing: 10.0) do
+    return Toolbar(height: Look.barHeight, spacing: 10.0) do
       show(open)
       if narrow and pages != nil then
         -- No room for the name: where in the document this is.

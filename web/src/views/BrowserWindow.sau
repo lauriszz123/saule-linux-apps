@@ -60,7 +60,7 @@ export class BrowserWindow extends View
     end
     if title != (bag.title as string?) then
       bag.title = title
-      Window.setTitle(title)
+      TitleStrip.setTitle(title)
     end
   end
 

@@ -104,7 +104,7 @@ export class FilesWindow extends View
       local title = Places.title(browser.folder)
       if title != (bag.title as string?) then
         bag.title = title
-        Window.setTitle(title)
+        TitleStrip.setTitle(title)
       end
     end
 

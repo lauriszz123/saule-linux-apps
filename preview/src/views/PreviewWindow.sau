@@ -74,7 +74,7 @@ export class PreviewWindow extends View
     end
     if title != (bag.title as string?) then
       bag.title = title
-      Window.setTitle(title)
+      TitleStrip.setTitle(title)
     end
 
     PreviewMenus.give(document)

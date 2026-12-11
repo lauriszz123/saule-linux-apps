@@ -91,7 +91,7 @@ export class EditorWindow extends View
     local title = self.tabs.document().title()
     if title != (bag.title as string?) then
       bag.title = title
-      Window.setTitle(title)
+      TitleStrip.setTitle(title)
     end
     -- The window can be tiled into a strip of the screen at any moment:
     -- narrow, the bar keeps only what fits.

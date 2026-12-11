@@ -13,7 +13,6 @@ from Menus import Menus
 from Sidebar import Sidebar
 from ToolGlyph import ToolGlyph
 from "wmapi" import SystemLook
-from "systemui" import AppBar
 
 export class FilesBar extends View
   browser: Browser
@@ -145,7 +144,7 @@ export class FilesBar extends View
     if Look.tablet then
       inset = 14.0
     end
-    return AppBar(height: Look.barHeight, inset: inset) do
+    return Toolbar(height: Look.barHeight, inset: inset) do
       if Look.tablet and Sidebar.overlay then
         show(sidebar)
         Spacer().frame(width: 4.0)

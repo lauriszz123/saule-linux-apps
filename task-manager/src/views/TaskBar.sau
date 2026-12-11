@@ -7,7 +7,6 @@ from uikit import *
 from model import Listing, Monitor, Tab
 from Look import Look
 from "wmapi" import SystemLook
-from "systemui" import AppBar
 
 export class TaskBar extends View
   monitor: Monitor
@@ -133,7 +132,7 @@ export class TaskBar extends View
         search.frame(width: 150.0, height: 26.0)
       end
     end
-    return AppBar(spacing: 8.0) do
+    return Toolbar(spacing: 8.0) do
       left.expanded()
       show(tabs)
       right.expanded()

@@ -69,7 +69,7 @@ export class TerminalView extends View
     title = title .. " — " .. screen.columns .. "×" .. screen.rows
     if title != (bag.title as string?) then
       bag.title = title
-      Window.setTitle(title)
+      TitleStrip.setTitle(title)
     end
   end
 

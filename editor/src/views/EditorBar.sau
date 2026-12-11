@@ -8,7 +8,6 @@
 from uikit import *
 from model import Document
 from Look import Look
-from "systemui" import AppBar
 from "wmapi" import SystemLook
 
 export class EditorBar extends View
@@ -89,7 +88,7 @@ export class EditorBar extends View
     -- lie over the buttons at its sides.
     local middle = Clip(child: named.centered())
     local compact = self.compact
-    return AppBar(height: Look.barHeight, spacing: 8.0) do
+    return Toolbar(height: Look.barHeight, spacing: 8.0) do
       show(left)
       middle.expanded()
       if not compact then
