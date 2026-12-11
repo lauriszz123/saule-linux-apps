@@ -10,7 +10,7 @@
 --   Delete                 delete the event chosen
 
 from uikit import *
-from "systemui" import Hairline, Presence
+from "systemui" import Presence
 from model import Events, Showing
 from Look import Look
 from CalendarBar import CalendarBar
@@ -74,12 +74,12 @@ export class CalendarWindow extends View
       CalendarBar(showing, refresh, narrow: narrow)
       if narrow then
         month.expanded()
-        Hairline()
+        Divider()
         panel.frame(height: Look.sideHeight)
       else
         HStack(alignment: StackAlignment.Fill) do
           month.expanded()
-          Hairline(vertical: true)
+          VerticalDivider()
           panel.frame(width: Look.sideWidth)
         end.expanded()
       end

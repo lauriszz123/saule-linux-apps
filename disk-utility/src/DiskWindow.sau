@@ -20,7 +20,7 @@ import shine
 from uikit import *
 from "fileskit" import Drives, Said
 from "wmapi" import SystemLook
-from "systemui" import Appear, BarButton, EmptyState, Group, Hairline, Presence, Row
+from "systemui" import Appear, BarButton, EmptyState, Group, Presence, Row
 from Volumes import Disk, Volume, Volumes
 from EraseSheet import EraseSheet
 from DiskMenus import DiskMenus
@@ -113,7 +113,7 @@ export class DiskWindow extends View
     end
     -- What is chosen arrives as it is chosen.
     main = Appear(main, id: device)
-    local line = Hairline(vertical: true)
+    local line = VerticalDivider()
     local row: View = side
     if sideWidth > 0.0 then
       row = HStack(alignment: StackAlignment.Fill) do

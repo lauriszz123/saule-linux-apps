@@ -7,7 +7,7 @@ from uikit import *
 from model import Listing, Monitor, Tab
 from Look import Look
 from "wmapi" import SystemLook
-from "systemui" import AppBar, Hairline, SearchField, Segmented
+from "systemui" import AppBar, SearchField, Segmented
 
 export class TaskBar extends View
   monitor: Monitor
@@ -113,7 +113,7 @@ export class TaskBar extends View
       end
       return VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit) do
         column.background(SystemLook.bar)
-        Hairline()
+        Divider()
       end
     end
 
