@@ -1,0 +1,108 @@
+-- The web engine as the system has it installed (the saule-webkit
+-- package): where it is, whether a new one is on its way, and whether
+-- frames from the GPU could not be shown with it, so that pages are
+-- drawn on the processor.
+
+import shine
+from Kept import Kept
+
+export class Engine
+  -- Where the engine is, as `webengine` opens it.
+  static fn library() -> string
+    return Os.getenv("SAULE_WEB_ENGINE") ?? "/usr/lib/x86_64-linux-gnu/saule-web/libsaule-web-engine.so"
+  end
+
+  -- Where it is kept that frames from the GPU could not be shown, and
+  -- with which engine (`engineMark`, the first line).
+  static fn held() -> string
+    return Kept.folder() .. "/cpu-2"
+  end
+
+  -- The engine as it is installed: its size and when it was written. A
+  -- new engine is another, and draws on the GPU again.
+  static fn mark() -> string
+    try
+      local info = Os.fsInfo(Engine.library())
+      if info == nil then
+        return ""
+      end
+      return tostring(info!.size) .. " " .. tostring(info!.modifiedAt)
+    catch e: Error
+      return ""
+    end
+  end
+
+  -- Whether pages are to be drawn on the processor: frames from the GPU
+  -- could not be shown with the engine installed now. Kept for another
+  -- engine, the mark is let go of.
+  static fn heldNow() -> boolean
+    local file = Io.open(Engine.held(), IoMode.Read)
+    if file == nil then
+      return false
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    local first = String.split(text, "\n")[1] ?? ""
+    if first != "" and first == Engine.mark() then
+      return true
+    end
+    Os.remove(Engine.held())
+    return false
+  end
+
+  -- A new engine being installed by the system (after an update, see
+  -- saule-system's `tools`): what is installing is in the incoming
+  -- folder's index, where that can be read.
+  static fn coming() -> boolean
+    local state = Io.open("/run/saule/system/tools", IoMode.Read)
+    if state == nil then
+      return false
+    end
+    local said = state!.read("a") ?? ""
+    state!.close()
+    if not String.contains(said, "state\tinstalling") then
+      return false
+    end
+    local index = Io.open("/data/system/var/cache/pkg/incoming/index", IoMode.Read)
+    if index == nil then
+      return Os.exists("/data/system/var/cache/pkg/incoming/index")
+    end
+    local listed = index!.read("a") ?? ""
+    index!.close()
+    return String.contains(listed, "saule-webkit\t")
+  end
+
+  -- Frames from the GPU could not be shown: kept, with the engine they
+  -- could not be shown with, for the processor to draw them from the
+  -- next start on.
+  static fn hold(why: string) -> nil
+    Io.stderr.write("web: pages drawn on the processor from the next start: " .. why .. "\n")
+    Os.mkdir(Kept.folder(), true)
+    local file = Io.open(Engine.held(), IoMode.Write)
+    if file != nil then
+      file!.write(Engine.mark() .. "\n" .. why .. "\n")
+      file!.close()
+    end
+  end
+
+  -- The render node pages are drawn with, or "" for the processor: none
+  -- where frames from the GPU could not be shown with this engine.
+  static fn node() -> string
+    -- Kept as "cpu" before the engine asked only for buffers a window
+    -- can show: a failure then is no reason to draw on the processor now.
+    if Os.exists(Kept.folder() .. "/cpu") then
+      Os.remove(Kept.folder() .. "/cpu")
+    end
+    local held = Engine.heldNow() or Os.getenv("SAULE_WEB_CPU") == "1"
+    local chip = Graphics.getRenderer()
+    if held or chip == "" or not Os.exists("/dev/dri/renderD128") then
+      return ""
+    end
+    -- A chip with only OpenGL ES 2 puts pages together but cannot paint
+    -- them: WebKit's painter's shaders are past it.
+    if String.starts(chip, "OpenGL ES 2") then
+      Os.setenv("SAULE_WEB_PAINT", "cpu")
+    end
+    return "/dev/dri/renderD128"
+  end
+end

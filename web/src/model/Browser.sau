@@ -15,41 +15,11 @@ from History import History
 from Kept import Kept
 from Tab import Tab
 from FileDownload import FileDownload
+from Engine import Engine
+from NowPlaying import NowPlaying
+from PageAsks import PageChoices, PageQuestion
+from Pointers import Pointers
 from "wmapi" import SystemLook, WmApp
-
--- A page's question: an alert, a yes or no, a line to type, or whether
--- to leave a page with changes.
-export class PageQuestion
-  kind: string
-  message: string
-  text: string
-
-  fn init(kind: string, message: string, text: string)
-    self.kind = kind
-    self.message = message
-    self.text = text
-  end
-end
-
--- A page's list to choose from (an HTML `<select>`), under the box it
--- was opened from, in the page's points.
-export class PageChoices
-  x: float
-  y: float
-  width: float
-  height: float
-  -- Each item's label after its kind: "h" a group's heading, "d" off,
-  -- "s" the one chosen, "-" any other.
-  items: table<string>
-
-  fn init(x: float, y: float, width: float, height: float, items: table<string>)
-    self.x = x
-    self.y = y
-    self.width = width
-    self.height = height
-    self.items = items
-  end
-end
 
 export class Browser
   tabs: table<Tab>
@@ -101,11 +71,8 @@ export class Browser
   -- Something the window shows changed since `changes` was last read.
   local changed: boolean
 
-  -- Now Playing: the tab that last played sound, when it was last asked
-  -- what it plays, and what was last said of it to the window manager.
-  local mediaTab: Tab?
-  local mediaAt: float
-  local mediaSaid: string
+  -- Now Playing: the tab that plays sound.
+  local media: NowPlaying
 
   fn init()
     self.tabs = {}
@@ -134,20 +101,13 @@ export class Browser
     self.height = 0
     self.scale = 1.0
     self.changed = true
-    self.mediaTab = nil
-    self.mediaAt = 0.0
-    self.mediaSaid = ""
+    self.media = NowPlaying()
     self.restore()
   end
 
   -- ---------------------------------------------------------------------
   -- The engine
   -- ---------------------------------------------------------------------
-
-  -- Where the engine is, as `webengine` opens it.
-  static fn engine() -> string
-    return Os.getenv("SAULE_WEB_ENGINE") ?? "/usr/lib/x86_64-linux-gnu/saule-web/libsaule-web-engine.so"
-  end
 
   -- Started once, the first time a page is wanted. With the GPU where
   -- Shine draws with one and the computer has a render node, unless
@@ -160,7 +120,7 @@ export class Browser
     -- the background after the system's first start or an update: asked
     -- after again until it is there, and while a new one is on its way
     -- (pages started on the one it replaces broke as it was replaced).
-    if not Os.exists(Browser.engine()) or Browser.engineComing() then
+    if not Os.exists(Engine.library()) or Engine.coming() then
       if not self.waiting then
         self.waiting = true
         self.lookedAt = Os.clock()
@@ -169,22 +129,7 @@ export class Browser
       return false
     end
     self.waiting = false
-    local node = ""
-    -- Kept as "cpu" before the engine asked only for buffers a window
-    -- can show: a failure then is no reason to draw on the processor now.
-    if Os.exists(Kept.folder() .. "/cpu") then
-      Os.remove(Kept.folder() .. "/cpu")
-    end
-    local held = Browser.heldNow() or Os.getenv("SAULE_WEB_CPU") == "1"
-    local chip = Graphics.getRenderer()
-    if not held and chip != "" and Os.exists("/dev/dri/renderD128") then
-      node = "/dev/dri/renderD128"
-      -- A chip with only OpenGL ES 2 puts pages together but cannot
-      -- paint them: WebKit's painter's shaders are past it.
-      if String.starts(chip, "OpenGL ES 2") then
-        Os.setenv("SAULE_WEB_PAINT", "cpu")
-      end
-    end
+    local node = Engine.node()
     -- A tablet's pages are told of a touchscreen and no mouse (see the
     -- engine's `sw_start`).
     if Touch.on() then
@@ -212,76 +157,10 @@ export class Browser
     return true
   end
 
-  -- Where it is kept that frames from the GPU could not be shown, and
-  -- with which engine (`engineMark`, the first line).
-  static fn held() -> string
-    return Kept.folder() .. "/cpu-2"
-  end
-
-  -- The engine as it is installed: its size and when it was written. A
-  -- new engine is another, and draws on the GPU again.
-  static fn engineMark() -> string
-    try
-      local info = Os.fsInfo(Browser.engine())
-      if info == nil then
-        return ""
-      end
-      return tostring(info!.size) .. " " .. tostring(info!.modifiedAt)
-    catch e: Error
-      return ""
-    end
-  end
-
-  -- Whether pages are to be drawn on the processor: frames from the GPU
-  -- could not be shown with the engine installed now. Kept for another
-  -- engine, the mark is let go of.
-  static fn heldNow() -> boolean
-    local file = Io.open(Browser.held(), IoMode.Read)
-    if file == nil then
-      return false
-    end
-    local text = file!.read("a") ?? ""
-    file!.close()
-    local first = String.split(text, "\n")[1] ?? ""
-    if first != "" and first == Browser.engineMark() then
-      return true
-    end
-    Os.remove(Browser.held())
-    return false
-  end
-
-  -- A new engine being installed by the system (after an update, see
-  -- saule-system's `tools`): what is installing is in the incoming
-  -- folder's index, where that can be read.
-  static fn engineComing() -> boolean
-    local state = Io.open("/run/saule/system/tools", IoMode.Read)
-    if state == nil then
-      return false
-    end
-    local said = state!.read("a") ?? ""
-    state!.close()
-    if not String.contains(said, "state\tinstalling") then
-      return false
-    end
-    local index = Io.open("/data/system/var/cache/pkg/incoming/index", IoMode.Read)
-    if index == nil then
-      return Os.exists("/data/system/var/cache/pkg/incoming/index")
-    end
-    local listed = index!.read("a") ?? ""
-    index!.close()
-    return String.contains(listed, "saule-webkit\t")
-  end
-
   -- Frames from the GPU could not be shown: the processor draws them
   -- from the next start on.
   fn holdGpu(why: string) -> nil
-    Io.stderr.write("web: pages drawn on the processor from the next start: " .. why .. "\n")
-    Os.mkdir(Kept.folder(), true)
-    local file = Io.open(Browser.held(), IoMode.Write)
-    if file != nil then
-      file!.write(Browser.engineMark() .. "\n" .. why .. "\n")
-      file!.close()
-    end
+    Engine.hold(why)
     self.say("Pages will be drawn without the GPU after Web is reopened.")
   end
 
@@ -291,7 +170,7 @@ export class Browser
     if self.waiting and Os.clock() - self.lookedAt > 3.0 then
       -- The page view asks for its page when drawn, once it is there.
       self.lookedAt = Os.clock()
-      if Os.exists(Browser.engine()) and not Browser.engineComing() then
+      if Os.exists(Engine.library()) and not Engine.coming() then
         self.waiting = false
         self.touch()
       end
@@ -306,7 +185,7 @@ export class Browser
         self.hear(tab)
       end
     end
-    self.followMedia()
+    self.media.follow(self.tabs)
     -- What a page copied goes on the system's clipboard, for any app to
     -- paste.
     local copied = Web.clipboardTake()
@@ -594,7 +473,15 @@ export class Browser
     local what = parts[1] ?? ""
     local shown = tab == self.tab()
     if what == "answer" and parts[2] == "media" then
-      self.mediaHeard(tab, parts)
+      self.media.heard(tab, parts)
+      return
+    end
+    if String.starts(what, "download") then
+      local why = FileDownload.heard(self.downloads, parts)
+      if why != "" then
+        self.say(why)
+      end
+      self.touch()
       return
     end
     match what
@@ -615,35 +502,17 @@ export class Browser
           tab.page!.answer(false, "")
         end
       case "options" then
-        local items: table<string> = {}
-        for i = 6, #parts do
-          Table.insert(items, parts[i])
-        end
-        self.choices = PageChoices(
-          (parts[2] as float?) ?? 0.0,
-          (parts[3] as float?) ?? 0.0,
-          (parts[4] as float?) ?? 0.0,
-          (parts[5] as float?) ?? 0.0,
-          items
-        )
+        self.choices = PageChoices.of(parts)
       case "scrolled" then
         tab.scrolled = (parts[2] as float?) ?? 0.0
       case "cursor" then
         -- Asked for again on every move: nothing to build for it.
-        tab.cursor = Browser.cursorNamed(parts[2] ?? "")
+        tab.cursor = Pointers.named(parts[2] ?? "")
         return
       case "link" then
         self.link = parts[2] ?? ""
       case "crashed" then
-        if parts[2] == "memory" then
-          tab.crashed = "This webpage was reloaded because it used too much memory."
-        else
-          tab.crashed = "A problem repeatedly occurred on this webpage."
-        end
-        tab.picture = nil
-        tab.typing = false
-        tab.box = false
-        tab.keyed = false
+        tab.crash(parts[2] ?? "")
       case "editing" then
         tab.typing = parts[2] == "1"
       case "box" then
@@ -661,206 +530,21 @@ export class Browser
         self.fullscreen = on
       case "found" then
         self.found = (parts[2] as integer?) ?? 0
-      case "downloading" then
-        local download = self.download((parts[2] as integer?) ?? 0)
-        download.done = (parts[3] as float?) ?? 0.0
-        download.received = (parts[4] as float?) ?? 0.0
-        download.total = (parts[5] as float?) ?? 0.0
-        if (parts[6] ?? "") != "" then
-          download.name = parts[6]!
-        end
-      case "downloaded" then
-        local path = parts[2] ?? ""
-        local name = String.split(path, "/")
-        local download = self.download((parts[3] as integer?) ?? 0)
-        download.path = path
-        download.name = name[#name] ?? path
-        download.done = 1.0
-        download.state = "done"
-      case "download-failed" then
-        local download = self.download((parts[3] as integer?) ?? 0)
-        download.state = "failed"
-        self.say("“" .. download.name .. "” couldn’t be downloaded.")
       case _ then
         return
     end
     self.touch()
   end
 
-  -- The pointer a page asks for by its CSS name, as Shine names them
-  -- ("none" hides it): the arrow for any it has no picture of.
-  static fn cursorNamed(css: string) -> string
-    match css
-      case "pointer" then
-        return "pointer"
-      case "text" then
-        return "ibeam"
-      case "vertical-text" then
-        return "ibeam"
-      case "crosshair" then
-        return "crosshair"
-      case "cell" then
-        return "crosshair"
-      case "grab" then
-        return "hand"
-      case "grabbing" then
-        return "grab"
-      case "move" then
-        return "resizeall"
-      case "all-scroll" then
-        return "resizeall"
-      -- Hidden: a video full screen hides it while the pointer rests.
-      case "none" then
-        return "none"
-      case _ then
-        if #css > 7 and String.sub(css, #css - 6, #css) == "-resize" then
-          return Browser.resizeNamed(String.sub(css, 1, #css - 7))
-        end
-        return "arrow"
-    end
-  end
-
-  -- A resize pointer by the edge or edges it names (`ew`, `n`, `nwse`).
-  static fn resizeNamed(edges: string) -> string
-    match edges
-      case "ew" then
-        return "resizeleftright"
-      case "e" then
-        return "resizeleftright"
-      case "w" then
-        return "resizeleftright"
-      case "col" then
-        return "resizeleftright"
-      case "ns" then
-        return "resizeupdown"
-      case "n" then
-        return "resizeupdown"
-      case "s" then
-        return "resizeupdown"
-      case "row" then
-        return "resizeupdown"
-      case "nwse" then
-        return "resizenwse"
-      case "nw" then
-        return "resizenwse"
-      case "se" then
-        return "resizenwse"
-      case _ then
-        return "resizenesw"
-    end
-  end
-
-  -- The download the engine numbered `id`: a new one, at the top of
-  -- the list, the first time it is heard of.
-  fn download(id: integer) -> FileDownload
-    for download in self.downloads do
-      if download.id == id then
-        return download
-      end
-    end
-    local made = FileDownload(id)
-    local list: table<FileDownload> = {made}
-    for download in self.downloads do
-      Table.insert(list, download)
-    end
-    self.downloads = list
-    return made
-  end
-
   -- How far the downloads still going have come together, 0 to 1; -1
   -- with none going.
   fn downloading() -> float
-    local done = 0.0
-    local going = 0
-    for download in self.downloads do
-      if download.state == "going" then
-        done += download.done
-        going += 1
-      end
-    end
-    if going == 0 then
-      return -1.0
-    end
-    return done / (going as float)
+    return FileDownload.progress(self.downloads)
   end
 
   -- ---------------------------------------------------------------------
-  -- Now Playing
+  -- A page's questions
   -- ---------------------------------------------------------------------
-
-  -- How often the tab playing is asked what it plays, in seconds.
-  static mediaEvery: float = 1.5
-
-  -- What the page plays: STATE, TITLE, ARTIST, PREVIOUS, NEXT, tabs
-  -- between, or "" for nothing. The title and artist are the page's own
-  -- (its media session, as YouTube's), else its title and its site. A
-  -- muted video (a preview played on hover) is not playing.
-  static mediaScript: string = "(function(){var all=document.querySelectorAll('video,audio');var m=null;for(var i=0;i<all.length;i++){if(!all[i].paused&&!all[i].muted){m=all[i];break}}if(!m){for(var j=0;j<all.length;j++){if(all[j].currentTime>0&&!all[j].muted){m=all[j];break}}}if(!m)return '';var s=navigator.mediaSession&&navigator.mediaSession.metadata;var c=function(x){return String(x||'').split(String.fromCharCode(9)).join(' ').trim()};var t=c(s&&s.title)||c(document.title);var a=c(s&&s.artist)||location.hostname.replace('www.','');var n=document.querySelector('.ytp-next-button');var nx=n&&n.offsetParent!==null?'1':'0';return [m.paused?'paused':'playing',t,a,'0',nx].join(String.fromCharCode(9))})()"
-  static toggleScript: string = "(function(){var all=document.querySelectorAll('video,audio');for(var i=0;i<all.length;i++){if(!all[i].paused&&!all[i].muted){all[i].pause();return}}for(var j=0;j<all.length;j++){if(all[j].currentTime>0){all[j].play();return}}})()"
-  static nextScript: string = "(function(){var n=document.querySelector('.ytp-next-button');if(n)n.click()})()"
-
-  -- Each turn: the tab that plays sound found, and asked what it plays
-  -- every `mediaEvery`; a tab closed says nothing plays any more.
-  local fn followMedia() -> nil
-    local now = Os.clock()
-    if now - self.mediaAt < Browser.mediaEvery then
-      return
-    end
-    self.mediaAt = now
-    for tab in self.tabs do
-      if tab.page != nil and tab.page!.playingAudio then
-        self.mediaTab = tab
-      end
-    end
-    local tab = self.mediaTab
-    if tab == nil then
-      return
-    end
-    if tab!.page == nil or self.indexOf(tab!) == 0 then
-      self.mediaTab = nil
-      self.tellMedia("", "", "", false, false)
-      return
-    end
-    tab!.page!.ask("media", Browser.mediaScript)
-  end
-
-  local fn mediaHeard(tab: Tab, parts: table<string>) -> nil
-    if tab != self.mediaTab then
-      return
-    end
-    if #parts < 7 or (parts[3] ?? "") == "" then
-      self.mediaTab = nil
-      self.tellMedia("", "", "", false, false)
-      return
-    end
-    self.tellMedia(parts[4], parts[5], parts[3], parts[6] == "1", parts[7] == "1")
-  end
-
-  local fn tellMedia(title: string, artist: string, state: string, previous: boolean, next: boolean) -> nil
-    local said = state .. "\t" .. title .. "\t" .. artist .. "\t" .. tostring(previous) .. tostring(next)
-    if said == self.mediaSaid then
-      return
-    end
-    self.mediaSaid = said
-    WmApp.playing(title, artist, state, previous, next, fn(button: string)
-      self.pressMedia(button)
-    end)
-  end
-
-  -- A button of Now Playing pressed, or a media key: done in the page,
-  -- and the page asked again at once.
-  fn pressMedia(button: string) -> nil
-    local tab = self.mediaTab
-    if tab == nil or tab!.page == nil then
-      return
-    end
-    if button == "playpause" then
-      tab!.page!.run(Browser.toggleScript)
-    elseif button == "next" then
-      tab!.page!.run(Browser.nextScript)
-    end
-    self.mediaAt = 0.0
-  end
 
   fn indexOf(tab: Tab) -> integer
     for i = 1, #self.tabs do
@@ -896,26 +580,13 @@ export class Browser
   -- ---------------------------------------------------------------------
 
   fn saveSession() -> nil
-    local rows: table<table<string>> = {{"shown", tostring(self.current)}}
-    for tab in self.tabs do
-      Table.insert(rows, {"tab", tab.address, tab.title})
-    end
-    Kept.write("session.tsv", rows)
+    Tab.save(self.tabs, self.current)
     self.history.save()
   end
 
   local fn restore() -> nil
-    local shown = 1
-    for row in Kept.read("session.tsv") do
-      if row[1] == "shown" then
-        shown = ((row[2] ?? "1") as integer?) ?? 1
-      elseif row[1] == "tab" then
-        Table.insert(self.tabs, Tab(row[2] ?? "", row[3] ?? ""))
-      end
-    end
-    if #self.tabs == 0 then
-      Table.insert(self.tabs, Tab())
-    end
-    self.current = Math.max(1, Math.min(shown, #self.tabs))
+    local tabs, shown = Tab.restore()
+    self.tabs = tabs
+    self.current = shown
   end
 end

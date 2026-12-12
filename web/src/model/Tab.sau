@@ -4,6 +4,7 @@
 
 import shine
 import webengine
+from Kept import Kept
 
 export class Tab
   -- Stays the tab's while others come and go: views are keyed by it.
@@ -82,5 +83,46 @@ export class Tab
   fn close() -> nil
     self.page = nil
     self.picture = nil
+  end
+
+  -- The tabs open and the one shown, kept for when Web is opened again.
+  static fn save(tabs: table<Tab>, current: integer) -> nil
+    local rows: table<table<string>> = {{"shown", tostring(current)}}
+    for tab in tabs do
+      Table.insert(rows, {"tab", tab.address, tab.title})
+    end
+    Kept.write("session.tsv", rows)
+  end
+
+  -- The tabs kept, and the one that was shown; one new tab where none
+  -- were.
+  static fn restore() -> (table<Tab>, integer)
+    local tabs: table<Tab> = {}
+    local shown = 1
+    for row in Kept.read("session.tsv") do
+      if row[1] == "shown" then
+        shown = ((row[2] ?? "1") as integer?) ?? 1
+      elseif row[1] == "tab" then
+        Table.insert(tabs, Tab(row[2] ?? "", row[3] ?? ""))
+      end
+    end
+    if #tabs == 0 then
+      Table.insert(tabs, Tab())
+    end
+    return tabs, Math.max(1, Math.min(shown, #tabs))
+  end
+
+  -- Its page stopped: for `why` ("memory" or anything else), said in
+  -- its place until it is loaded again.
+  fn crash(why: string) -> nil
+    if why == "memory" then
+      self.crashed = "This webpage was reloaded because it used too much memory."
+    else
+      self.crashed = "A problem repeatedly occurred on this webpage."
+    end
+    self.picture = nil
+    self.typing = false
+    self.box = false
+    self.keyed = false
   end
 end

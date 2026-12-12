@@ -5,6 +5,8 @@ export from AppearancePane import *
 export from AccessibilityPane import *
 export from WallpaperPane import *
 export from KeyboardPane import *
+export from TouchKeyEditor import *
+export from TouchPreview import *
 export from TouchKeyboardPane import *
 export from MousePane import *
 export from StoragePane import *

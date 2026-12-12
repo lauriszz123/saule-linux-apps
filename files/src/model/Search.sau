@@ -1,0 +1,37 @@
+-- A search: what holds the words in its name, in a folder and the
+-- folders under it.
+
+from "fileskit" import Entry, Folder
+
+export class Search
+  -- How far a search looks: folders read, and things found.
+  static folders: integer = 300
+  static found: integer = 200
+
+  -- What holds `wanted` in its name, in `first` (what this folder holds)
+  -- and the folders under it, the nearest first, as far as
+  -- `searchFolders` and `searchFound` go.
+  static fn under(first: table<Entry>, wanted: string, hidden: boolean) -> table<Entry>
+    local found: table<Entry> = {}
+    local queue: table<table<Entry>> = {first}
+    local read = 0
+    local at = 1
+    while at <= #queue and #found < Search.found do
+      local level = queue[at]!
+      at += 1
+      for entry in level do
+        if #found < Search.found and String.contains(entry.folded, wanted) then
+          Table.insert(found, entry)
+        end
+        if entry.folder and read < Search.folders then
+          read += 1
+          local inside = Folder.list(entry.path, hidden, false)
+          if inside != nil then
+            Table.insert(queue, inside!)
+          end
+        end
+      end
+    end
+    return found
+  end
+end

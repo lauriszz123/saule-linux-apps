@@ -7,4 +7,8 @@ export from History import *
 export from Favorites import *
 export from Tab import *
 export from FileDownload import *
+export from Engine import *
+export from PageAsks import *
+export from Pointers import *
+export from NowPlaying import *
 export from Browser import *

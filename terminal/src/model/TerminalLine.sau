@@ -1,0 +1,138 @@
+-- A line of the terminal's screen: its cells, each a character and how
+-- it is drawn, and the runs of cells drawn alike.
+--
+-- A cell's look is one number: its foreground colour (0 to 255, or 256
+-- for the terminal's own), its background the same, and its style, as
+-- `fg + bg * 512 + style * 262144` (`Style`). One number a cell, so a
+-- line is two plain tables and scrolling copies nothing.
+
+export class Style
+  static bold: integer = 1
+  static inverse: integer = 2
+  static underline: integer = 4
+  static dim: integer = 8
+
+  -- The look of a cell nothing has been written in.
+  static plain: integer = 256 + 256 * 512
+
+  static fn pack(fg: integer, bg: integer, style: integer) -> integer
+    return fg + bg * 512 + style * 262144
+  end
+
+  static fn fg(look: integer) -> integer
+    return look % 512
+  end
+
+  static fn bg(look: integer) -> integer
+    return Math.floor(look / 512) % 512
+  end
+
+  static fn style(look: integer) -> integer
+    return Math.floor(look / 262144)
+  end
+
+  static fn has(look: integer, flag: integer) -> boolean
+    return Math.floor(Style.style(look) / flag) % 2 == 1
+  end
+end
+
+-- A stretch of a line drawn alike: where it starts, its characters, and
+-- its look.
+export class Run
+  column: integer
+  -- How many cells it covers.
+  cells: integer
+  text: string
+  look: integer
+  -- Nothing but spaces: only its background is drawn.
+  blank: boolean
+
+  fn init(
+    column: integer,
+    cells: integer,
+    text: string,
+    look: integer,
+    blank: boolean
+  )
+    self.column = column
+    self.cells = cells
+    self.text = text
+    self.look = look
+    self.blank = blank
+  end
+end
+
+export class Line
+  chars: table<string>
+  looks: table<integer>
+
+  -- The line as runs, worked out when it is first drawn and kept until
+  -- it changes: most lines on the screen are the same from one frame
+  -- to the next.
+  runs: table<Run>?
+
+  fn init(columns: integer, look: integer)
+    local chars: table<string> = {}
+    local looks: table<integer> = {}
+    for i = 1, columns do
+      chars[i] = " "
+      looks[i] = look
+    end
+    self.chars = chars
+    self.looks = looks
+    self.runs = nil
+  end
+
+  -- Make the line `columns` wide: cut short, or filled out with blanks.
+  fn fit(columns: integer) -> nil
+    while #self.chars > columns do
+      Table.remove(self.chars)
+      Table.remove(self.looks)
+    end
+    while #self.chars < columns do
+      Table.insert(self.chars, " ")
+      Table.insert(self.looks, Style.plain)
+    end
+    self.runs = nil
+  end
+
+  -- The line's text, without the blanks at its end.
+  fn text() -> string
+    local last = #self.chars
+    while last > 0 and self.chars[last] == " " do
+      last -= 1
+    end
+    if last == 0 then
+      return ""
+    end
+    return Table.concat(self.chars, "", 1, last)
+  end
+
+  fn drawn() -> table<Run>
+    if self.runs != nil then
+      return self.runs!
+    end
+    local runs: table<Run> = {}
+    local count = #self.chars
+    local start = 1
+    while start <= count do
+      local look = self.looks[start]
+      local finish = start
+      local blank = self.chars[start] == " "
+      while finish < count and self.looks[finish + 1] == look do
+        finish += 1
+        if self.chars[finish] != " " then
+          blank = false
+        end
+      end
+      local text = ""
+      if not blank then
+        text = Table.concat(self.chars, "", start, finish)
+      end
+      Table.insert(runs, Run(start - 1, finish - start + 1, text, look, blank))
+      start = finish + 1
+    end
+    self.runs = runs
+    return runs
+  end
+end

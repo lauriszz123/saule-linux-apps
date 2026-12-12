@@ -1,0 +1,51 @@
+-- What a page asks of the person: a question to answer, a list to
+-- choose from. The window shows them over the page (`QuestionSheet`).
+
+-- A page's question: an alert, a yes or no, a line to type, or whether
+-- to leave a page with changes.
+export class PageQuestion
+  kind: string
+  message: string
+  text: string
+
+  fn init(kind: string, message: string, text: string)
+    self.kind = kind
+    self.message = message
+    self.text = text
+  end
+end
+
+-- A page's list to choose from (an HTML `<select>`), under the box it
+-- was opened from, in the page's points.
+export class PageChoices
+  x: float
+  y: float
+  width: float
+  height: float
+  -- Each item's label after its kind: "h" a group's heading, "d" off,
+  -- "s" the one chosen, "-" any other.
+  items: table<string>
+
+  fn init(x: float, y: float, width: float, height: float, items: table<string>)
+    self.x = x
+    self.y = y
+    self.width = width
+    self.height = height
+    self.items = items
+  end
+
+  -- Out of what the engine said: X, Y, WIDTH, HEIGHT, then the items.
+  static fn of(parts: table<string>) -> PageChoices
+    local items: table<string> = {}
+    for i = 6, #parts do
+      Table.insert(items, parts[i])
+    end
+    return PageChoices(
+      (parts[2] as float?) ?? 0.0,
+      (parts[3] as float?) ?? 0.0,
+      (parts[4] as float?) ?? 0.0,
+      (parts[5] as float?) ?? 0.0,
+      items
+    )
+  end
+end

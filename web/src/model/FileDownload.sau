@@ -58,4 +58,62 @@ export class FileDownload
     local tenths = Math.floor(n * 10.0 + 0.5)
     return tostring(Math.floor((tenths as float) / 10.0)) .. "." .. tostring(tenths % 10)
   end
+
+  -- The download in `list` the engine numbered `id`: a new one, at the
+  -- top of the list, the first time it is heard of.
+  static fn of(list: table<FileDownload>, id: integer) -> FileDownload
+    for download in list do
+      if download.id == id then
+        return download
+      end
+    end
+    local made = FileDownload(id)
+    Table.insert(list, made, 1)
+    return made
+  end
+
+  -- What the engine said of a download, its fields: how far it has
+  -- come, that it is there, or that it failed. What to say of it, or "".
+  static fn heard(list: table<FileDownload>, parts: table<string>) -> string
+    local what = parts[1] ?? ""
+    if what == "downloading" then
+      local download = FileDownload.of(list, (parts[2] as integer?) ?? 0)
+      download.done = (parts[3] as float?) ?? 0.0
+      download.received = (parts[4] as float?) ?? 0.0
+      download.total = (parts[5] as float?) ?? 0.0
+      if (parts[6] ?? "") != "" then
+        download.name = parts[6]!
+      end
+    elseif what == "downloaded" then
+      local path = parts[2] ?? ""
+      local name = String.split(path, "/")
+      local download = FileDownload.of(list, (parts[3] as integer?) ?? 0)
+      download.path = path
+      download.name = name[#name] ?? path
+      download.done = 1.0
+      download.state = "done"
+    elseif what == "download-failed" then
+      local download = FileDownload.of(list, (parts[3] as integer?) ?? 0)
+      download.state = "failed"
+      return "“" .. download.name .. "” couldn’t be downloaded."
+    end
+    return ""
+  end
+
+  -- How far the downloads still going have come together, 0 to 1; -1
+  -- with none going.
+  static fn progress(list: table<FileDownload>) -> float
+    local done = 0.0
+    local going = 0
+    for download in list do
+      if download.state == "going" then
+        done += download.done
+        going += 1
+      end
+    end
+    if going == 0 then
+      return -1.0
+    end
+    return done / (going as float)
+  end
 end

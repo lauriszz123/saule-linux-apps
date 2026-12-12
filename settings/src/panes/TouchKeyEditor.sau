@@ -1,0 +1,226 @@
+-- What the touch keyboard's editor keeps while a layout is open, and
+-- the rows that change the key chosen in it: what it shows, what it does,
+-- how wide it is, its accents.
+
+import shine
+from uikit import *
+from "wmapi" import SystemLook, TouchLayout, TouchLayouts, TouchSettings, TouchKey, TouchRow, TouchPage, TouchFrame
+from theme import Style
+from views import BackLink, Field, Group, PaneTitle, Row, RowButton, Said, SliderControl
+
+export class TouchKeyEditor
+  -- The layout being edited, a copy, and the name it was opened with;
+  -- the page shown, and the key chosen in it (its row and place, a pad's
+  -- by place alone).
+  static editing: TouchLayout? = nil
+  static editingName: string = ""
+  static page: string = ""
+  static row: integer = 0
+  static index: integer = 0
+
+  -- What a key's action can be, and what each is called.
+  static kinds: table<string> = {"text", "key", "keys", "macro", "special"}
+  static kindNames: table<string> = {"Character", "Key", "Shortcut", "Sequence", "Special"}
+
+  -- The keys a key can press, by the names the apps get.
+  static keyNames: table<string> = {
+    "escape", "return", "tab", "backspace", "delete", "insert", "space",
+    "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
+    "lshift", "lctrl", "lalt", "lwin",
+    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12",
+    "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
+    "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z",
+    "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+  }
+
+  -- What a key's action is called in the editor: its kind, the
+  -- keyboard's own all "special".
+  static fn kindOf(key: TouchKey) -> string
+    local kind = key.kind()
+    match kind
+      case "text" then return kind
+      case "key" then return kind
+      case "keys" then return kind
+      case "macro" then return kind
+      case "dpad" then return kind
+      case _ then return "special"
+    end
+  end
+
+  -- The keyboard's own actions, and what each is called.
+  static fn specials(layout: TouchLayout) -> table<table<string>>
+    local out: table<table<string>> = {
+      {"shift", "Shift"},
+      {"next", "Next Layout"},
+      {"hide", "Hide Keyboard"},
+      {"mod:ctrl", "Control"},
+      {"mod:alt", "Option (Alt)"},
+      {"mod:super", "Super"},
+    }
+    for p in layout.pages do
+      Table.insert(out, {"page:" .. p.name, "Page: " .. p.name})
+    end
+    return out
+  end
+
+  static fn rows(layout: TouchLayout, page: TouchPage, key: TouchKey, again: Action) -> table<View>
+    local rows: table<View> = {}
+    local kind = TouchKeyEditor.kindOf(key)
+    local value = key.value()
+    Table.insert(rows, Row("Label", Field(key.label, "Label", fn(text: string)
+      key.label = text
+      again()
+    end, wide: 180.0, key: "label")))
+
+    local kinds = TouchKeyEditor.kinds
+    local kindNames = TouchKeyEditor.kindNames
+    if layout.pad() then
+      kinds = {"key", "keys", "macro", "dpad", "special"}
+      kindNames = {"Key", "Keys", "Sequence", "Arrows", "Special"}
+    end
+    Table.insert(rows, Row("Action", Segmented(kinds, kindNames, kind, fn(chosen: string)
+      match chosen
+        case "text" then key.action = "text:" .. key.label
+        case "key" then key.action = "key:space"
+        case "keys" then key.action = "keys:lctrl+c"
+        case "macro" then key.action = "macro:text:" .. key.label
+        case "dpad" then key.action = "dpad:up,down,left,right"
+        case _ then key.action = "next"
+      end
+      again()
+    end)))
+
+    match kind
+      case "text" then
+        Table.insert(rows, Row("Types", Field(value, "Character", fn(text: string)
+          key.action = "text:" .. text
+          again()
+        end, wide: 180.0, key: "types")))
+        Table.insert(rows, Row("With Shift", Field(key.shifted, "Automatic", fn(text: string)
+          key.shifted = text
+          again()
+        end, wide: 180.0, key: "shifted")))
+        Table.insert(rows, Row("When Held", Field(key.more, "Accents, separated by spaces", fn(text: string)
+          key.more = text
+          again()
+        end, wide: 180.0, key: "more")))
+      case "key" then
+        Table.insert(rows, Row("Presses", Picker(value: value, options: TouchKeyEditor.keyNames, width: 180.0, onChanged: fn(name: string)
+          key.action = "key:" .. name
+          again()
+        end)))
+      case "keys" then
+        Table.insert(rows, Row("Presses", Field(value, "lctrl+c", fn(text: string)
+          key.action = "keys:" .. String.lower(String.trim(text))
+          again()
+        end, wide: 180.0, key: "keys")))
+      case "macro" then
+        Table.insert(rows, Row("Steps", Field(value, "text:Hi, key:return", fn(text: string)
+          key.action = "macro:" .. text
+          again()
+        end, wide: 220.0, key: "macro")))
+      case "dpad" then
+        Table.insert(rows, Row("Up, Down, Left, Right", Field(value, "up,down,left,right", fn(text: string)
+          key.action = "dpad:" .. String.lower(String.trim(text))
+          again()
+        end, wide: 180.0, key: "dpad")))
+      case _ then
+        local specials = TouchKeyEditor.specials(layout)
+        local titles: table<string> = {}
+        local current = ""
+        for pair in specials do
+          Table.insert(titles, pair[2]!)
+          if pair[1]! == key.action then
+            current = pair[2]!
+          end
+        end
+        Table.insert(rows, Row("Does", Picker(value: current, options: titles, width: 180.0, onChanged: fn(title: string)
+          for pair in specials do
+            if pair[2]! == title then
+              key.action = pair[1]!
+            end
+          end
+          again()
+        end)))
+    end
+    if kind == "keys" then
+      Table.insert(rows, Said.note("Key names joined with +, such as lctrl+lshift+t."))
+    elseif kind == "macro" then
+      Table.insert(rows, Said.note("Steps separated by commas: text:…, key:…, keys:…+…, wait:milliseconds."))
+    end
+
+    if layout.pad() then
+      Table.insert(rows, Row("Across", SliderControl(key.x * 100.0, 0.0, 100.0, 1.0, "%", fn(v: float)
+        key.x = v / 100.0
+        again()
+      end)))
+      Table.insert(rows, Row("Down", SliderControl(key.y * 100.0, 0.0, 100.0, 1.0, "%", fn(v: float)
+        key.y = v / 100.0
+        again()
+      end)))
+      Table.insert(rows, Row("Size", SliderControl(key.size * 100.0, 4.0, 50.0, 1.0, "%", fn(v: float)
+        key.size = v / 100.0
+        again()
+      end)))
+      Table.insert(rows, Row("Round", Toggle(value: key.round, onChanged: fn(yes: boolean)
+        key.round = yes
+        again()
+      end)))
+      if not key.round then
+        Table.insert(rows, Row("Width", SliderControl(key.width, 0.5, 4.0, 0.1, "×", fn(v: float)
+          key.width = v
+          again()
+        end, format: "%.1f")))
+      end
+      Table.insert(rows, Row("", RowButton("Delete Button", fn()
+        Table.remove(page.keys, TouchKeyEditor.index)
+        TouchKeyEditor.index = 0
+        again()
+      end)))
+      return rows
+    end
+
+    Table.insert(rows, Row("Width", SliderControl(key.width, 0.5, 8.0, 0.1, "×", fn(v: float)
+      key.width = v
+      again()
+    end, format: "%.1f")))
+    local row = page.rows[TouchKeyEditor.row]!
+    local at = TouchKeyEditor.index
+    Table.insert(rows, Row("", HStack(spacing: 8.0) do
+      show(RowButton("◀︎", fn()
+        if at > 1 then
+          local other = row.keys[at - 1]!
+          row.keys[at - 1] = key
+          row.keys[at] = other
+          TouchKeyEditor.index = at - 1
+          again()
+        end
+      end))
+      show(RowButton("▶︎", fn()
+        if at < #row.keys then
+          local other = row.keys[at + 1]!
+          row.keys[at + 1] = key
+          row.keys[at] = other
+          TouchKeyEditor.index = at + 1
+          again()
+        end
+      end))
+      show(RowButton("Add Key", fn()
+        local made = TouchKey("a", "text:a")
+        Table.insert(row.keys, made, at + 1)
+        TouchKeyEditor.index = at + 1
+        again()
+      end))
+      show(RowButton("Delete Key", fn()
+        Table.remove(row.keys, at)
+        if #row.keys == 0 then
+          Table.remove(page.rows, TouchKeyEditor.row)
+          TouchKeyEditor.row = 0
+        end
+        TouchKeyEditor.index = 0
+        again()
+      end))
+    end))
+    return rows
+  end
+end

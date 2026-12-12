@@ -1,0 +1,66 @@
+-- The pointers pages ask for, by the names Shine has for them.
+
+export class Pointers
+  -- The pointer a page asks for by its CSS name, as Shine names them
+  -- ("none" hides it): the arrow for any it has no picture of.
+  static fn named(css: string) -> string
+    match css
+      case "pointer" then
+        return "pointer"
+      case "text" then
+        return "ibeam"
+      case "vertical-text" then
+        return "ibeam"
+      case "crosshair" then
+        return "crosshair"
+      case "cell" then
+        return "crosshair"
+      case "grab" then
+        return "hand"
+      case "grabbing" then
+        return "grab"
+      case "move" then
+        return "resizeall"
+      case "all-scroll" then
+        return "resizeall"
+      -- Hidden: a video full screen hides it while the pointer rests.
+      case "none" then
+        return "none"
+      case _ then
+        if #css > 7 and String.sub(css, #css - 6, #css) == "-resize" then
+          return Pointers.resize(String.sub(css, 1, #css - 7))
+        end
+        return "arrow"
+    end
+  end
+
+  -- A resize pointer by the edge or edges it names (`ew`, `n`, `nwse`).
+  static fn resize(edges: string) -> string
+    match edges
+      case "ew" then
+        return "resizeleftright"
+      case "e" then
+        return "resizeleftright"
+      case "w" then
+        return "resizeleftright"
+      case "col" then
+        return "resizeleftright"
+      case "ns" then
+        return "resizeupdown"
+      case "n" then
+        return "resizeupdown"
+      case "s" then
+        return "resizeupdown"
+      case "row" then
+        return "resizeupdown"
+      case "nwse" then
+        return "resizenwse"
+      case "nw" then
+        return "resizenwse"
+      case "se" then
+        return "resizenwse"
+      case _ then
+        return "resizenesw"
+    end
+  end
+end

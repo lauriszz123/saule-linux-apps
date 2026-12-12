@@ -1,0 +1,226 @@
+-- What the window lists and which of it is picked: the folder's things
+-- in order, the one chosen (the one the keys move from), and the others
+-- picked with it. `Browser` is this, and what reads the folder and acts
+-- on what is picked.
+
+from "fileskit" import Entry
+
+export class Picking
+  -- Everything in the folder, as it is listed: in order, without what
+  -- the search leaves out.
+  entries: table<Entry>
+  -- The path of the one chosen, or "": the one the keys move from, and
+  -- the one shown as the last picked.
+  chosen: string
+  -- Everything picked, by path (true): the one chosen and, picked with
+  -- Ctrl or Shift held, or tapped in Select on a tablet, others with it.
+  -- What is copied, cut, duplicated or thrown away is all of them.
+  picked: table<string, boolean>
+  -- Where a Shift pick runs from: the one picked last without Shift.
+  anchor: string
+  -- A tablet's Select, as iPadOS Files has it: a tap picks or unpicks,
+  -- and opens nothing.
+  selecting: boolean
+
+  fn init()
+    self.entries = {}
+    self.chosen = ""
+    self.picked = {}
+    self.anchor = ""
+    self.selecting = false
+  end
+
+  -- `shown` listed now: what is no longer listed is no longer picked,
+  -- and the one chosen, gone, is the last of those still picked.
+  fn list(shown: table<Entry>) -> nil
+    self.entries = shown
+    local still: table<string, boolean> = {}
+    for entry in shown do
+      if self.picked[entry.path] == true then
+        still[entry.path] = true
+      end
+    end
+    self.picked = still
+    if self.entry(self.chosen) == nil then
+      self.chosen = ""
+      local rest = self.pickedPaths()
+      if #rest > 0 then
+        self.chosen = rest[#rest]
+      end
+    end
+  end
+
+  fn entry(path: string) -> Entry?
+    if path == "" then
+      return nil
+    end
+    for entry in self.entries do
+      if entry.path == path then
+        return entry
+      end
+    end
+    return nil
+  end
+
+  -- Where the one chosen is in `entries`, from 1; 0 with none chosen.
+  fn chosenAt() -> integer
+    if self.chosen == "" then
+      return 0
+    end
+    for i = 1, #self.entries do
+      if self.entries[i].path == self.chosen then
+        return i
+      end
+    end
+    return 0
+  end
+
+  -- Choose the one `step` places after the one chosen (before, when
+  -- negative); with none chosen, the first or the last. With `extend`
+  -- (Shift held), everything from the anchor to it is picked.
+  fn chooseBy(step: integer, extend: boolean = false) -> nil
+    local count = #self.entries
+    if count == 0 then
+      return
+    end
+    local at = 0
+    for i = 1, count do
+      if self.entries[i].path == self.chosen then
+        at = i
+      end
+    end
+    if at == 0 then
+      if step > 0 then
+        at = 1
+      else
+        at = count
+      end
+    else
+      at = Math.clamp(at + step, 1, count)
+    end
+    if extend then
+      self.extendTo(self.entries[at].path)
+    else
+      self.choose(self.entries[at].path)
+    end
+  end
+
+  -- `path` alone picked and chosen ("" for nothing).
+  fn choose(path: string) -> nil
+    self.chosen = path
+    self.anchor = path
+    self.picked = {}
+    if path != "" then
+      self.picked[path] = true
+    end
+  end
+
+  fn isPicked(path: string) -> boolean
+    return self.picked[path] == true
+  end
+
+  -- `path` picked as well, or no longer (a click with Ctrl held, a tap in
+  -- Select).
+  fn toggle(path: string) -> nil
+    self.anchor = path
+    if self.isPicked(path) then
+      self.picked[path] = false
+      if self.chosen == path then
+        self.chosen = ""
+        local rest = self.pickedPaths()
+        if #rest > 0 then
+          self.chosen = rest[#rest]
+        end
+      end
+      return
+    end
+    self.picked[path] = true
+    self.chosen = path
+  end
+
+  -- Everything from the anchor to `path` picked, and nothing else (a
+  -- click with Shift held).
+  fn extendTo(path: string) -> nil
+    local first = self.indexOf(self.anchor)
+    local last = self.indexOf(path)
+    if first == 0 or last == 0 then
+      self.choose(path)
+      return
+    end
+    self.picked = {}
+    for i = Math.min(first, last), Math.max(first, last) do
+      self.picked[self.entries[i].path] = true
+    end
+    self.chosen = path
+  end
+
+  -- Everything listed picked (Ctrl+A, Select All).
+  fn pickAll() -> nil
+    self.picked = {}
+    for entry in self.entries do
+      self.picked[entry.path] = true
+    end
+    if self.chosen == "" and #self.entries > 0 then
+      self.chosen = self.entries[1].path
+      self.anchor = self.chosen
+    end
+  end
+
+  -- What is picked, in the order listed.
+  fn pickedPaths() -> table<string>
+    local out: table<string> = {}
+    for entry in self.entries do
+      if self.picked[entry.path] == true then
+        Table.insert(out, entry.path)
+      end
+    end
+    return out
+  end
+
+  -- Where `path` is in `entries`, from 1; 0 where it is not.
+  fn indexOf(path: string) -> integer
+    if path == "" then
+      return 0
+    end
+    for i = 1, #self.entries do
+      if self.entries[i].path == path then
+        return i
+      end
+    end
+    return 0
+  end
+
+  -- Into Select on a tablet, or out of it (nothing picked then).
+  fn setSelecting(on: boolean) -> nil
+    self.selecting = on
+    self.choose("")
+  end
+
+  -- Choose the first whose name starts with `letters`.
+  fn chooseStarting(letters: string) -> nil
+    local wanted = String.lower(letters)
+    for entry in self.entries do
+      if String.starts(String.lower(entry.name), wanted) then
+        self.choose(entry.path)
+        return
+      end
+    end
+  end
+
+  -- What is to be chosen once `paths` are gone: the first after them
+  -- not among them, else the last before them, as a Mac's Finder does.
+  fn nextAfter(paths: table<string>) -> string
+    local last = self.indexOf(paths[#paths])
+    for i = last + 1, #self.entries do
+      if not self.isPicked(self.entries[i].path) then
+        return self.entries[i].path
+      end
+    end
+    for i = last - 1, 1, -1 do
+      if not self.isPicked(self.entries[i].path) then
+        return self.entries[i].path
+      end
+    end
+    return ""
+  end
+end

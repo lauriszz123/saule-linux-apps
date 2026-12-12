@@ -1,0 +1,140 @@
+-- The work behind Copy, Paste, Duplicate, Move to Trash and Undo: the
+-- files themselves moved, copied and thrown away, and what was done
+-- kept as pairs, each where it is now and where it was ("" for a copy,
+-- which Undo throws away).
+
+import shine
+from "fileskit" import FileOps, Folder
+
+export class Carry
+  -- What a paste would put here: what was copied or cut in this window,
+  -- or, where the clipboard has been given something else since, the
+  -- files it names (copied from another window), a whole path a line.
+  static fn toPaste(carried: table<string>) -> table<string>
+    local text = Clipboard.get()
+    if text == "" or text == String.join("\n", carried) then
+      return carried
+    end
+    local named: table<string> = {}
+    for line in String.split(text, "\n") do
+      local path = String.trim(line)
+      if path != "" then
+        if not String.starts(path, "/") or not Os.exists(path) then
+          return carried
+        end
+        Table.insert(named, path)
+      end
+    end
+    return named
+  end
+
+  -- `paths` copied into `folder`, or moved there. What went wrong
+  -- first, or ""; and what was done.
+  static fn put(paths: table<string>, folder: string, moving: boolean) -> (string, table<table<string>>)
+    local problem = ""
+    local gone = 0
+    local done: table<table<string>> = {}
+    for path in paths do
+      if not Os.exists(path) then
+        gone += 1
+      else
+        local said = ""
+        if moving then
+          said = FileOps.move(path, folder)
+          if FileOps.landed != "" then
+            Table.insert(done, {FileOps.landed, path})
+          end
+        else
+          said = FileOps.copy(path, folder)
+          if FileOps.landed != "" then
+            Table.insert(done, {FileOps.landed, ""})
+          end
+        end
+        if problem == "" then
+          problem = said
+        end
+      end
+    end
+    if problem == "" and gone > 0 then
+      if gone == #paths then
+        problem = "The copied items no longer exist."
+      else
+        problem = "Some of the copied items no longer exist."
+      end
+    end
+    return problem, done
+  end
+
+  -- A copy of each of `paths` beside it: "name copy".
+  static fn duplicate(paths: table<string>) -> (string, table<table<string>>)
+    local problem = ""
+    local done: table<table<string>> = {}
+    for path in paths do
+      local said = FileOps.duplicate(path)
+      if FileOps.landed != "" then
+        Table.insert(done, {FileOps.landed, ""})
+      end
+      if problem == "" then
+        problem = said
+      end
+    end
+    return problem, done
+  end
+
+  -- Each of `paths` thrown away.
+  static fn trash(paths: table<string>) -> (string, table<table<string>>)
+    local problem = ""
+    local done: table<table<string>> = {}
+    for path in paths do
+      local said = FileOps.trash(path)
+      if FileOps.landed != "" then
+        Table.insert(done, {FileOps.landed, path})
+      end
+      if problem == "" then
+        problem = said
+      end
+    end
+    return problem, done
+  end
+
+  -- What was done, said as `verb` ("Moved", "Copied"): “name” or "3
+  -- items", then `where`.
+  static fn said(done: table<table<string>>, verb: string, where: string) -> string
+    -- Named as it was: in the Trash it may have had to take another.
+    local first = done[1]!
+    local named = first[2]!
+    if named == "" then
+      named = first[1]!
+    end
+    local what = "“" .. Folder.nameOf(named) .. "”"
+    if #done > 1 then
+      what = tostring(#done) .. " items"
+    end
+    return verb .. " " .. what .. where
+  end
+
+  -- What was done taken back, the last first: each thing moved back
+  -- where it was, each copy thrown away. What went wrong first, or "".
+  static fn undo(done: table<table<string>>) -> string
+    local problem = ""
+    local i = #done
+    while i >= 1 do
+      local pair = done[i]!
+      local now = pair[1]!
+      local was = pair[2]!
+      if Os.exists(now) then
+        local said = ""
+        if was == "" then
+          said = FileOps.trash(now)
+        else
+          said = FileOps.moveTo(now, was)
+        end
+        if problem == "" then
+          problem = said
+        end
+      end
+      i -= 1
+    end
+    return problem
+  end
+end

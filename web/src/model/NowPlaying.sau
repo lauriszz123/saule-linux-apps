@@ -1,0 +1,103 @@
+-- Now Playing: the tab that last played sound, what it plays as the
+-- window manager's Now Playing shows it, and its buttons pressed in the
+-- page.
+
+from Tab import Tab
+from "wmapi" import WmApp
+
+export class NowPlaying
+  -- The tab that last played sound, when it was last asked what it
+  -- plays, and what was last said of it to the window manager.
+  local tab: Tab?
+  local at: float
+  local said: string
+
+  fn init()
+    self.tab = nil
+    self.at = 0.0
+    self.said = ""
+  end
+
+  -- How often the tab playing is asked what it plays, in seconds.
+  static every: float = 1.5
+
+  -- What the page plays: STATE, TITLE, ARTIST, PREVIOUS, NEXT, tabs
+  -- between, or "" for nothing. The title and artist are the page's own
+  -- (its media session, as YouTube's), else its title and its site. A
+  -- muted video (a preview played on hover) is not playing.
+  static script: string = "(function(){var all=document.querySelectorAll('video,audio');var m=null;for(var i=0;i<all.length;i++){if(!all[i].paused&&!all[i].muted){m=all[i];break}}if(!m){for(var j=0;j<all.length;j++){if(all[j].currentTime>0&&!all[j].muted){m=all[j];break}}}if(!m)return '';var s=navigator.mediaSession&&navigator.mediaSession.metadata;var c=function(x){return String(x||'').split(String.fromCharCode(9)).join(' ').trim()};var t=c(s&&s.title)||c(document.title);var a=c(s&&s.artist)||location.hostname.replace('www.','');var n=document.querySelector('.ytp-next-button');var nx=n&&n.offsetParent!==null?'1':'0';return [m.paused?'paused':'playing',t,a,'0',nx].join(String.fromCharCode(9))})()"
+  static toggleScript: string = "(function(){var all=document.querySelectorAll('video,audio');for(var i=0;i<all.length;i++){if(!all[i].paused&&!all[i].muted){all[i].pause();return}}for(var j=0;j<all.length;j++){if(all[j].currentTime>0){all[j].play();return}}})()"
+  static nextScript: string = "(function(){var n=document.querySelector('.ytp-next-button');if(n)n.click()})()"
+
+  -- Each turn: the tab that plays sound found, and asked what it plays
+  -- every `mediaEvery`; a tab closed says nothing plays any more.
+  fn follow(tabs: table<Tab>) -> nil
+    local now = Os.clock()
+    if now - self.at < NowPlaying.every then
+      return
+    end
+    self.at = now
+    for tab in tabs do
+      if tab.page != nil and tab.page!.playingAudio then
+        self.tab = tab
+      end
+    end
+    local tab = self.tab
+    if tab == nil then
+      return
+    end
+    if tab!.page == nil or not NowPlaying.has(tabs, tab!) then
+      self.tab = nil
+      self.tell("", "", "", false, false)
+      return
+    end
+    tab!.page!.ask("media", NowPlaying.script)
+  end
+
+  fn heard(tab: Tab, parts: table<string>) -> nil
+    if tab != self.tab then
+      return
+    end
+    if #parts < 7 or (parts[3] ?? "") == "" then
+      self.tab = nil
+      self.tell("", "", "", false, false)
+      return
+    end
+    self.tell(parts[4], parts[5], parts[3], parts[6] == "1", parts[7] == "1")
+  end
+
+  local fn tell(title: string, artist: string, state: string, previous: boolean, next: boolean) -> nil
+    local said = state .. "\t" .. title .. "\t" .. artist .. "\t" .. tostring(previous) .. tostring(next)
+    if said == self.said then
+      return
+    end
+    self.said = said
+    WmApp.playing(title, artist, state, previous, next, fn(button: string)
+      self.press(button)
+    end)
+  end
+
+  -- A button of Now Playing pressed, or a media key: done in the page,
+  -- and the page asked again at once.
+  fn press(button: string) -> nil
+    local tab = self.tab
+    if tab == nil or tab!.page == nil then
+      return
+    end
+    if button == "playpause" then
+      tab!.page!.run(NowPlaying.toggleScript)
+    elseif button == "next" then
+      tab!.page!.run(NowPlaying.nextScript)
+    end
+    self.at = 0.0
+  end
+
+  static local fn has(tabs: table<Tab>, tab: Tab) -> boolean
+    for each in tabs do
+      if each == tab then
+        return true
+      end
+    end
+    return false
+  end
+end

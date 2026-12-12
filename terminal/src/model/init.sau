@@ -3,6 +3,7 @@
 -- draws.
 
 export from Colours import *
+export from TerminalLine import *
 export from TerminalScreen import *
 export from Parser import *
 export from Keys import *
