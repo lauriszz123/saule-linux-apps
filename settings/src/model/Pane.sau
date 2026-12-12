@@ -90,9 +90,17 @@ export enum Pane
   -- Whether a search for `typed` finds the pane: every word typed is
   -- the start of a word of its name or of `words`.
   fn found(typed: string) -> boolean
-    local within = " " .. String.lower(self.title() .. " " .. self.words())
+    local known = String.split(String.lower("${self.title()} ${self.words()}"), " ")
+    local starts = fn(start: string) -> boolean
+      for word in known do
+        if String.starts(word, start) then
+          return true
+        end
+      end
+      return false
+    end
     for word in String.split(String.lower(String.trim(typed)), " ") do
-      if word != "" and String.find(within, " " .. word, 1, true) == nil then
+      if word != "" and not starts(word) then
         return false
       end
     end
