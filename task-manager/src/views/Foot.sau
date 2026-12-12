@@ -54,7 +54,7 @@ export class Foot
     for row in rows do
       Table.insert(all, row)
     end
-    return Foot.column(all, width, top: true)
+    return Foot.column(all, width)
   end
 
   -- How full something is, as a bar of parts, each a share 0 to 1 in its
