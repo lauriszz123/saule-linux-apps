@@ -189,7 +189,7 @@ export class TouchKeyboardPane extends View
       Table.insert(items, Said.note("A layout with this name already exists."))
     end
     local column = VStack(alignment: StackAlignment.Fill, spacing: 18.0, children: items)
-    return ScrollView(child: column.padding(insets: EdgeInsets.only(right: 8.0)))
+    return ScrollView(child: column.padding(insets: Style.scrollInset()))
   end
 
   static fn has(names: table<string>, name: string) -> boolean
@@ -412,7 +412,7 @@ export class TouchKeyboardPane extends View
     end
     Table.insert(items, buttons)
     local column = VStack(alignment: StackAlignment.Fill, spacing: 18.0, children: items)
-    return ScrollView(child: column.padding(insets: EdgeInsets.only(right: 8.0)))
+    return ScrollView(child: column.padding(insets: Style.scrollInset()))
   end
 
   -- The settings told of a layout renamed (or deleted, `to` "").

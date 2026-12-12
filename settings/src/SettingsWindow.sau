@@ -202,7 +202,7 @@ export class SettingsWindow extends View
     local strip = TitleStrip.on and not narrow
     PaneTitle.inStrip = strip
     local page: View = Focus(
-      child: Appear(pane, id: open.title()).padding(Style.padding),
+      child: Appear(pane, id: open.title()).padding(insets: EdgeInsets.only(left: Style.padding, right: Style.padding)),
       node: SettingsWindow.paneNode,
       tabStop: false
     )

@@ -97,7 +97,7 @@ export class StoragePane extends View
 
     local fill = StackAlignment.Fill
     local column = VStack(alignment: fill, spacing: 20.0, children: items)
-    local inset = EdgeInsets.only(left: 4.0, top: 4.0, right: 8.0, bottom: 12.0)
+    local inset = Style.scrollInset(left: 4.0)
     return ScrollView(child: column.padding(insets: inset))
   end
 

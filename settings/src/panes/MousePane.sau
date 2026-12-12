@@ -149,7 +149,7 @@ export class MousePane extends View
     end
     local fill = StackAlignment.Fill
     local column = VStack(alignment: fill, spacing: 18.0, children: groups)
-    local inset = EdgeInsets.only(right: 8.0)
+    local inset = Style.scrollInset()
     return ScrollView(child: column.padding(insets: inset))
   end
 

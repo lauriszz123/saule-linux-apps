@@ -199,7 +199,7 @@ export class KeyboardPane extends View
     end
     local fill = StackAlignment.Fill
     local column = VStack(alignment: fill, spacing: 18.0, children: groups)
-    local inset = EdgeInsets.only(right: 8.0)
+    local inset = Style.scrollInset()
     local scroll = ScrollView(child: column.padding(insets: inset))
     return KeyboardListener(onKeyDown: typed, child: scroll)
   end
