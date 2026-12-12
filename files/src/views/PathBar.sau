@@ -6,7 +6,7 @@
 --                                                12 items, 230 GB available
 
 from uikit import *
-from "fileskit" import Folder, Places, Said
+from "fileskit" import Archive, Folder, Places, Said
 from model import Browser
 from Look import Look
 from "wmapi" import SystemLook
@@ -42,6 +42,26 @@ export class PathBar extends View
       Table.insert(parts, said.lineLimit(1))
     end
 
+    -- An archive being unpacked: its name and how far along, and a way
+    -- to stop.
+    local unpacking = Archive.unpacking()
+    if unpacking != "" then
+      local share: float? = nil
+      if Archive.progress() >= 0.0 then
+        share = Archive.progress()
+      end
+      local named = Text("Opening “" .. Folder.nameOf(unpacking) .. "”").font(Look.smallSize).foregroundStyle(SystemLook.dimText)
+      Table.insert(parts, named.lineLimit(1))
+      Table.insert(parts, ProgressView(value: share, height: 4.0).frame(width: 90.0))
+      Table.insert(parts, GestureArea(
+        child: Icon(Icons.close, size: 12.0, color: SystemLook.dimText).padding(2.0),
+        onTap: fn()
+          Archive.cancel()
+          refresh()
+        end
+      ).accessibility(role: AccessRole.Button, label: "Stop"))
+    end
+
     Table.insert(parts, Spacer())
     local count = Said.items(#browser.entries)
     if browser.available >= 0 and wide and not browser.atComputer() then
@@ -55,7 +75,7 @@ export class PathBar extends View
       Table.insert(parts, counted.lineLimit(1))
     end
     -- Centred, as a Mac's status bar has it, unless something is said.
-    if self.notice == "" then
+    if self.notice == "" and unpacking == "" then
       Table.insert(parts, Spacer())
     end
 

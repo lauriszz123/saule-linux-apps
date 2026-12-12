@@ -8,7 +8,7 @@
 -- once.
 
 import shine
-from "fileskit" import Capacity, Entry, FileOps, Folder, Places, Room, SortBy, Way
+from "fileskit" import Archive, Capacity, Entry, FileOps, Folder, Places, Room, SortBy, Way
 from Apps import Apps
 
 export class Browser
@@ -233,6 +233,24 @@ export class Browser
       return
     end
     Room.ask(self.folder)
+  end
+
+  -- An archive being unpacked, once it is done: what it held shown and
+  -- chosen, or what went wrong said. True when it finished.
+  fn unpacked() -> boolean
+    local done = Archive.finished()
+    if done == nil then
+      return false
+    end
+    if done! != "" then
+      self.notice = done!
+      return true
+    end
+    if Folder.parent(Archive.landed) == self.folder then
+      self.reload()
+      self.choose(Archive.landed)
+    end
+    return true
   end
 
   -- Take the answer when it has come. True when it is a new one.
@@ -543,11 +561,16 @@ export class Browser
   end
 
   -- Open `entry`: a folder is gone into, an app's package (a `.deb` or
-  -- an AppImage) opens in the App Store to be installed, a text file
-  -- opens in the editor, and anything else has nothing here to open it.
+  -- an AppImage) opens in the App Store to be installed, an archive is
+  -- unpacked beside itself (`Archive`), a text file opens in the editor,
+  -- and anything else has nothing here to open it.
   fn open(entry: Entry) -> nil
     if entry.folder then
       self.go(entry.path)
+      return
+    end
+    if Archive.opens(entry.name) then
+      self.notice = Archive.unpack(entry.path)
       return
     end
     local lower = String.lower(entry.name)

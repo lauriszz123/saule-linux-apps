@@ -25,7 +25,7 @@
 
 import shine
 from uikit import *
-from "fileskit" import Drives, Places
+from "fileskit" import Archive, Drives, Places
 from model import Browser
 from Look import Look
 from PickBar import PickBar
@@ -148,6 +148,14 @@ export class FilesWindow extends View
 
     -- How much room the disk has, when the answer has come.
     if browser.measured() then
+      el.markNeedsBuild()
+    end
+
+    -- An archive being unpacked: its progress at the foot, and what it
+    -- held once it is done.
+    local unpacking = Archive.unpacking()
+    if browser.unpacked() or unpacking != "" or (bag.unpacking as string?) != unpacking then
+      bag.unpacking = unpacking
       el.markNeedsBuild()
     end
 

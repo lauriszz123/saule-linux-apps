@@ -16,5 +16,6 @@ export from Places import *
 export from Drives import *
 export from Said import *
 export from FileOps import *
+export from Archive import *
 export from FileIcon import *
 export from FilePanel import *

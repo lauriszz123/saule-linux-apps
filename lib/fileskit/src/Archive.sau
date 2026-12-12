@@ -1,0 +1,211 @@
+-- Archives opened as a Mac's Archive Utility opens them: unpacked beside
+-- the archive, not waited for, how far along it is told as it goes.
+--
+-- What the archive holds goes first into a hidden folder beside it. When
+-- that is done, a lone file or folder in it is put beside the archive
+-- under its own name; more than one stay together in a folder named after
+-- the archive. Either way under a name not yet taken (`FileOps.free`),
+-- and nothing is left half unpacked if it fails.
+--
+-- zip, 7z, rar and a lone compressed file (gz, bz2, xz, zst) are the
+-- system's 7-Zip, which says how far it has got; a tarball, compressed or
+-- not, is its `tar`, which does not.
+
+from Folder import Folder
+from FileOps import FileOps
+from Shell import Shell
+
+export class Archive
+  static local job: Process? = nil
+  static local output: string = ""
+  static local source: string = ""
+  static local holding: string = ""
+  static local share: float = -1.0
+
+  -- The archive being unpacked, "" with none.
+  static fn unpacking() -> string
+    return Archive.source
+  end
+
+  -- How far along it is, 0 to 1; below 0 where it cannot be told.
+  static fn progress() -> float
+    return Archive.share
+  end
+
+  -- What was unpacked last, once it was: the file or folder put beside
+  -- the archive.
+  static landed: string = ""
+
+  -- Whether `name` is an archive this can open.
+  static fn opens(name: string) -> boolean
+    return Archive.kind(name) != ""
+  end
+
+  -- How `name` is unpacked: "tar", "7z", or "" when it is not an archive.
+  static fn kind(name: string) -> string
+    local lower = String.lower(name)
+    for ending in {".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2", ".tbz", ".tar.xz", ".txz", ".tar.zst", ".tzst"} do
+      if String.ends(lower, ending) then
+        return "tar"
+      end
+    end
+    for ending in {".zip", ".7z", ".rar", ".gz", ".bz2", ".xz", ".zst"} do
+      if String.ends(lower, ending) then
+        return "7z"
+      end
+    end
+    return ""
+  end
+
+  -- What `name` is called without its archive ending: "Photos" for
+  -- "Photos.tar.gz".
+  static fn stem(name: string) -> string
+    local lower = String.lower(name)
+    for ending in {".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst", ".tgz", ".tbz2", ".tbz", ".txz", ".tzst", ".tar", ".zip", ".7z", ".rar", ".gz", ".bz2", ".xz", ".zst"} do
+      if String.ends(lower, ending) and String.len(name) > String.len(ending) then
+        return String.sub(name, 1, String.len(name) - String.len(ending))
+      end
+    end
+    return name
+  end
+
+  -- Start unpacking `path`. "" when it started, else why it could not.
+  static fn unpack(path: string) -> string
+    if Archive.source != "" then
+      return "Another archive is being opened."
+    end
+    local folder = Folder.parent(path)
+    local holding = Folder.join(folder, ".unpacking " .. Folder.nameOf(path))
+    if Shell.run("rm -rf -- " .. Shell.quote(holding)) != "" or not Os.mkdir(holding, true) then
+      return "“" .. Folder.nameOf(path) .. "” cannot be opened in this location."
+    end
+
+    local job: Process? = nil
+    if Archive.kind(path) == "tar" then
+      job = Os.spawn("tar", {"-xf", path, "-C", holding})
+    else
+      job = Os.spawn("7z", {"x", "-y", "-p-", "-bso0", "-bse1", "-bsp1", "-o" .. holding, "--", path})
+    end
+    if job == nil then
+      Shell.run("rm -rf -- " .. Shell.quote(holding))
+      return "No app is available to open “" .. Folder.nameOf(path) .. "”."
+    end
+
+    Archive.job = job
+    Archive.output = ""
+    Archive.source = path
+    Archive.holding = holding
+    Archive.share = -1.0
+    if Archive.kind(path) == "7z" then
+      Archive.share = 0.0
+    end
+    return ""
+  end
+
+  -- How it is going: nil while it still is; "" once it is done (what it
+  -- made in `landed`), else what went wrong.
+  static fn finished() -> string?
+    local job = Archive.job
+    if job == nil then
+      return nil
+    end
+    Archive.output ..= Bytes.toString(job!.read()) ?? ""
+    Archive.share = Archive.told(Archive.share)
+    local code = job!.poll()
+    if code == nil or not job!.atEof() then
+      return nil
+    end
+
+    local source = Archive.source
+    local holding = Archive.holding
+    local said = Archive.output
+    Archive.job = nil
+    Archive.source = ""
+    Archive.holding = ""
+    Archive.output = ""
+    Archive.share = -1.0
+
+    if code! != 0 then
+      Shell.run("rm -rf -- " .. Shell.quote(holding))
+      if String.contains(String.lower(said), "password") then
+        return "“" .. Folder.nameOf(source) .. "” is protected with a password."
+      end
+      return "“" .. Folder.nameOf(source) .. "” could not be opened."
+    end
+
+    -- A lone file or folder beside the archive; more, together in a
+    -- folder named after it.
+    local folder = Folder.parent(source)
+    local inside = Archive.names(holding)
+    local target = ""
+    local problem = ""
+    if #inside == 1 then
+      local only = inside[1]!
+      target = Folder.join(folder, FileOps.free(folder, only))
+      problem = Shell.run("mv -- " .. Shell.quote(Folder.join(holding, only)) .. " " .. Shell.quote(target))
+      Shell.run("rm -rf -- " .. Shell.quote(holding))
+    else
+      target = Folder.join(folder, FileOps.free(folder, Archive.stem(Folder.nameOf(source))))
+      problem = Shell.run("mv -- " .. Shell.quote(holding) .. " " .. Shell.quote(target))
+    end
+    if problem != "" then
+      Shell.run("rm -rf -- " .. Shell.quote(holding))
+      return problem
+    end
+    Archive.landed = target
+    return ""
+  end
+
+  -- Stop unpacking, and take away what was unpacked so far.
+  static fn cancel() -> nil
+    local job = Archive.job
+    if job != nil then
+      job!.kill()
+    end
+    if Archive.holding != "" then
+      Shell.run("rm -rf -- " .. Shell.quote(Archive.holding))
+    end
+    Archive.job = nil
+    Archive.source = ""
+    Archive.holding = ""
+    Archive.output = ""
+    Archive.share = -1.0
+  end
+
+  -- How far along 7-Zip last said it was ("  42% 3 - name"), or `was`.
+  static local fn told(was: float) -> float
+    if was < 0.0 then
+      return was
+    end
+    local last = was
+    for part in String.split(Archive.output, "%") do
+      local digits = ""
+      local i = String.len(part)
+      while i >= 1 and String.contains("0123456789", String.sub(part, i, i)) do
+        digits = String.sub(part, i, i) .. digits
+        i -= 1
+      end
+      local number = (digits as float?)
+      if digits != "" and number != nil and number! <= 100.0 then
+        last = number! / 100.0
+      end
+    end
+    -- Only the end of what it printed is needed again.
+    if String.len(Archive.output) > 256 then
+      Archive.output = String.sub(Archive.output, String.len(Archive.output) - 255)
+    end
+    return Math.max(was, last)
+  end
+
+  -- The names in `folder`, the hidden ones too.
+  static local fn names(folder: string) -> table<string>
+    local out = Shell.output("ls -A1 -- " .. Shell.quote(folder)) ?? ""
+    local names: table<string> = {}
+    for line in String.split(out, "\n") do
+      if line != "" then
+        Table.insert(names, line)
+      end
+    end
+    return names
+  end
+end
