@@ -1,0 +1,53 @@
+-- The Memory tab's panel: what the memory is holding, how much was used
+-- over the last two minutes, and the swap.
+
+from uikit import *
+from model import Monitor
+from Foot import Foot
+from Graph import Graph
+from Look import Look
+from Said import Said
+
+export class MemoryFoot
+  static fn of(m: Monitor, width: float) -> View
+    local figures = Foot.column({
+      Foot.stat("Physical Memory", Said.fitted(m.memory)),
+      Foot.stat("Memory Used", Said.memory(m.memoryUsed), Look.memory),
+      Foot.stat("Cached Files", Said.memory(m.memoryCached), Look.cached),
+      Foot.stat("Available", Said.memory(m.memoryAvailable)),
+      Foot.stat("Swap Used", MemoryFoot.swap(m), Look.swap),
+    })
+    local graph = Graph({m.memoryBefore}, {Look.memory}, Monitor.kept)
+    local parts: table<View> = {figures, Foot.rule(), Foot.graph("MEMORY USED", graph)}
+    if width >= Look.narrowBelow() then
+      Table.insert(parts, Foot.rule())
+      Table.insert(parts, MemoryFoot.held(m))
+    end
+    return Foot.panel(parts)
+  end
+
+  static local fn swap(m: Monitor) -> string
+    if m.swap <= 0 then
+      return "No Swap"
+    end
+    return Said.memory(m.swapUsed) .. " of " .. Said.memory(m.swap)
+  end
+
+  -- How the memory is shared out, as one bar, and the swap as another.
+  static local fn held(m: Monitor) -> View
+    local all = Math.max(m.memory, 1) as float
+    local used = (m.memoryUsed as float) / all
+    local cached = Math.min((m.memoryCached as float) / all, 1.0 - used)
+    local rows: table<View> = {
+      Foot.bar({used, cached}, {Look.memory, Look.cached}),
+      Foot.stat("Used", Said.percent(used * 100.0), Look.memory),
+      Foot.stat("Cached", Said.percent(cached * 100.0), Look.cached),
+    }
+    if m.swap > 0 then
+      local swapped = (m.swapUsed as float) / (m.swap as float)
+      Table.insert(rows, Foot.bar({swapped}, {Look.swap}))
+      Table.insert(rows, Foot.stat("Swap", Said.percent(swapped * 100.0), Look.swap))
+    end
+    return Foot.titled("MEMORY", rows, 220.0)
+  end
+end

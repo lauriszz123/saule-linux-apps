@@ -1,0 +1,241 @@
+-- What the machine as a whole is doing besides its processors' shares
+-- and its memory, as `saule-tasks` said at the last sample: each
+-- processor's speed, the sensors, the disks, the network, the file
+-- systems and the battery; and how the rates have gone.
+
+-- A temperature (in degrees) or a fan (in turns a minute).
+export class Sensor
+  name: string
+  value: float
+
+  fn init(name: string, value: float)
+    self.name = name
+    self.value = value
+  end
+end
+
+-- A disk, or a network connection: bytes a second each way, and for a
+-- connection the bytes since the machine started.
+export class Channel
+  name: string
+  incoming: integer
+  outgoing: integer
+  incomingAll: integer
+  outgoingAll: integer
+
+  fn init(name: string, incoming: integer, outgoing: integer, incomingAll: integer = 0, outgoingAll: integer = 0)
+    self.name = name
+    self.incoming = incoming
+    self.outgoing = outgoing
+    self.incomingAll = incomingAll
+    self.outgoingAll = outgoingAll
+  end
+end
+
+-- A file system on a disk, in kB.
+export class Volume
+  path: string
+  format: string
+  total: integer
+  used: integer
+
+  fn init(path: string, format: string, total: integer, used: integer)
+    self.path = path
+    self.format = format
+    self.total = total
+    self.used = used
+  end
+end
+
+export class Machine
+  -- Each processor's speed, in MHz, in order.
+  speeds: table<integer>
+  temperatures: table<Sensor>
+  fans: table<Sensor>
+  disks: table<Channel>
+  networks: table<Channel>
+  volumes: table<Volume>
+
+  -- The battery: how full in percent, "Charging", "Discharging", "Full"
+  -- or "", the power in watts, and minutes left; -1 for what is not
+  -- said. `battery` is -1 where there is none.
+  battery: integer
+  charging: string
+  watts: float
+  minutesLeft: integer
+  -- Seconds since the machine started.
+  uptime: integer
+
+  -- Bytes a second over the last minutes, oldest first: all the disks
+  -- together read and written, all the connections in and out; and the
+  -- battery's charge, 0 to 1.
+  readBefore: table<float>
+  writeBefore: table<float>
+  inBefore: table<float>
+  outBefore: table<float>
+  batteryBefore: table<float>
+
+  fn init()
+    self.speeds = {}
+    self.temperatures = {}
+    self.fans = {}
+    self.disks = {}
+    self.networks = {}
+    self.volumes = {}
+    self.battery = -1
+    self.charging = ""
+    self.watts = -1.0
+    self.minutesLeft = -1
+    self.uptime = 0
+    self.readBefore = {}
+    self.writeBefore = {}
+    self.inBefore = {}
+    self.outBefore = {}
+    self.batteryBefore = {}
+  end
+
+  -- A new sample is starting: what the last one listed goes.
+  fn begin() -> nil
+    self.speeds = {}
+    self.temperatures = {}
+    self.fans = {}
+    self.disks = {}
+    self.networks = {}
+    self.volumes = {}
+    self.battery = -1
+  end
+
+  -- One line of the sample, its fields. True when it was the machine's.
+  fn read(f: table<string>) -> boolean
+    local what = f[1] ?? ""
+    if what == "freq" and #f >= 3 then
+      Table.insert(self.speeds, Machine.whole(f[3]))
+    elseif what == "temp" and #f >= 3 then
+      Table.insert(self.temperatures, Sensor(f[2], (Machine.whole(f[3]) as float) / 1000.0))
+    elseif what == "fan" and #f >= 3 then
+      Table.insert(self.fans, Sensor(f[2], Machine.whole(f[3]) as float))
+    elseif what == "disk" and #f >= 4 then
+      Table.insert(self.disks, Channel(f[2], Machine.whole(f[3]), Machine.whole(f[4])))
+    elseif what == "net" and #f >= 6 then
+      Table.insert(self.networks, Channel(
+        f[2],
+        Machine.whole(f[3]),
+        Machine.whole(f[4]),
+        Machine.whole(f[5]),
+        Machine.whole(f[6])
+      ))
+    elseif what == "mount" and #f >= 5 then
+      Table.insert(self.volumes, Volume(f[2], f[3], Machine.whole(f[4]), Machine.whole(f[5])))
+    elseif what == "bat" and #f >= 5 then
+      self.battery = Machine.whole(f[2])
+      self.charging = f[3]
+      local deci = Machine.whole(f[4])
+      self.watts = -1.0
+      if deci >= 0 then
+        self.watts = (deci as float) / 10.0
+      end
+      self.minutesLeft = Machine.whole(f[5])
+    elseif what == "up" and #f >= 2 then
+      self.uptime = Machine.whole(f[2])
+    else
+      return false
+    end
+    return true
+  end
+
+  -- The sample is whole: the rates go on the graphs.
+  fn finish(kept: integer) -> nil
+    local read = 0
+    local written = 0
+    for disk in self.disks do
+      read += disk.incoming
+      written += disk.outgoing
+    end
+    local got = 0
+    local sent = 0
+    for network in self.networks do
+      got += network.incoming
+      sent += network.outgoing
+    end
+    Machine.keep(self.readBefore, read as float, kept)
+    Machine.keep(self.writeBefore, written as float, kept)
+    Machine.keep(self.inBefore, got as float, kept)
+    Machine.keep(self.outBefore, sent as float, kept)
+    if self.battery >= 0 then
+      Machine.keep(self.batteryBefore, (self.battery as float) / 100.0, kept)
+    end
+  end
+
+  -- The rates now: all the disks, all the connections.
+  fn reading() -> integer
+    return Machine.last(self.readBefore)
+  end
+
+  fn writing() -> integer
+    return Machine.last(self.writeBefore)
+  end
+
+  fn receiving() -> integer
+    return Machine.last(self.inBefore)
+  end
+
+  fn sending() -> integer
+    return Machine.last(self.outBefore)
+  end
+
+  -- What the connections have taken in and sent since the machine
+  -- started.
+  fn receivedAll() -> integer
+    local all = 0
+    for network in self.networks do
+      all += network.incomingAll
+    end
+    return all
+  end
+
+  fn sentAll() -> integer
+    local all = 0
+    for network in self.networks do
+      all += network.outgoingAll
+    end
+    return all
+  end
+
+  -- The fastest processor's speed now, in MHz; 0 where none is said.
+  fn fastest() -> integer
+    local most = 0
+    for speed in self.speeds do
+      most = Math.max(most, speed)
+    end
+    return most
+  end
+
+  -- The hottest sensor, in degrees; -1 where there is none.
+  fn hottest() -> float
+    local most = -1.0
+    for sensor in self.temperatures do
+      most = Math.max(most, sensor.value)
+    end
+    return most
+  end
+
+  static local fn last(history: table<float>) -> integer
+    if #history == 0 then
+      return 0
+    end
+    return Math.floor(history[#history])
+  end
+
+  -- Add `value` to the end of `history`, letting go of the oldest when
+  -- there are more than `kept`.
+  static fn keep(history: table<float>, value: float, kept: integer) -> nil
+    Table.insert(history, value)
+    while #history > kept do
+      Table.remove(history, 1)
+    end
+  end
+
+  static fn whole(text: string?) -> integer
+    return ((text ?? "") as integer?) ?? 0
+  end
+end

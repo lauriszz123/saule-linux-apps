@@ -72,4 +72,99 @@ export class Said
     end
     return n .. " " .. many
   end
+
+  -- Bytes: "0 bytes", "512 bytes", "12 KB", "1.2 MB", "3.4 GB"; a
+  -- dash for what is not known.
+  static fn bytes(n: integer) -> string
+    if n < 0 then
+      return "—"
+    end
+    if n < 1024 then
+      return n .. " bytes"
+    end
+    local kb = (n as float) / 1024.0
+    if kb < 1000.0 then
+      return String.format("%.0f KB", kb)
+    end
+    local mb = kb / 1024.0
+    if mb < 1000.0 then
+      if mb < 10.0 then
+        return String.format("%.1f MB", mb)
+      end
+      return String.format("%.0f MB", mb)
+    end
+    return String.format("%.2f GB", mb / 1024.0)
+  end
+
+  -- Bytes a second: "1.2 MB/s"; "0" for none, so that a quiet column
+  -- reads as quiet.
+  static fn rate(n: integer) -> string
+    if n < 0 then
+      return "—"
+    end
+    if n == 0 then
+      return "0"
+    end
+    return Said.bytes(n) .. "/s"
+  end
+
+  -- Processor time, from tenths of a second: "4.5", "1:02.3",
+  -- "3:04:05".
+  static fn cpuTime(tenths: integer) -> string
+    local seconds = tenths / 10
+    local tenth = tenths % 10
+    if seconds < 60 then
+      return seconds .. "." .. tenth
+    end
+    local minutes = seconds / 60
+    if minutes < 60 then
+      return String.format("%d:%02d.%d", minutes, seconds % 60, tenth)
+    end
+    return String.format("%d:%02d:%02d", minutes / 60, minutes % 60, seconds % 60)
+  end
+
+  -- How long, from seconds: "4:05:12", "3 days, 4:05".
+  static fn duration(seconds: integer) -> string
+    local minutes = seconds / 60
+    local hours = minutes / 60
+    local days = hours / 24
+    if days > 0 then
+      return Said.count(days, "day", "days") .. String.format(", %d:%02d", hours % 24, minutes % 60)
+    end
+    return String.format("%d:%02d:%02d", hours, minutes % 60, seconds % 60)
+  end
+
+  -- When, from seconds since 1970: the time today, else the date too.
+  static fn at(epoch: integer) -> string
+    if epoch <= 0 then
+      return "—"
+    end
+    if Os.date("%Y-%m-%d", epoch) == Os.date("%Y-%m-%d") then
+      return Os.date("%H:%M:%S", epoch)
+    end
+    local months = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+    local month = months[(Os.date("%m", epoch) as integer?) ?? 1] ?? ""
+    return Os.date("%d", epoch) .. " " .. month .. " " .. Os.date("%Y, %H:%M", epoch)
+  end
+
+  -- A temperature: "54 °C".
+  static fn degrees(c: float) -> string
+    return String.format("%.0f °C", c)
+  end
+
+  -- Hours and minutes, from minutes: "2:05".
+  static fn hours(minutes: integer) -> string
+    if minutes < 0 then
+      return "—"
+    end
+    return String.format("%d:%02d", minutes / 60, minutes % 60)
+  end
+
+  -- A figure that may not be known: a dash for -1.
+  static fn whole(n: integer) -> string
+    if n < 0 then
+      return "—"
+    end
+    return tostring(n)
+  end
 end

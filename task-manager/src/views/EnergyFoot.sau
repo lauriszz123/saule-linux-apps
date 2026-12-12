@@ -1,0 +1,76 @@
+-- The Energy tab's panel: the battery, where there is one, and how it
+-- has gone; how often the processes wake the processors, which is what
+-- keeps them from resting.
+
+from uikit import *
+from model import Monitor, Task
+from Foot import Foot
+from Graph import Graph
+from Look import Look
+from Said import Said
+
+export class EnergyFoot
+  static fn of(m: Monitor, width: float) -> View
+    local b = m.machine
+    local wakeups = 0.0
+    local busiest: Task? = nil
+    for task in m.tasks do
+      if task.wakeups > 0.0 then
+        wakeups += task.wakeups
+      end
+      if busiest == nil or task.cpu > busiest!.cpu then
+        busiest = task
+      end
+    end
+    local woken = Foot.column({
+      Foot.stat("Wake-ups a Second", String.format("%.0f", wakeups)),
+      Foot.stat("Busiest", EnergyFoot.name(busiest)),
+      Foot.stat("Processor Use", Said.percent(m.busy), Look.user),
+    })
+    if b.battery < 0 then
+      local graph = Graph({m.busyBefore}, {Look.user}, Monitor.kept)
+      local power = Foot.column({
+        Foot.stat("Power Source", "Power Adapter"),
+        Foot.stat("Battery", "None"),
+      })
+      return Foot.panel({power, Foot.rule(), Foot.graph("PROCESSOR USE", graph), Foot.rule(), woken})
+    end
+
+    local left = "Time Remaining"
+    if b.charging == "Charging" then
+      left = "Time to Full"
+    end
+    local rows: table<View> = {
+      Foot.stat("Remaining Charge", b.battery .. "%", Look.battery),
+      Foot.stat("Status", EnergyFoot.status(b.charging)),
+      Foot.stat(left, Said.hours(b.minutesLeft)),
+    }
+    if b.watts >= 0.0 then
+      Table.insert(rows, Foot.stat("Power", String.format("%.1f W", b.watts)))
+    end
+    local graph = Graph({b.batteryBefore}, {Look.battery}, Monitor.kept)
+    local parts: table<View> = {Foot.column(rows), Foot.rule(), Foot.graph("BATTERY", graph)}
+    if width >= Look.narrowBelow() then
+      Table.insert(parts, Foot.rule())
+      Table.insert(parts, woken)
+    end
+    return Foot.panel(parts)
+  end
+
+  static fn status(said: string) -> string
+    return match said
+      case "Charging" then "Charging"
+      case "Discharging" then "On Battery"
+      case "Full" then "Fully Charged"
+      case "Not charging" then "Not Charging"
+      case _ then "Power Adapter"
+    end
+  end
+
+  static local fn name(task: Task?) -> string
+    if task == nil then
+      return "—"
+    end
+    return task!.shown()
+  end
+end

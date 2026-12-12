@@ -1,0 +1,262 @@
+-- The rows of the list, worked out from the processes and how the window
+-- wants them: flat, under headings with each app's helpers folded under
+-- it, or as the tree of who started whom.
+
+from Task import Task
+from Monitor import Monitor
+from Listing import Listing, Scope, Tab
+
+-- One row: a heading, or a process and how deep it sits.
+export class Line
+  -- The figures shown: the process's own, or for an app's row its and
+  -- its helpers' together. Nil for a heading.
+  task: Task?
+  heading: string
+  depth: integer
+  -- Whether it has rows under it, and whether they are shown.
+  opens: boolean
+  open: boolean
+
+  fn init(task: Task?, heading: string = "", depth: integer = 0, opens: boolean = false, open: boolean = false)
+    self.task = task
+    self.heading = heading
+    self.depth = depth
+    self.opens = opens
+    self.open = open
+  end
+
+  -- The process's number; 0 for a heading.
+  fn pid() -> integer
+    local task = self.task
+    if task == nil then
+      return 0
+    end
+    return task!.pid
+  end
+end
+
+export class Rows
+  -- The rows to show.
+  static fn of(listing: Listing, monitor: Monitor) -> table<Line>
+    local out: table<Line> = {}
+    if listing.tab == Tab.Services then
+      Rows.flat(listing, Rows.matching(listing, monitor, "services"), out)
+      return out
+    end
+    match listing.scope
+      case Scope.Apps then Rows.grouped(listing, monitor, out)
+      case Scope.Tree then Rows.tree(listing, monitor, out)
+      case Scope.All then Rows.flat(listing, Rows.matching(listing, monitor, "all"), out)
+      case Scope.Mine then Rows.flat(listing, Rows.matching(listing, monitor, "mine"), out)
+      case Scope.System then Rows.flat(listing, Rows.matching(listing, monitor, "system"), out)
+    end
+    return out
+  end
+
+  -- The processes that are `which` and that the search leaves in.
+  static local fn matching(listing: Listing, monitor: Monitor, which: string) -> table<Task>
+    local out: table<Task> = {}
+    for task in monitor.tasks do
+      local mine = task.uid == monitor.me
+      local kept = match which
+        case "services" then task.kind == "s" or task.kind == "w"
+        case "mine" then mine
+        case "system" then not mine
+        case _ then true
+      end
+      if kept and listing.wanted(task) then
+        Table.insert(out, task)
+      end
+    end
+    return out
+  end
+
+  static local fn flat(listing: Listing, tasks: table<Task>, out: table<Line>) -> nil
+    listing.order(tasks)
+    for task in tasks do
+      Table.insert(out, Line(task))
+    end
+  end
+
+  -- Who each process started, by its number.
+  static local fn children(monitor: Monitor) -> table<string, table<Task>>
+    local out: table<string, table<Task>> = {}
+    for task in monitor.tasks do
+      local key = tostring(task.parent)
+      local list: table<Task>? = out[key]
+      if list == nil then
+        local made: table<Task> = {}
+        out[key] = made
+        list = made
+      end
+      Table.insert(list!, task)
+    end
+    return out
+  end
+
+  -- `task` and everything under it, into `into`.
+  static local fn gather(task: Task, under: table<string, table<Task>>, into: table<Task>) -> nil
+    Table.insert(into, task)
+    for child in under[tostring(task.pid)] ?? {} do
+      Rows.gather(child, under, into)
+    end
+  end
+
+  -- The apps under "Apps", each with its helpers folded under it; the
+  -- account's other processes under "Background Processes"; the rest
+  -- under "System Processes".
+  static local fn grouped(listing: Listing, monitor: Monitor, out: table<Line>) -> nil
+    local under = Rows.children(monitor)
+    local taken: table<string, boolean> = {}
+    local apps: table<Task> = {}
+    local helpers: table<string, table<Task>> = {}
+    for task in monitor.tasks do
+      if task.kind == "a" then
+        local all: table<Task> = {}
+        Rows.gather(task, under, all)
+        local total = task.copy()
+        local others: table<Task> = {}
+        local found = listing.wanted(task)
+        for i = 2, #all do
+          total.add(all[i])
+          Table.insert(others, all[i])
+          taken[tostring(all[i].pid)] = true
+          if listing.wanted(all[i]) then
+            found = true
+          end
+        end
+        taken[tostring(task.pid)] = true
+        if found then
+          Table.insert(apps, total)
+          helpers[tostring(task.pid)] = others
+        end
+      end
+    end
+    listing.order(apps)
+    if #apps > 0 then
+      Table.insert(out, Line(nil, heading: "Apps"))
+    end
+    for app in apps do
+      local others = helpers[tostring(app.pid)] ?? {}
+      local open = listing.isOpen(app.pid, listing.searching())
+      Table.insert(out, Line(app, depth: 0, opens: #others > 0, open: open))
+      if open then
+        local shown: table<Task> = {}
+        for other in others do
+          if not listing.searching() or listing.wanted(other) then
+            Table.insert(shown, other)
+          end
+        end
+        listing.order(shown)
+        for other in shown do
+          Table.insert(out, Line(other, depth: 1))
+        end
+      end
+    end
+
+    local mine: table<Task> = {}
+    local system: table<Task> = {}
+    for task in monitor.tasks do
+      if not (taken[tostring(task.pid)] ?? false) and listing.wanted(task) then
+        if task.uid == monitor.me then
+          Table.insert(mine, task)
+        else
+          Table.insert(system, task)
+        end
+      end
+    end
+    Rows.section("Background Processes", listing, mine, out)
+    Rows.section("System Processes", listing, system, out)
+  end
+
+  static local fn section(heading: string, listing: Listing, tasks: table<Task>, out: table<Line>) -> nil
+    if #tasks == 0 then
+      return
+    end
+    Table.insert(out, Line(nil, heading: heading))
+    Rows.flat(listing, tasks, out)
+  end
+
+  -- Every process under the one that started it, open unless closed;
+  -- with a search, those that match and what they are under.
+  static local fn tree(listing: Listing, monitor: Monitor, out: table<Line>) -> nil
+    local under = Rows.children(monitor)
+    local known: table<string, boolean> = {}
+    for task in monitor.tasks do
+      known[tostring(task.pid)] = true
+    end
+    local roots: table<Task> = {}
+    for task in monitor.tasks do
+      if not (known[tostring(task.parent)] ?? false) then
+        Table.insert(roots, task)
+      end
+    end
+    listing.order(roots)
+    for root in roots do
+      Rows.branch(root, 0, listing, under, out)
+    end
+  end
+
+  static local fn branch(
+    task: Task,
+    depth: integer,
+    listing: Listing,
+    under: table<string, table<Task>>,
+    out: table<Line>
+  ) -> nil
+    if not Rows.holds(task, listing, under) then
+      return
+    end
+    local kids: table<Task> = {}
+    for child in under[tostring(task.pid)] ?? {} do
+      Table.insert(kids, child)
+    end
+    local open = listing.isOpen(task.pid, true)
+    Table.insert(out, Line(task, depth: depth, opens: #kids > 0, open: open))
+    if not open then
+      return
+    end
+    listing.order(kids)
+    for child in kids do
+      Rows.branch(child, depth + 1, listing, under, out)
+    end
+  end
+
+  -- Whether `task` or anything under it is one the search leaves in.
+  static local fn holds(task: Task, listing: Listing, under: table<string, table<Task>>) -> boolean
+    if listing.wanted(task) then
+      return true
+    end
+    for child in under[tostring(task.pid)] ?? {} do
+      if Rows.holds(child, listing, under) then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- The processes the rows show, in order: what the arrow keys go
+  -- through.
+  static fn pids(lines: table<Line>) -> table<integer>
+    local out: table<integer> = {}
+    for line in lines do
+      if line.task != nil then
+        Table.insert(out, line.pid())
+      end
+    end
+    return out
+  end
+
+  -- Where `pid`'s row is, from 1; 0 when it is not shown.
+  static fn at(lines: table<Line>, pid: integer) -> integer
+    if pid == 0 then
+      return 0
+    end
+    for i = 1, #lines do
+      if lines[i].pid() == pid then
+        return i
+      end
+    end
+    return 0
+  end
+end

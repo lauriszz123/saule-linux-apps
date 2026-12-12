@@ -7,6 +7,8 @@
 -- and keeps the last whole sample; the window calls it from its tick.
 
 from Task import Task
+from Machine import Machine
+from Details import Details
 from log import Logger
 
 export class Monitor
@@ -52,9 +54,17 @@ export class Monitor
   graphicsMemoryUsed: integer
 
   tasks: table<Task>
+  -- Speeds, sensors, disks, network, file systems and the battery.
+  machine: Machine
 
-  -- How the shares have gone, oldest first, each 0 to 1.
+  -- How the shares have gone, oldest first, each 0 to 1: all the
+  -- processors, and of that in programs and in the kernel.
   busyBefore: table<float>
+  userBefore: table<float>
+  systemBefore: table<float>
+  -- Each processor's, likewise.
+  coresBefore: table<table<float>>
+  swapBefore: table<float>
   memoryBefore: table<float>
   graphicsBefore: table<float>
 
@@ -85,7 +95,12 @@ export class Monitor
     self.graphicsMemory = -1
     self.graphicsMemoryUsed = -1
     self.tasks = {}
+    self.machine = Machine()
     self.busyBefore = {}
+    self.userBefore = {}
+    self.systemBefore = {}
+    self.coresBefore = {}
+    self.swapBefore = {}
     self.memoryBefore = {}
     self.graphicsBefore = {}
     self.watch = nil
@@ -157,11 +172,12 @@ export class Monitor
   local fn take(sample: string) -> nil
     local tasks: table<Task> = {}
     local perCore: table<float> = {}
+    self.machine.begin()
     for line in String.split(sample, "\n") do
       local f = String.split(line, "\t")
       local what = f[1] ?? ""
       if what == "p" and #f >= 11 then
-        Table.insert(tasks, Task(
+        local task = Task(
           Monitor.whole(f[2]),
           Monitor.whole(f[3]),
           Monitor.whole(f[4]),
@@ -172,7 +188,22 @@ export class Monitor
           Monitor.whole(f[9]),
           f[11],
           f[12] ?? ""
-        ))
+        )
+        task.state = f[10]
+        if #f >= 19 then
+          task.nice = Monitor.whole(f[13])
+          task.started = Monitor.whole(f[14])
+          task.cpuTime = Monitor.whole(f[15])
+          task.readRate = Monitor.whole(f[16])
+          task.writeRate = Monitor.whole(f[17])
+          local woke = Monitor.whole(f[18])
+          task.wakeups = -1.0
+          if woke >= 0 then
+            task.wakeups = (woke as float) / 10.0
+          end
+          task.sockets = Monitor.whole(f[19])
+        end
+        Table.insert(tasks, task)
       elseif what == "me" and #f >= 2 then
         self.me = Monitor.whole(f[2])
       elseif what == "cpu" and #f >= 6 then
@@ -194,13 +225,29 @@ export class Monitor
         self.graphics = Monitor.whole(f[2]) as float
         self.graphicsMemoryUsed = Monitor.whole(f[3])
         self.graphicsMemory = Monitor.whole(f[4])
+      else
+        self.machine.read(f)
       end
     end
+    self.machine.finish(Monitor.kept)
     self.tasks = tasks
     self.perCore = perCore
     self.ready = true
 
     Monitor.keep(self.busyBefore, self.busy / 100.0)
+    Monitor.keep(self.userBefore, self.inPrograms / 100.0)
+    Monitor.keep(self.systemBefore, self.inKernel / 100.0)
+    while #self.coresBefore < #perCore do
+      Table.insert(self.coresBefore, {})
+    end
+    for i = 1, #perCore do
+      Monitor.keep(self.coresBefore[i], perCore[i] / 100.0)
+    end
+    local swapped = 0.0
+    if self.swap > 0 then
+      swapped = (self.swapUsed as float) / (self.swap as float)
+    end
+    Monitor.keep(self.swapBefore, swapped)
     local held = 0.0
     if self.memory > 0 then
       held = (self.memoryUsed as float) / (self.memory as float)
@@ -240,21 +287,60 @@ export class Monitor
     return self.me >= 0 and task.uid == self.me
   end
 
+  -- The processes `pid` started, and theirs, all the way down.
+  fn under(pid: integer) -> integer
+    local count = 0
+    for task in self.tasks do
+      if task.parent == pid then
+        count += 1 + self.under(task.pid)
+      end
+    end
+    return count
+  end
+
   -- End the process numbered `pid`: asked to (it may save and tidy up),
   -- or with `force` ended outright. "" when it was done, else why not.
   fn quit(pid: integer, force: boolean) -> string
-    local how = "quit"
+    local how = "TERM"
     if force then
-      how = "kill"
+      how = "KILL"
     end
-    local code, out, err = Os.capture(Monitor.helper() .. " " .. how .. " " .. pid)
+    return self.signal(pid, how)
+  end
+
+  -- Send the process `signal` (TERM, KILL, HUP, INT, STOP, CONT, USR1,
+  -- USR2). "" when it was sent, else why not.
+  fn signal(pid: integer, signal: string) -> string
+    return Monitor.ask("signal " .. pid .. " " .. signal, "The signal could not be sent.")
+  end
+
+  -- How nice the process is to the others, -20 to 19. "" when it was
+  -- set, else why not.
+  fn renice(pid: integer, nice: integer) -> string
+    return Monitor.ask("renice " .. pid .. " " .. nice, "The priority could not be changed.")
+  end
+
+  -- All that is known of the process now; nil once it has ended.
+  fn details(pid: integer) -> Details?
+    if not self.available then
+      return nil
+    end
+    local code, out, err = Os.capture(Monitor.helper() .. " info " .. pid)
+    if code != 0 then
+      return nil
+    end
+    return Details.parse(pid, out)
+  end
+
+  static local fn ask(what: string, otherwise: string) -> string
+    local code, out, err = Os.capture(Monitor.helper() .. " " .. what)
     if code == 0 then
-      Monitor.log.info("ended", {pid: pid, force: force})
+      Monitor.log.info("asked", {what: what})
       return ""
     end
     local why = String.trim(err)
     if why == "" then
-      why = "The process could not be ended."
+      why = otherwise
     end
     return why
   end

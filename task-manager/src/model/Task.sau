@@ -20,6 +20,22 @@ export class Task
   -- What it was started as, with its arguments.
   command: string
 
+  -- The kernel's letter for what it is doing: R running, S sleeping,
+  -- D waiting for a disk, T stopped, Z ended, I idle.
+  state: string = "S"
+  -- How nice it is to others, -20 to 19.
+  nice: integer = 0
+  -- When it started, in seconds since 1970; the processor time it has
+  -- had, in tenths of a second.
+  started: integer = 0
+  cpuTime: integer = 0
+  -- Bytes a second read from and written to disks, times a second it
+  -- woke, and its open sockets: -1 for what may not be read.
+  readRate: integer = -1
+  writeRate: integer = -1
+  wakeups: float = -1.0
+  sockets: integer = -1
+
   fn init(
     pid: integer,
     parent: integer,
@@ -44,6 +60,64 @@ export class Task
     self.command = command
   end
 
+  -- The same process, its figures to be added to: a group's row.
+  fn copy() -> Task
+    local out = Task(
+      self.pid,
+      self.parent,
+      self.uid,
+      self.user,
+      self.kind,
+      self.cpu,
+      self.memory,
+      self.threads,
+      self.name,
+      self.command
+    )
+    out.state = self.state
+    out.nice = self.nice
+    out.started = self.started
+    out.cpuTime = self.cpuTime
+    out.readRate = self.readRate
+    out.writeRate = self.writeRate
+    out.wakeups = self.wakeups
+    out.sockets = self.sockets
+    return out
+  end
+
+  -- Add `other`'s figures to these: what an app's helpers use counts as
+  -- the app's.
+  fn add(other: Task) -> nil
+    self.cpu += other.cpu
+    self.memory += other.memory
+    self.threads += other.threads
+    self.cpuTime += other.cpuTime
+    self.readRate = Task.plus(self.readRate, other.readRate)
+    self.writeRate = Task.plus(self.writeRate, other.writeRate)
+    self.sockets = Task.plus(self.sockets, other.sockets)
+    if other.wakeups >= 0.0 then
+      self.wakeups = Math.max(self.wakeups, 0.0) + other.wakeups
+    end
+  end
+
+  static local fn plus(a: integer, b: integer) -> integer
+    if b < 0 then
+      return a
+    end
+    return Math.max(a, 0) + b
+  end
+
+  -- What the process is called in a list: an app by its window's name.
+  fn shown() -> string
+    if self.kind == "a" then
+      return self.title()
+    end
+    if self.kind == "s" or self.kind == "w" then
+      return self.service()
+    end
+    return self.name
+  end
+
   -- An app's name as its window has it: "task-manager" is "Task
   -- Manager".
   fn title() -> string
@@ -58,6 +132,20 @@ export class Task
       return self.name
     end
     return String.join(" ", words)
+  end
+
+  -- What it is doing, in words.
+  fn doing() -> string
+    return match self.state
+      case "R" then "Running"
+      case "S" then "Sleeping"
+      case "D" then "Waiting"
+      case "T" then "Stopped"
+      case "t" then "Stopped"
+      case "Z" then "Ended"
+      case "I" then "Idle"
+      case _ then self.state
+    end
   end
 
   -- What a service is called, where it has a name a person would know

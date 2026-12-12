@@ -1,0 +1,89 @@
+-- What the panels along the foot are made of: figures with their names,
+-- a graph under its title, a bar showing how full something is, and the
+-- panel that holds them, as a Mac's Activity Monitor has under its list.
+
+from shine import Graphics
+from uikit import *
+from Look import Look
+from "wmapi" import SystemLook
+
+export class Foot
+  -- A figure and its name, after a dot in its graph's colour where it
+  -- has one.
+  static fn stat(label: string, value: string, colour: Color? = nil) -> View
+    local cells: table<View> = {}
+    if colour != nil then
+      Table.insert(cells, Spacer().frame(width: 8.0, height: 8.0).background(colour, SystemLook.corner(4.0)))
+    end
+    Table.insert(cells, Text(label).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(1).expanded())
+    Table.insert(cells, TabularFigures(Text(value).role(TextRole.Subheadline).foregroundStyle(SystemLook.text).lineLimit(1)))
+    return HStack(alignment: StackAlignment.Center, spacing: 6.0, children: cells)
+      .accessibility(role: AccessRole.Text, label: label, value: value)
+  end
+
+  -- Figures one under another, `width` wide.
+  static fn column(rows: table<View>, width: float = 210.0) -> View
+    return VStack(alignment: StackAlignment.Fill, spacing: 2.0, children: rows)
+      .frame(width: width * Sizes.grown())
+      .aligned(Alignment.centerLeft())
+  end
+
+  -- A graph under its title, `width` wide or taking the room left.
+  static fn graph(title: string, graph: View, width: float = 0.0) -> View
+    local heading = Text(title).role(TextRole.Caption1).bold().foregroundStyle(SystemLook.dimText).lineLimit(1)
+    local column = VStack(alignment: StackAlignment.Fill, spacing: 3.0) do
+      heading.centered()
+      graph.expanded()
+    end
+    if width > 0.0 then
+      return column.frame(width: width)
+    end
+    return column.expanded()
+  end
+
+  -- A small heading over a few lines.
+  static fn titled(title: string, rows: table<View>, width: float = 210.0) -> View
+    local all: table<View> = {
+      Text(title).role(TextRole.Caption1).bold().foregroundStyle(SystemLook.dimText).lineLimit(1),
+    }
+    for row in rows do
+      Table.insert(all, row)
+    end
+    return Foot.column(all, width)
+  end
+
+  -- How full something is, as a bar of parts, each a share 0 to 1 in its
+  -- colour; the rest empty.
+  static fn bar(shares: table<float>, colours: table<Color>, height: float = 8.0) -> View
+    local paint = fn(x: float, y: float, width: float, tall: float)
+      SystemLook.well.apply()
+      Graphics.rectangle("fill", x, y, width, tall, tall / 2.0)
+      local at = x
+      for i = 1, #shares do
+        local wide = Math.clamp(shares[i], 0.0, 1.0) * width
+        if wide >= 1.0 then
+          colours[i].apply()
+          Graphics.rectangle("fill", at, y, Math.min(wide, x + width - at), tall, tall / 2.0)
+          at += wide
+        end
+      end
+    end
+    return Canvas(painter: paint, height: height)
+  end
+
+  -- The panel itself: what it holds side by side, a line along its top.
+  static fn panel(parts: table<View>) -> View
+    local row = HStack(alignment: StackAlignment.Fill, spacing: 20.0, children: parts)
+    local line = Spacer().frame(height: 1.0).background(SystemLook.hairline)
+    local inset = EdgeInsets.symmetric(horizontal: 16.0, vertical: 7.0)
+    return VStack(alignment: StackAlignment.Fill) do
+      show(line)
+      row.padding(insets: inset).frame(height: Look.footHeight()).background(SystemLook.bar)
+    end
+  end
+
+  -- A line down between two parts.
+  static fn rule() -> View
+    return Spacer().frame(width: 1.0).background(SystemLook.hairline)
+  end
+end

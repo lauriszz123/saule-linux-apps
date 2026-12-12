@@ -1,0 +1,187 @@
+-- The columns of the list for each tab, most wanted first: a narrow
+-- window leaves out the last of them.
+
+from uikit import *
+from model import SortBy, Tab, Task
+from Said import Said
+
+-- One column: what it is called at its head, how wide it is (0: what
+-- is left), which side its figures keep to, and whether it is the one
+-- the row is known by, in full ink. Its width grows with the text
+-- chosen, so that its figures still fit.
+export class Column
+  name: string
+  title: string
+  width: float
+  right: boolean
+  strong: boolean
+
+  fn init(
+    name: string,
+    title: string,
+    width: float,
+    right: boolean = false,
+    strong: boolean = false
+  )
+    self.name = name
+    self.title = title
+    self.width = width * Sizes.grown()
+    self.right = right
+    self.strong = strong
+  end
+
+  -- What `task` has to say in this column; `memory` is all there is,
+  -- in kB, for its share.
+  fn said(task: Task, memory: integer) -> string
+    return match self.name
+      case "name" then task.shown()
+      case "service" then task.service()
+      case "purpose" then task.purpose()
+      case "state" then task.doing()
+      case "status" then Columns.status(task)
+      case "cpu" then Said.share(task.cpu)
+      case "time" then Said.cpuTime(task.cpuTime)
+      case "memory" then Said.held(task.memory)
+      case "share" then Columns.share(task.memory, memory)
+      case "threads" then tostring(task.threads)
+      case "nice" then tostring(task.nice)
+      case "wakeups" then Columns.wakeups(task.wakeups)
+      case "read" then Said.rate(task.readRate)
+      case "write" then Said.rate(task.writeRate)
+      case "sockets" then Said.whole(task.sockets)
+      case "pid" then tostring(task.pid)
+      case "user" then task.user
+      case _ then ""
+    end
+  end
+
+  -- Which order its heading asks for, if any.
+  fn order() -> SortBy?
+    return match self.name
+      case "name" then SortBy.Name
+      case "service" then SortBy.Name
+      case "cpu" then SortBy.Cpu
+      case "time" then SortBy.CpuTime
+      case "memory" then SortBy.Memory
+      case "share" then SortBy.Memory
+      case "threads" then SortBy.Threads
+      case "nice" then SortBy.Nice
+      case "state" then SortBy.State
+      case "status" then SortBy.State
+      case "wakeups" then SortBy.Wakeups
+      case "read" then SortBy.Read
+      case "write" then SortBy.Write
+      case "sockets" then SortBy.Sockets
+      case "pid" then SortBy.Pid
+      case "user" then SortBy.User
+      case _ then nil
+    end
+  end
+end
+
+export class Columns
+  static fn of(tab: Tab) -> table<Column>
+    return match tab
+      case Tab.Cpu then {
+        Column("name", "Process Name", 0.0, strong: true),
+        Column("cpu", "% CPU", 58.0, right: true),
+        Column("time", "CPU Time", 74.0, right: true),
+        Column("threads", "Threads", 58.0, right: true),
+        Column("state", "State", 70.0),
+        Column("nice", "Nice", 40.0, right: true),
+        Column("pid", "PID", 56.0, right: true),
+        Column("user", "User", 78.0),
+      }
+      case Tab.Memory then {
+        Column("name", "Process Name", 0.0, strong: true),
+        Column("memory", "Memory", 80.0, right: true),
+        Column("share", "% Memory", 74.0, right: true),
+        Column("threads", "Threads", 58.0, right: true),
+        Column("pid", "PID", 56.0, right: true),
+        Column("user", "User", 78.0),
+      }
+      case Tab.Energy then {
+        Column("name", "Process Name", 0.0, strong: true),
+        Column("wakeups", "Wake-ups/s", 84.0, right: true),
+        Column("cpu", "% CPU", 58.0, right: true),
+        Column("time", "CPU Time", 74.0, right: true),
+        Column("nice", "Nice", 40.0, right: true),
+        Column("pid", "PID", 56.0, right: true),
+        Column("user", "User", 78.0),
+      }
+      case Tab.Disk then {
+        Column("name", "Process Name", 0.0, strong: true),
+        Column("write", "Bytes Written", 96.0, right: true),
+        Column("read", "Bytes Read", 96.0, right: true),
+        Column("pid", "PID", 56.0, right: true),
+        Column("user", "User", 78.0),
+      }
+      case Tab.Network then {
+        Column("name", "Process Name", 0.0, strong: true),
+        Column("sockets", "Sockets", 64.0, right: true),
+        Column("state", "State", 70.0),
+        Column("threads", "Threads", 58.0, right: true),
+        Column("pid", "PID", 56.0, right: true),
+        Column("user", "User", 78.0),
+      }
+      case Tab.Services then {
+        Column("service", "Service", 170.0, strong: true),
+        Column("purpose", "Description", 0.0),
+        Column("status", "Status", 70.0),
+        Column("memory", "Memory", 80.0, right: true),
+        Column("cpu", "% CPU", 58.0, right: true),
+        Column("pid", "PID", 56.0, right: true),
+        Column("user", "User", 78.0),
+      }
+    end
+  end
+
+  -- As many of `columns`, from the first, as fit in `width` with room
+  -- left for a name: the first two at the least.
+  static fn fit(columns: table<Column>, width: float) -> table<Column>
+    if width <= 0.0 then
+      return columns
+    end
+    local out: table<Column> = {}
+    local used = 20.0
+    for i = 1, #columns do
+      local column = columns[i]
+      -- What takes the room left is given 160 points of it to count on.
+      local wants = column.width + 8.0
+      if column.width <= 0.0 then
+        wants = 160.0
+      end
+      if i <= 2 or used + wants <= width then
+        Table.insert(out, column)
+        used = used + wants
+      end
+    end
+    return out
+  end
+
+  -- A service is running while its process is there, whatever it is
+  -- doing this moment.
+  static fn status(task: Task) -> string
+    if task.state == "T" or task.state == "t" then
+      return "Paused"
+    end
+    if task.state == "Z" then
+      return "Ended"
+    end
+    return "Running"
+  end
+
+  static fn share(held: integer, all: integer) -> string
+    if held <= 0 or all <= 0 then
+      return "—"
+    end
+    return String.format("%.1f", (held as float) * 100.0 / (all as float))
+  end
+
+  static fn wakeups(n: float) -> string
+    if n < 0.0 then
+      return "—"
+    end
+    return String.format("%.1f", n)
+  end
+end

@@ -1,52 +1,65 @@
--- The bar along the top: which of the four views is shown, in the
--- middle; at its left whose processes are listed; at its right the
--- search. Ending one is in its row's menu (a right-click, or a finger
--- held on it), and in File.
+-- The bar along the top, as a Mac's Activity Monitor has it: at its
+-- leading end the buttons that quit the process chosen and show its
+-- info, and which processes are listed; the tabs in the middle; the
+-- search at the trailing end. In a narrow window the tabs take a line
+-- of their own under the rest.
 
 from uikit import *
-from model import Listing, Monitor, Tab
+from model import Asking, Listing, Monitor, Scope, Tab
 from Look import Look
 from "wmapi" import SystemLook
 
 export class TaskBar extends View
   monitor: Monitor
   listing: Listing
-  narrow: boolean
   refresh: Action
 
   -- The search field's hold on the keyboard.
   static node: FocusNode = FocusNode()
 
-  fn init(
-    monitor: Monitor,
-    listing: Listing,
-    narrow: boolean,
-    refresh: Action,
-    key: string? = nil
-  )
+  fn init(monitor: Monitor, listing: Listing, refresh: Action, key: string? = nil)
     self.super(key)
     self.monitor = monitor
     self.listing = listing
-    self.narrow = narrow
     self.refresh = refresh
   end
 
   static fn tabName(tab: Tab) -> string
     return match tab
-      case Tab.Overview then "overview"
-      case Tab.Apps then "apps"
-      case Tab.Processes then "processes"
-      case Tab.Startup then "startup"
+      case Tab.Cpu then "cpu"
+      case Tab.Memory then "memory"
+      case Tab.Energy then "energy"
+      case Tab.Disk then "disk"
+      case Tab.Network then "network"
+      case Tab.Services then "services"
     end
   end
 
   static fn tabOf(name: string) -> Tab
     return match name
-      case "apps" then Tab.Apps
-      case "processes" then Tab.Processes
-      case "startup" then Tab.Startup
-      case _ then Tab.Overview
+      case "memory" then Tab.Memory
+      case "energy" then Tab.Energy
+      case "disk" then Tab.Disk
+      case "network" then Tab.Network
+      case "services" then Tab.Services
+      case _ then Tab.Cpu
     end
+  end
+
+  -- What the View pull-down says for each way of listing.
+  static fn scopeTitle(scope: Scope) -> string
+    return match scope
+      case Scope.Apps then "Apps"
+      case Scope.All then "All Processes"
+      case Scope.Tree then "All Processes, Hierarchically"
+      case Scope.Mine then "My Processes"
+      case Scope.System then "System Processes"
+    end
+  end
+
+  -- The ways of listing, in the order the pull-down has them.
+  static fn scopes() -> table<Scope>
+    return {Scope.Apps, Scope.All, Scope.Tree, Scope.Mine, Scope.System}
   end
 
   fn body(context: BuildContext) -> View
@@ -55,29 +68,42 @@ export class TaskBar extends View
     local refresh = self.refresh
 
     local tabs = Segmented(
-      {"overview", "apps", "processes", "startup"},
-      {"Overview", "Apps", "Processes", "Startup"},
+      {"cpu", "memory", "energy", "disk", "network", "services"},
+      {"CPU", "Memory", "Energy", "Disk", "Network", "Services"},
       TaskBar.tabName(listing.tab),
       fn(name: string)
         listing.show(TaskBar.tabOf(name))
         refresh()
       end,
-      label: "View"
+      label: "Tab"
     )
 
-    local lists = listing.tab == Tab.Apps or listing.tab == Tab.Processes
-
-    local scope = Segmented(
-      {"all", "mine", "system"},
-      {"All", "Mine", "System"},
-      listing.scope,
-      fn(name: string)
-        listing.scope = name
+    local chosen = monitor.task(listing.chosen)
+    local quits = chosen != nil and monitor.mayEnd(chosen!)
+    local quit = BarButton("Quit Process", fn()
+      if listing.chosen != 0 then
+        listing.ask(Asking.Quit, listing.chosen)
         refresh()
-      end,
-      label: "Show",
-      key: "scope"
-    )
+      end
+    end, icon: Icons.cancel, enabled: quits)
+    local info = BarButton("Get Info", fn()
+      if listing.chosen != 0 then
+        listing.ask(Asking.Info, listing.chosen)
+        refresh()
+      end
+    end, icon: Icons.info, enabled: chosen != nil)
+
+    local services = listing.tab == Tab.Services
+    local scope = BarButton(TaskBar.scopeTitle(listing.scope), fn() end, enabled: not services, menu: fn() -> table<MenuItem>
+      local items: table<MenuItem> = {}
+      for each in TaskBar.scopes() do
+        Table.insert(items, MenuItem(TaskBar.scopeTitle(each), fn()
+          listing.scope = each
+          refresh()
+        end, checked: listing.scope == each))
+      end
+      return items
+    end)
     local search = SearchField(
       listing.query,
       fn(text: string)
@@ -85,53 +111,36 @@ export class TaskBar extends View
         refresh()
       end,
       node: TaskBar.node,
-      width: 150.0,
-      key: "search:" .. TaskBar.tabName(listing.tab)
+      width: 160.0,
+      key: "search"
     )
 
-    local narrow = listing.width > 0.0 and listing.width < Look.barNarrowBelow(listing.tab == Tab.Processes)
-    local processes = listing.tab == Tab.Processes
-    -- In a narrow window the views' names take a line of their own, and
-    -- the rest are under them.
+    local narrow = listing.width > 0.0 and listing.width < Look.barNarrowBelow()
     if narrow then
-      -- The search stays while there is room beside the rest for it.
-      local roomy = listing.width >= 470.0
-      local second = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-        if processes then
-          show(scope)
-        end
-        Spacer()
-        if lists and roomy then
-          search.frame(width: 120.0, height: 26.0)
-        end
-      end
-      local inset = EdgeInsets.symmetric(horizontal: 10.0)
       local column = VStack(alignment: StackAlignment.Fill) do
-        tabs.centered().frame(height: Sizes.bar())
-        if lists then
-          second.padding(insets: inset).frame(height: 34.0)
+        Toolbar(spacing: 6.0, rule: false) do
+          show(quit)
+          show(info)
+          show(scope)
+          Spacer()
+          search.frame(width: 140.0, height: 26.0)
         end
+        tabs.centered().frame(height: 34.0).background(SystemLook.bar)
       end
       return VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit) do
-        column.background(SystemLook.bar)
+        show(column)
         Divider()
       end
     end
 
-    -- Whose processes after the title, the search at the trailing end,
-    -- and the views' names in the middle of the room between: as wide
-    -- as each is, so that nothing is pushed past the window's edge
-    -- (two sides of the same width had been, the title taking from one).
-    return Toolbar(spacing: 8.0) do
-      if processes then
-        show(scope)
-      end
+    return Toolbar(spacing: 6.0) do
+      show(quit)
+      show(info)
+      show(scope)
       Spacer()
       show(tabs)
       Spacer()
-      if lists then
-        search.frame(width: 150.0, height: 26.0)
-      end
+      search.frame(width: 160.0, height: 26.0)
     end
   end
 end

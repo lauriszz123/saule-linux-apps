@@ -2,5 +2,8 @@
 -- the window.
 
 export from Task import *
+export from Machine import *
+export from Details import *
 export from Monitor import *
 export from Listing import *
+export from Rows import *

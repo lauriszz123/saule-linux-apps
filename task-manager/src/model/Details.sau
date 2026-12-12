@@ -1,0 +1,104 @@
+-- All that is known of one process, as `saule-tasks info PID` said it:
+-- what the info sheet shows. Memory is in kB, -1 where it is not said;
+-- what another account's process keeps to itself is left empty.
+
+-- One open file: its number and what it is (a path, a pipe, a socket).
+export class OpenFile
+  fd: integer
+  target: string
+
+  fn init(fd: integer, target: string)
+    self.fd = fd
+    self.target = target
+  end
+end
+
+export class Details
+  pid: integer
+  name: string = ""
+  state: string = ""
+  parent: integer = 0
+  uid: integer = -1
+  nice: integer = 0
+  priority: integer = 0
+  threads: integer = 0
+  -- Seconds since 1970; the processor time it has had, in tenths.
+  started: integer = 0
+  cpuTime: integer = 0
+  command: string = ""
+  program: string = ""
+  folder: string = ""
+  group: string = ""
+
+  resident: integer = -1
+  virtual: integer = -1
+  swapped: integer = -1
+  anonymous: integer = -1
+  fileBacked: integer = -1
+  shared: integer = -1
+
+  -- Times it gave way of itself (waiting) and was made to.
+  voluntary: integer = -1
+  involuntary: integer = -1
+  -- Bytes read from and written to disks since it started.
+  readAll: integer = -1
+  writtenAll: integer = -1
+
+  files: table<OpenFile>
+  environment: table<string>
+
+  fn init(pid: integer)
+    self.pid = pid
+    self.files = {}
+    self.environment = {}
+  end
+
+  -- Read `text`, the helper's answer.
+  static fn parse(pid: integer, text: string) -> Details
+    local d = Details(pid)
+    for line in String.split(text, "\n") do
+      local f = String.split(line, "\t")
+      local key = f[1] ?? ""
+      local value = f[2] ?? ""
+      match key
+        case "name" then d.name = value
+        case "state" then d.state = value
+        case "ppid" then d.parent = Details.whole(value)
+        case "uid" then d.uid = Details.whole(value)
+        case "nice" then d.nice = Details.whole(value)
+        case "priority" then d.priority = Details.whole(value)
+        case "threads" then d.threads = Details.whole(value)
+        case "started" then d.started = Details.whole(value)
+        case "cputime" then d.cpuTime = Details.whole(value)
+        case "command" then d.command = value
+        case "program" then d.program = value
+        case "cwd" then d.folder = value
+        case "cgroup" then d.group = value
+        case "rss" then d.resident = Details.whole(value)
+        case "virtual" then d.virtual = Details.whole(value)
+        case "swap" then d.swapped = Details.whole(value)
+        case "anon" then d.anonymous = Details.whole(value)
+        case "file" then d.fileBacked = Details.whole(value)
+        case "shared" then d.shared = Details.whole(value)
+        case "switches" then
+          d.voluntary = Details.whole(value)
+          d.involuntary = Details.whole(f[3])
+        case "io" then
+          d.readAll = Details.whole(value)
+          d.writtenAll = Details.whole(f[3])
+        case "fd" then
+          Table.insert(d.files, OpenFile(Details.whole(value), f[3] ?? ""))
+        case "env" then
+          if value != "" then
+            Table.insert(d.environment, value)
+          end
+        case _ then nil
+      end
+    end
+    return d
+  end
+
+  static local fn whole(text: string?) -> integer
+    return ((text ?? "") as integer?) ?? -1
+  end
+end

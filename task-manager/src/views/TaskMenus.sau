@@ -1,60 +1,82 @@
 -- Task Manager's menus in the bar, after its name, as a Mac's Activity
 -- Monitor has them. The items with keys do what their keys do
--- (`WmApp.pressKeys`); sorting is the menu's own.
+-- (`WmApp.pressKeys`); which processes are listed and the order are the
+-- menu's own.
 --
---   File   Quit Process…
+--   File   Quit Process…, Get Info
 --   Edit   Find
---   View   Overview, Apps, Processes, Startup (the one shown ticked);
---          sorted by Name, CPU or Memory (in a list)
+--   View   the tabs (the one shown ticked); which processes are
+--          listed; sorted by Name, CPU or Memory
 
 from "wmapi" import BarMenu, BarMenuItem, WmApp
-from model import Listing, Monitor, SortBy, Tab
+from model import Listing, Monitor, Scope, SortBy, Tab
 
 export class TaskMenus
   static local said: string = ""
 
-  -- A sort chosen since the window was last drawn.
+  -- A choice made in a menu since the window was last drawn.
   static changed: boolean = false
 
-  -- Given again only when what they would say has changed: the tab, the
-  -- order, and whether the one chosen may be quit.
+  -- Given again only when what they would say has changed.
   static fn give(monitor: Monitor, listing: Listing) -> nil
     local quits = false
     local chosen = monitor.task(listing.chosen)
     if chosen != nil then
       quits = monitor.mayEnd(chosen!)
     end
-    local listed = listing.tab == Tab.Apps or listing.tab == Tab.Processes
-    local now: string = tostring(listing.tab) .. " " .. tostring(listing.by) .. " " .. tostring(quits)
+    local now = tostring(listing.tab) .. " " .. tostring(listing.by) .. " " .. tostring(listing.scope) .. " " .. tostring(quits) .. " " .. tostring(chosen != nil)
     if now == TaskMenus.said then
       return
     end
     TaskMenus.said = now
 
+    local tab = listing.tab
+    local listed = tab != Tab.Services
     local menus: table<BarMenu> = {
       BarMenu.of("File", {
         BarMenuItem.of("quit", "Quit Process…", "ctrl+backspace", enabled: quits),
+        BarMenuItem.of("info", "Get Info", "ctrl+i", enabled: chosen != nil),
       }),
       BarMenu.of("Edit", {
-        BarMenuItem.of("find", "Find", "ctrl+f", enabled: listing.tab != Tab.Overview),
+        BarMenuItem.of("find", "Find", "ctrl+f"),
       }),
       BarMenu.of("View", {
-        BarMenuItem.of("overview", "Overview", "ctrl+1", checked: listing.tab == Tab.Overview),
-        BarMenuItem.of("apps", "Apps", "ctrl+2", checked: listing.tab == Tab.Apps),
-        BarMenuItem.of("processes", "Processes", "ctrl+3", checked: listing.tab == Tab.Processes),
-        BarMenuItem.of("startup", "Startup", "ctrl+4", checked: listing.tab == Tab.Startup),
+        BarMenuItem.of("cpu", "CPU", "ctrl+1", checked: tab == Tab.Cpu),
+        BarMenuItem.of("memory", "Memory", "ctrl+2", checked: tab == Tab.Memory),
+        BarMenuItem.of("energy", "Energy", "ctrl+3", checked: tab == Tab.Energy),
+        BarMenuItem.of("disk", "Disk", "ctrl+4", checked: tab == Tab.Disk),
+        BarMenuItem.of("network", "Network", "ctrl+5", checked: tab == Tab.Network),
+        BarMenuItem.of("services", "Services", "ctrl+6", checked: tab == Tab.Services),
         BarMenuItem.separator(),
-        BarMenuItem.of("name", "Sort by Name", enabled: listed, checked: listed and listing.by == SortBy.Name),
-        BarMenuItem.of("cpu", "Sort by CPU", enabled: listed, checked: listed and listing.by == SortBy.Cpu),
-        BarMenuItem.of("memory", "Sort by Memory", enabled: listed, checked: listed and listing.by == SortBy.Memory),
+        BarMenuItem.of("apps", "Apps", enabled: listed, checked: listed and listing.scope == Scope.Apps),
+        BarMenuItem.of("all", "All Processes", enabled: listed, checked: listed and listing.scope == Scope.All),
+        BarMenuItem.of("tree", "All Processes, Hierarchically", enabled: listed, checked: listed and listing.scope == Scope.Tree),
+        BarMenuItem.of("mine", "My Processes", enabled: listed, checked: listed and listing.scope == Scope.Mine),
+        BarMenuItem.of("system", "System Processes", enabled: listed, checked: listed and listing.scope == Scope.System),
+        BarMenuItem.separator(),
+        BarMenuItem.of("byName", "Sort by Name", checked: listing.by == SortBy.Name),
+        BarMenuItem.of("byCpu", "Sort by CPU", checked: listing.by == SortBy.Cpu),
+        BarMenuItem.of("byMemory", "Sort by Memory", checked: listing.by == SortBy.Memory),
       }),
     }
     WmApp.menus(menus, fn(id: string)
-      local by: SortBy? = nil
-      match id
-        case "name" then by = SortBy.Name
-        case "cpu" then by = SortBy.Cpu
-        case "memory" then by = SortBy.Memory
+      local scope: Scope? = match id
+        case "apps" then Scope.Apps
+        case "all" then Scope.All
+        case "tree" then Scope.Tree
+        case "mine" then Scope.Mine
+        case "system" then Scope.System
+        case _ then nil
+      end
+      if scope != nil then
+        listing.scope = scope!
+        TaskMenus.changed = true
+        return
+      end
+      local by: SortBy? = match id
+        case "byName" then SortBy.Name
+        case "byCpu" then SortBy.Cpu
+        case "byMemory" then SortBy.Memory
         case _ then nil
       end
       if by == nil then

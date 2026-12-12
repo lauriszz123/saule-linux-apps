@@ -6,39 +6,49 @@ from "wmapi" import SystemLook
 
 export class Look
 
-  -- What each of the three graphs is drawn in.
-  static processor: Color = Color(0.29, 0.56, 0.98)
+  -- What the graphs are drawn in: as a Mac's Activity Monitor has them,
+  -- the kernel's share red and the programs' blue; what comes in blue
+  -- and what goes out red.
+  static user: Color = Color(0.29, 0.56, 0.98)
+  static system: Color = Color(0.96, 0.36, 0.32)
   static memory: Color = Color(0.30, 0.80, 0.48)
+  static cached: Color = Color(0.45, 0.62, 0.95)
+  static swap: Color = Color(0.98, 0.62, 0.24)
   static graphics: Color = Color(0.72, 0.52, 0.96)
+  static incoming: Color = Color(0.29, 0.56, 0.98)
+  static outgoing: Color = Color(0.96, 0.36, 0.32)
+  static battery: Color = Color(0.30, 0.80, 0.48)
   static running: Color = Color(0.30, 0.80, 0.48)
+  static stopped: Color = Color(0.98, 0.62, 0.24)
 
   -- On a tablet (uikit's `Touch`), sized for a finger: the type is larger
   -- by itself there, and the bars and rows round it are taller.
-  static barHeight: float = Sizes.bar()
-  static footHeight: float = Sizes.foot()
   static fn rowHeight() -> float
-    return Touch.pick(24.0, 40.0) * Sizes.grown()
+    return Touch.pick(22.0, 40.0) * Sizes.grown()
   end
 
-  -- A window narrower than this lays the overview's three cards one
-  -- under another, and puts the bar's whose-processes and search on a
-  -- line under the views' names: beside them, each side needs about
-  -- 170 points.
+  -- The panel along the foot, and how far in a row's children sit.
+  static fn footHeight() -> float
+    return 104.0 * Sizes.grown()
+  end
+
+  static fn indent() -> float
+    return 16.0 * Sizes.grown()
+  end
+
+  -- A window narrower than this shows the panel along the foot with its
+  -- graph and the main figures only.
   static fn narrowBelow() -> float
-    return 680.0 * Sizes.grown()
+    return 760.0 * Sizes.grown()
   end
 
-  -- A window narrower than this puts the bar's whose-processes and
-  -- search on a line under the views' names: in one row there are the
-  -- views' names (about 330 points), the search (160) and, for the
-  -- processes, whose (180); and where the bar is the window's strip,
-  -- the window's buttons and its title before them.
-  static fn barNarrowBelow(scope: boolean) -> float
+  -- A window narrower than this puts the tabs on a line of their own
+  -- under the buttons and the search: in one row there are the tabs
+  -- (about 380 points), the buttons (150), the search (160); and where
+  -- the bar is the window's strip, the window's buttons and its title.
+  static fn barNarrowBelow() -> float
     local grown = Sizes.grown()
-    local room = (330.0 + 160.0 + 40.0) * grown
-    if scope then
-      room += 180.0 * grown
-    end
+    local room = (380.0 + 150.0 + 160.0 + 40.0) * grown
     if TitleStrip.on then
       room += TitleStrip.left + TitleStrip.right + 130.0 * grown
     end

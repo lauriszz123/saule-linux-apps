@@ -1,80 +1,55 @@
--- One process as a row of a list: the figures its columns ask for. A
--- click chooses it.
+-- One row of the list: a process, its figures in the columns asked for,
+-- set in by how deep it sits and with an arrow where it has rows under
+-- it; or a heading over a group of them. A click chooses a process, a
+-- double click opens its info, a click on the arrow folds or opens it.
 
 from uikit import *
-from model import Listing, Task
+from model import Line, Task
+from Columns import Column
 from Look import Look
-from Said import Said
 from "wmapi" import DeviceForm, SystemLook
 
--- One column of a list of processes: what it is called at its head,
--- how wide it is (0: what is left), which side its figures keep to,
--- and whether it is the one the row is known by, in full ink. Its width
--- grows with the text chosen, so that its figures still fit.
-export class Column
-  name: string
-  title: string
-  width: float
-  right: boolean
-  strong: boolean
-
-  fn init(
-    name: string,
-    title: string,
-    width: float,
-    right: boolean = false,
-    strong: boolean = false
-  )
-    self.name = name
-    self.title = title
-    self.width = width * Sizes.grown()
-    self.right = right
-    self.strong = strong
-  end
-
-  -- What `task` has to say in this column.
-  fn said(task: Task) -> string
-    return match self.name
-      case "app" then task.title()
-      case "name" then task.name
-      case "service" then task.service()
-      case "purpose" then task.purpose()
-      case "status" then "Running"
-      case "cpu" then Said.share(task.cpu)
-      case "memory" then Said.held(task.memory)
-      case "threads" then tostring(task.threads)
-      case "pid" then tostring(task.pid)
-      case "user" then task.user
-      case _ then ""
-    end
-  end
-end
-
 export class TaskRow extends View
-  task: Task
+  -- Room kept before every name for an arrow, and the gap after it.
+  static const arrowRoom: float = 18.0
+
+  line: Line
   columns: table<Column>
+  -- All the memory there is, in kB, for a process's share of it.
+  memory: integer
   chosen: boolean
   striped: boolean
   onChosen: Action
+  onOpened: Action
+  onToggled: Action
 
   fn init(
-    task: Task,
+    line: Line,
     columns: table<Column>,
+    memory: integer,
     chosen: boolean,
     striped: boolean,
     onChosen: Action,
+    onOpened: Action,
+    onToggled: Action,
     key: string? = nil
   )
-    self.super(key ?? ("pid:" .. task.pid))
-    self.task = task
+    self.super(key ?? ("pid:" .. line.pid() .. ":" .. line.heading))
+    self.line = line
     self.columns = columns
+    self.memory = memory
     self.chosen = chosen
     self.striped = striped
     self.onChosen = onChosen
+    self.onOpened = onOpened
+    self.onToggled = onToggled
   end
 
   fn body(context: BuildContext) -> View
-    local task = self.task
+    local task = self.line.task
+    if task == nil then
+      return TaskRow.heading(self.line.heading)
+    end
     local fill: Color? = nil
     if self.chosen then
       fill = SystemLook.chosen
@@ -91,46 +66,87 @@ export class TaskRow extends View
     local name = ""
     local facts: table<string> = {}
     for column in self.columns do
-      local said = column.said(task)
-      Table.insert(cells, TaskRow.cell(column, said, dim))
+      local said = column.said(task!, self.memory)
       if column.strong then
         name = said
-      elseif said != "" then
-        Table.insert(facts, column.title .. " " .. said)
+        Table.insert(cells, self.named(column, said))
+      else
+        Table.insert(cells, TaskRow.cell(column, said, dim, task!))
+        if said != "" then
+          Table.insert(facts, column.title .. " " .. said)
+        end
       end
     end
-    local row = HStack(
-      alignment: StackAlignment.Center,
-      spacing: 8.0,
-      children: cells
-    )
+    local row = HStack(alignment: StackAlignment.Center, spacing: 8.0, children: cells)
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
-    local shown = row.padding(insets: inset).frame(
-      height: Look.rowHeight()
-    ).background(fill, SystemLook.corner(5.0))
-    -- On a tablet a finger that lands may be scrolling: a tap chooses.
+    local shown = row.padding(insets: inset).frame(height: Look.rowHeight()).background(fill, SystemLook.corner(5.0))
     local value = Table.concat(facts, ", ")
-    if DeviceForm.tablet() then
-      return GestureArea(child: shown, onTap: self.onChosen)
-        .accessibility(role: AccessRole.ListItem, label: name, value: value, selected: self.chosen)
+    local opened = self.onOpened
+    local open = fn(x: float, y: float)
+      opened()
     end
-    return GestureArea(child: shown, onTapDown: self.onChosen)
-      .accessibility(role: AccessRole.ListItem, label: name, value: value, selected: self.chosen)
+    -- On a tablet a finger that lands may be scrolling: a tap chooses.
+    local held: View = GestureArea(child: shown, onTapDown: self.onChosen, onDoubleTapAt: open)
+    if DeviceForm.tablet() then
+      held = GestureArea(child: shown, onTap: self.onChosen, onDoubleTapAt: open)
+    end
+    local expanded: boolean? = nil
+    if self.line.opens then
+      expanded = self.line.open
+    end
+    return held.accessibility(
+      role: AccessRole.ListItem,
+      label: name,
+      value: value,
+      selected: self.chosen,
+      expanded: expanded
+    )
+  end
+
+  -- The name, set in by its depth, after its arrow where it has rows
+  -- under it: room for one is kept on every row, so that names line up.
+  local fn named(column: Column, said: string) -> View
+    local line = self.line
+    local depth = (line.depth as float) * Look.indent()
+    local text = Text(said).role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(1)
+    local arrow: View = Spacer().frame(width: 14.0)
+    local cells: table<View> = {}
+    if depth > 0.0 then
+      Table.insert(cells, Spacer().frame(width: depth))
+    end
+    if line.opens then
+      local glyph = Icons.chevronRight
+      if line.open then
+        glyph = Icons.expandMore
+      end
+      local icon = Icon(glyph, size: 14.0, color: SystemLook.dimText)
+      arrow = GestureArea(child: icon.frame(width: 14.0, height: 14.0), onTap: self.onToggled)
+    end
+    Table.insert(cells, arrow)
+    Table.insert(cells, text.expanded())
+    local cell = HStack(alignment: StackAlignment.Center, spacing: 4.0, children: cells)
+    if column.width <= 0.0 then
+      return cell.expanded()
+    end
+    return cell.frame(width: column.width)
   end
 
   -- One cell, as wide as its column, its text on the column's side.
-  -- The column the row is known by is in full ink; the rest dimmer.
-  static fn cell(column: Column, said: string, dim: Color) -> View
+  static fn cell(column: Column, said: string, dim: Color, task: Task) -> View
     local ink = dim
-    local role = TextRole.Callout
-    if column.strong then
-      ink = SystemLook.text
-      role = TextRole.Body
-    end
     if column.name == "status" then
       ink = Look.running
+      if task.state == "T" or task.state == "t" or task.state == "Z" then
+        ink = Look.stopped
+      end
+    elseif column.name == "state" then
+      if task.state == "R" then
+        ink = Look.running
+      elseif task.state == "T" or task.state == "t" or task.state == "Z" then
+        ink = Look.stopped
+      end
     end
-    local text = Text(said).role(role).foregroundStyle(ink).lineLimit(1)
+    local text = Text(said).role(TextRole.Callout).foregroundStyle(ink).lineLimit(1)
     if column.width <= 0.0 then
       return text.expanded()
     end
@@ -139,5 +155,13 @@ export class TaskRow extends View
       return TabularFigures(text.aligned(Alignment.centerRight()).frame(width: column.width))
     end
     return text.frame(width: column.width)
+  end
+
+  -- A heading over a group of rows.
+  static fn heading(said: string) -> View
+    local text = Text(said).role(TextRole.Subheadline).bold().foregroundStyle(SystemLook.dimText).lineLimit(1)
+    local inset = EdgeInsets.only(left: 10.0, bottom: 2.0)
+    return text.padding(insets: inset).aligned(Alignment.bottomLeft()).frame(height: Look.rowHeight())
+      .accessibility(role: AccessRole.Heading, label: said)
   end
 end

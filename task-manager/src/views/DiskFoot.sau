@@ -1,0 +1,83 @@
+-- The Disk and Network tabs' panels: what is read and written, taken
+-- in and sent out now, how it has gone over the last two minutes (in
+-- above the line, out below), each disk or connection, and how full the
+-- file systems are.
+
+from uikit import *
+from model import Channel, Monitor, Volume
+from Foot import Foot
+from Graph import Graph
+from Look import Look
+from Said import Said
+
+export class DiskFoot
+  static fn disk(m: Monitor, width: float) -> View
+    local b = m.machine
+    local figures = Foot.column({
+      Foot.stat("Read", Said.rate(b.reading()), Look.incoming),
+      Foot.stat("Written", Said.rate(b.writing()), Look.outgoing),
+      Foot.stat("Disks", tostring(#b.disks)),
+    })
+    local graph = Graph({b.readBefore, b.writeBefore}, {Look.incoming, Look.outgoing}, Monitor.kept, top: nil, mirrored: true)
+    local parts: table<View> = {figures, Foot.rule(), Foot.graph("DATA", graph)}
+    if width >= Look.narrowBelow() then
+      Table.insert(parts, Foot.rule())
+      Table.insert(parts, DiskFoot.volumes(b.volumes))
+    end
+    return Foot.panel(parts)
+  end
+
+  static fn network(m: Monitor, width: float) -> View
+    local b = m.machine
+    local figures = Foot.column({
+      Foot.stat("Received", Said.rate(b.receiving()), Look.incoming),
+      Foot.stat("Sent", Said.rate(b.sending()), Look.outgoing),
+      Foot.stat("Received in All", Said.bytes(b.receivedAll())),
+      Foot.stat("Sent in All", Said.bytes(b.sentAll())),
+    })
+    local graph = Graph({b.inBefore, b.outBefore}, {Look.incoming, Look.outgoing}, Monitor.kept, top: nil, mirrored: true)
+    local parts: table<View> = {figures, Foot.rule(), Foot.graph("DATA", graph)}
+    if width >= Look.narrowBelow() then
+      Table.insert(parts, Foot.rule())
+      Table.insert(parts, DiskFoot.channels("CONNECTIONS", b.networks))
+    end
+    return Foot.panel(parts)
+  end
+
+  -- Each file system, how full, as a bar under its name.
+  static local fn volumes(volumes: table<Volume>) -> View
+    local rows: table<View> = {}
+    for i = 1, Math.min(#volumes, 2) do
+      local v = volumes[i]
+      local share = 0.0
+      if v.total > 0 then
+        share = (v.used as float) / (v.total as float)
+      end
+      Table.insert(rows, Foot.stat(DiskFoot.place(v.path), Said.memory(v.used) .. " of " .. Said.memory(v.total)))
+      Table.insert(rows, Foot.bar({share}, {Look.incoming}, height: 6.0))
+    end
+    return Foot.titled("VOLUMES", rows, 240.0)
+  end
+
+  -- A file system as a person knows it: "/" is the system's disk.
+  static fn place(path: string) -> string
+    if path == "/" then
+      return "System"
+    end
+    if path == "/data" then
+      return "Data"
+    end
+    local parts = String.split(path, "/")
+    return parts[#parts] ?? path
+  end
+
+  -- Each connection or disk, in and out now.
+  static local fn channels(title: string, list: table<Channel>) -> View
+    local rows: table<View> = {}
+    for i = 1, Math.min(#list, 4) do
+      local c = list[i]
+      Table.insert(rows, Foot.stat(c.name, "↓ " .. Said.rate(c.incoming) .. "  ↑ " .. Said.rate(c.outgoing)))
+    end
+    return Foot.titled(title, rows, 240.0)
+  end
+end

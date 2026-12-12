@@ -1,0 +1,135 @@
+-- The CPU tab's panel: how the processors' time went (in programs, in
+-- the kernel, idle), the load over the last two minutes, each
+-- processor's share now, their speed, and what the sensors read.
+
+from shine import Graphics
+from uikit import *
+from model import Monitor, Sensor
+from Foot import Foot
+from Graph import Graph
+from Look import Look
+from Said import Said
+from "wmapi" import SystemLook
+
+export class CpuFoot
+  static fn of(m: Monitor, width: float) -> View
+    local idle = Math.max(100.0 - m.busy, 0.0)
+    local shares = Foot.column({
+      Foot.stat("System", Said.percent(m.inKernel), Look.system),
+      Foot.stat("User", Said.percent(m.inPrograms), Look.user),
+      Foot.stat("Idle", Said.percent(idle)),
+      Foot.stat("Load Average", m.load),
+      Foot.stat("Uptime", Said.duration(m.machine.uptime)),
+    })
+    local graph = Graph({m.userBefore, m.systemBefore}, {Look.user, Look.system}, Monitor.kept)
+    local load = Foot.graph("CPU LOAD", graph)
+    local parts: table<View> = {shares, Foot.rule(), load}
+    if width >= Look.narrowBelow() then
+      Table.insert(parts, Foot.rule())
+      Table.insert(parts, CpuFoot.counts(m))
+      Table.insert(parts, Foot.rule())
+      Table.insert(parts, Foot.graph("CORES", CpuFoot.cores(m.perCore), width: CpuFoot.coresWidth(#m.perCore)))
+    end
+    if width >= Look.narrowBelow() + 260.0 and (#m.machine.temperatures > 0 or #m.machine.fans > 0) then
+      Table.insert(parts, Foot.rule())
+      Table.insert(parts, CpuFoot.sensors(m))
+    end
+    return Foot.panel(parts)
+  end
+
+  -- Threads and processes, how fast the processors run, how hot the
+  -- hottest sensor is, and the graphics chip where it says.
+  static local fn counts(m: Monitor) -> View
+    local threads = 0
+    for task in m.tasks do
+      threads += task.threads
+    end
+    local rows: table<View> = {
+      Foot.stat("Threads", tostring(threads)),
+      Foot.stat("Processes", tostring(#m.tasks)),
+      Foot.stat("Processors", tostring(m.cores)),
+    }
+    local fastest = m.machine.fastest()
+    if fastest > 0 then
+      Table.insert(rows, Foot.stat("Speed", String.format("%.2f GHz", (fastest as float) / 1000.0)))
+    end
+    local hottest = m.machine.hottest()
+    if hottest >= 0.0 then
+      Table.insert(rows, Foot.stat("Temperature", Said.degrees(hottest)))
+    elseif m.graphics >= 0.0 then
+      Table.insert(rows, Foot.stat("Graphics", Said.percent(m.graphics), Look.graphics))
+    end
+    return Foot.column(rows, 170.0)
+  end
+
+  -- What each sensor reads, the hottest first; then the fans.
+  static local fn sensors(m: Monitor) -> View
+    local rows: table<View> = {}
+    local temperatures = m.machine.temperatures
+    Table.sort(temperatures, fn(a: Sensor, b: Sensor) -> boolean
+      return a.value > b.value
+    end)
+    for i = 1, Math.min(#temperatures, 4) do
+      Table.insert(rows, Foot.stat(CpuFoot.label(temperatures[i].name), Said.degrees(temperatures[i].value)))
+    end
+    for fan in m.machine.fans do
+      if #rows < 5 then
+        Table.insert(rows, Foot.stat(CpuFoot.label(fan.name), String.format("%.0f rpm", fan.value)))
+      end
+    end
+    return Foot.titled("SENSORS", rows, 220.0)
+  end
+
+  -- A sensor's name as a person reads it: the driver's names made
+  -- plain ("coretemp Package id 0" is "Package 0", "acpitz" "Board").
+  static fn label(name: string) -> string
+    local words = String.split(name, " ")
+    local driver = words[1] ?? name
+    local rest = String.trim(String.sub(name, String.len(driver) + 1))
+    rest = String.replace(rest, " id ", " ")
+    if rest != "" then
+      return rest
+    end
+    return match driver
+      case "acpitz" then "Board"
+      case "coretemp" then "Processor"
+      case "k10temp" then "Processor"
+      case "amdgpu" then "Graphics"
+      case "nvme" then "SSD"
+      case "iwlwifi_1" then "Wi-Fi"
+      case _ then driver
+    end
+  end
+
+  -- As wide as the cores' bars need: a few points each, 60 at least.
+  static fn coresWidth(cores: integer) -> float
+    return Math.clamp((cores as float) * 10.0 + 8.0, 60.0, 260.0)
+  end
+
+  -- Each processor's share now, a bar each.
+  static fn cores(shares: table<float>) -> View
+    local paint = fn(x: float, y: float, width: float, height: float)
+      SystemLook.well.apply()
+      Graphics.rectangle("fill", x, y, width, height, SystemLook.corner(6.0))
+      local n = Math.max(#shares, 1)
+      local pitch = Math.max(Math.floor((width - 8.0) / (n as float)) as float, 2.0)
+      local bar = Math.max(pitch - 2.0, 1.0)
+      local tallest = height - 8.0
+      for i = 1, #shares do
+        local left = x + 4.0 + ((i - 1) as float) * pitch
+        SystemLook.hairline.apply()
+        Graphics.rectangle("fill", left, y + 4.0, bar, tallest)
+        local tall = Math.floor(Math.clamp(shares[i] / 100.0, 0.0, 1.0) * tallest + 0.5) as float
+        if tall >= 1.0 then
+          Look.user.apply()
+          Graphics.rectangle("fill", left, y + 4.0 + tallest - tall, bar, tall)
+        end
+      end
+    end
+    local said: table<string> = {}
+    for i = 1, #shares do
+      Table.insert(said, "Core " .. i .. " " .. Said.percent(shares[i]))
+    end
+    return Canvas(painter: paint).accessibility(role: AccessRole.Image, label: "Cores", value: Table.concat(said, ", "))
+  end
+end

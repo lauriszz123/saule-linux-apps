@@ -1,124 +1,49 @@
--- A list of processes: a heading for each column, which orders the list
--- by it when clicked (and the other way round when clicked again), and
--- a row for each process, of which only the ones in view are built.
+-- The list: a heading for each column, which orders the list by it when
+-- clicked (and the other way round when clicked again), and a row for
+-- each line, of which only the ones in view are built.
 
 from uikit import *
-from model import Listing, SortBy, Tab, Task
+from model import Asking, Line, Listing, Monitor, Rows, Task
+from Columns import Column, Columns
 from Look import Look
-from TaskRow import Column, TaskRow
+from TaskRow import TaskRow
 from "wmapi" import SystemLook
 
 export class TaskList extends View
+  monitor: Monitor
   listing: Listing
-  tasks: table<Task>
-  columns: table<Column>
-  -- Whether a heading orders the list: not the services', which are in
-  -- the order they were started.
-  sortable: boolean
+  lines: table<Line>
   refresh: Action
-  -- What to say in place of the rows when there are none.
-  empty: string
-  -- What a right-click on a row offers, if anything.
-  menu: (fn(Task, BuildContext) -> table<MenuItem>)?
+  -- What a right-click on a row offers.
+  menu: fn(Task, BuildContext) -> table<MenuItem>
 
   fn init(
+    monitor: Monitor,
     listing: Listing,
-    tasks: table<Task>,
-    columns: table<Column>,
-    sortable: boolean,
+    lines: table<Line>,
     refresh: Action,
-    empty: string,
-    menu: (fn(Task, BuildContext) -> table<MenuItem>)? = nil,
+    menu: fn(Task, BuildContext) -> table<MenuItem>,
     key: string? = nil
   )
     self.super(key)
-    self.menu = menu
+    self.monitor = monitor
     self.listing = listing
-    self.tasks = tasks
-    self.columns = columns
-    self.sortable = sortable
+    self.lines = lines
     self.refresh = refresh
-    self.empty = empty
-  end
-
-  -- The columns each view shows, most wanted first: `fit` leaves out
-  -- the last of them as the window narrows.
-  static fn forApps() -> table<Column>
-    return {
-      Column("app", "App", 0.0, strong: true),
-      Column("cpu", "% CPU", 60.0, right: true),
-      Column("memory", "Memory", 84.0, right: true),
-      Column("pid", "PID", 56.0, right: true),
-    }
-  end
-
-  static fn forProcesses() -> table<Column>
-    return {
-      Column("name", "Process Name", 0.0, strong: true),
-      Column("cpu", "% CPU", 60.0, right: true),
-      Column("memory", "Memory", 84.0, right: true),
-      Column("pid", "PID", 56.0, right: true),
-      Column("threads", "Threads", 62.0, right: true),
-      Column("user", "User", 80.0),
-    }
-  end
-
-  static fn forServices() -> table<Column>
-    return {
-      Column("service", "Service", 170.0, strong: true),
-      Column("purpose", "Description", 0.0),
-      Column("status", "Status", 70.0),
-      Column("memory", "Memory", 84.0, right: true),
-      Column("pid", "PID", 56.0, right: true),
-    }
-  end
-
-  -- As many of `columns`, from the first, as fit in `width` with room
-  -- left for a name: the first two at the least.
-  static fn fit(columns: table<Column>, width: float) -> table<Column>
-    if width <= 0.0 then
-      return columns
-    end
-    local out: table<Column> = {}
-    local used = 20.0
-    for i = 1, #columns do
-      local column = columns[i]
-      -- What takes the room left is given 140 points of it to count on.
-      local wants = column.width + 8.0
-      if column.width <= 0.0 then
-        wants = 140.0
-      end
-      if i <= 2 or used + wants <= width then
-        Table.insert(out, column)
-        used = used + wants
-      end
-    end
-    return out
-  end
-
-  -- Which order a column's heading asks for, if any.
-  static fn orderOf(name: string) -> SortBy?
-    return match name
-      case "app" then SortBy.Name
-      case "name" then SortBy.Name
-      case "cpu" then SortBy.Cpu
-      case "memory" then SortBy.Memory
-      case "threads" then SortBy.Threads
-      case "pid" then SortBy.Pid
-      case "user" then SortBy.User
-      case _ then nil
-    end
+    self.menu = menu
   end
 
   fn body(context: BuildContext) -> View
+    local monitor = self.monitor
     local listing = self.listing
     local refresh = self.refresh
-    local tasks = self.tasks
-    local columns = TaskList.fit(self.columns, listing.width)
+    local lines = self.lines
+    local columns = Columns.fit(Columns.of(listing.tab), listing.width)
+    local memory = monitor.memory
 
     local fill = StackAlignment.Fill
-    if #tasks == 0 then
-      local none = Text(self.empty).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
+    if #lines == 0 then
+      local none = Text("No Matching Processes").role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
       return VStack(alignment: fill) do
         self.headings(columns)
         none.padding(20.0).centered().expanded()
@@ -126,40 +51,71 @@ export class TaskList extends View
     end
 
     local menu = self.menu
+    -- The rows are striped as they stand in a group: a heading starts
+    -- the stripes again.
+    local stripes: table<boolean> = {}
+    local n = 0
+    for line in lines do
+      if line.task == nil then
+        n = 0
+      else
+        n += 1
+      end
+      Table.insert(stripes, n % 2 == 0)
+    end
     local row = fn(i: integer) -> View
-      local task = tasks[i]
-      local shown: View = TaskRow(task, columns, listing.chosen == task.pid, i % 2 == 0, fn()
-        listing.chosen = task.pid
+      local line = lines[i]
+      local pid = line.pid()
+      local chosen = fn()
+        listing.chosen = pid
         refresh()
-      end)
-      if menu == nil then
+      end
+      local opened = fn()
+        listing.chosen = pid
+        listing.ask(Asking.Info, pid)
+        refresh()
+      end
+      local toggled = fn()
+        listing.toggle(pid)
+        refresh()
+      end
+      local shown: View = TaskRow(line, columns, memory, pid != 0 and listing.chosen == pid, stripes[i], chosen, opened, toggled)
+      local task = line.task
+      if task == nil then
         return shown
       end
       -- A right-click chooses it, and says what can be done to it.
       return ContextMenu(shown, items: fn() -> table<MenuItem>
-        listing.chosen = task.pid
+        listing.chosen = pid
         refresh()
-        return menu!(task, context)
+        return menu(task!, context)
       end)
     end
     -- Everything a row shows, said as one text: a row that says what
     -- it said at the last sample is left as it is.
-    local shape = tostring(#columns)
+    local shape = tostring(#columns) .. tostring(listing.tab)
     local said = fn(i: integer) -> string
-      local task = tasks[i]
-      local state = shape .. "|" .. task.pid .. "|" .. task.name
-      if listing.chosen == task.pid then
-        state = state .. "|chosen"
+      local line = lines[i]
+      local task = line.task
+      if task == nil then
+        return shape .. "|" .. line.heading
       end
-      return state .. "|" .. task.cpu .. "|" .. task.memory .. "|" .. task.threads
+      local state = shape .. "|" .. line.depth .. "|" .. tostring(line.opens) .. tostring(line.open)
+      if listing.chosen == task!.pid then
+        state ..= "|chosen"
+      end
+      for column in columns do
+        state ..= "|" .. column.said(task!, memory)
+      end
+      return state .. "|" .. tostring(stripes[i])
     end
     local reveal = 0
     if listing.follow then
-      reveal = listing.chosenAt(tasks)
+      reveal = Rows.at(lines, listing.chosen)
       listing.follow = false
     end
     local rows = LazyList(
-      #tasks,
+      #lines,
       Look.rowHeight(),
       row,
       stamp: said,
@@ -179,15 +135,11 @@ export class TaskList extends View
     for column in columns do
       Table.insert(cells, self.heading(column))
     end
-    local row = HStack(
-      alignment: StackAlignment.Center,
-      spacing: 8.0,
-      children: cells
-    )
+    local row = HStack(alignment: StackAlignment.Center, spacing: 8.0, children: cells)
     local inset = EdgeInsets.symmetric(horizontal: 16.0)
     local line = Spacer().frame(height: 1.0).background(SystemLook.hairline)
     return VStack(alignment: StackAlignment.Fill) do
-      row.padding(insets: inset).frame(height: 22.0)
+      row.padding(insets: inset).frame(height: 24.0)
       show(line)
     end
   end
@@ -195,39 +147,38 @@ export class TaskList extends View
   local fn heading(column: Column) -> View
     local listing = self.listing
     local refresh = self.refresh
-    local by = TaskList.orderOf(column.name)
+    local by = column.order()
     local said = column.title
     local ink = SystemLook.dimText
-    if self.sortable and by != nil and listing.by == by! then
+    local sorted = ""
+    -- One heading shows the order, where two columns have the same.
+    if by != nil and listing.by == by! and column.name != "share" then
       ink = SystemLook.text
       if listing.ascending then
-        said = said .. "  ▴"
-      else
-        said = said .. "  ▾"
-      end
-    end
-    local label = Text(said).role(TextRole.Subheadline).foregroundStyle(ink).lineLimit(1)
-    -- Read as the column's name, and how it is sorted where it is.
-    local sorted = ""
-    local hint = ""
-    if self.sortable and by != nil then
-      hint = "sortable"
-      if listing.by == by! and listing.ascending then
+        said ..= "  ▴"
         sorted = "sorted ascending"
-      elseif listing.by == by! then
+      else
+        said ..= "  ▾"
         sorted = "sorted descending"
       end
     end
+    local label = Text(said).role(TextRole.Subheadline).foregroundStyle(ink).lineLimit(1)
     -- Each view is made once and used once: one made here and left
     -- over would be taken for a row of the list this is built in.
     local held: View = label
-    if self.sortable and by != nil then
+    local hint = ""
+    if by != nil then
+      hint = "sortable"
       held = GestureArea(child: label, onTap: fn()
         listing.sort(by!)
         refresh()
       end)
     end
     held = held.accessibility(role: AccessRole.ColumnHeader, label: column.title, value: sorted, hint: hint)
+    -- The name's heading over the names, past the rows' arrows.
+    if column.strong then
+      held = held.padding(insets: EdgeInsets.only(left: TaskRow.arrowRoom))
+    end
     if column.width <= 0.0 then
       return held.expanded()
     end

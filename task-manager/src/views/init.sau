@@ -3,9 +3,15 @@
 export from Look import *
 export from Said import *
 export from Graph import *
-export from MeterCard import *
-export from OverviewPane import *
+export from Foot import *
+export from Columns import *
 export from TaskRow import *
 export from TaskList import *
 export from TaskBar import *
+export from CpuFoot import *
+export from MemoryFoot import *
+export from EnergyFoot import *
+export from DiskFoot import *
+export from InfoSheet import *
+export from TaskMenus import *
 export from TaskWindow import *

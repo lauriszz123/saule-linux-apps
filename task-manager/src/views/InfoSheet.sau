@@ -1,0 +1,286 @@
+-- The sheet about one process, as a Mac's Activity Monitor opens for a
+-- double click: what it is and who started it, its processor time and
+-- priority, its memory, the files it has open and its environment; and
+-- signals to send it and how nice it is to the others. Under it, the
+-- question asked before a process is quit.
+
+from uikit import *
+from model import Asking, Details, Listing, Monitor, Task
+from Said import Said
+from "wmapi" import SystemLook
+
+export class InfoSheet extends View
+  monitor: Monitor
+  listing: Listing
+  task: Task
+  refresh: Action
+
+  fn init(monitor: Monitor, listing: Listing, task: Task, refresh: Action, key: string? = nil)
+    self.super(key)
+    self.monitor = monitor
+    self.listing = listing
+    self.task = task
+    self.refresh = refresh
+  end
+
+  -- The signals offered, as a person and as the system name them.
+  static fn signals() -> table<table<string>>
+    return {
+      {"Hang Up", "HUP"},
+      {"Interrupt", "INT"},
+      {"Terminate", "TERM"},
+      {"Kill", "KILL"},
+      {"Pause", "STOP"},
+      {"Continue", "CONT"},
+      {"User Signal 1", "USR1"},
+      {"User Signal 2", "USR2"},
+    }
+  end
+
+  -- How nice a process may be made, most wanted first: a person's own
+  -- may only be made nicer; the system may make any less so.
+  static fn priorities() -> table<integer>
+    return {-20, -10, -5, 0, 5, 10, 19}
+  end
+
+  static fn priority(nice: integer) -> string
+    local word = "Normal"
+    if nice <= -15 then
+      word = "Very High"
+    elseif nice <= -6 then
+      word = "High"
+    elseif nice < 0 then
+      word = "Above Normal"
+    elseif nice >= 15 then
+      word = "Very Low"
+    elseif nice >= 6 then
+      word = "Low"
+    elseif nice > 0 then
+      word = "Below Normal"
+    end
+    return word .. " (" .. nice .. ")"
+  end
+
+  fn body(context: BuildContext) -> View
+    local monitor = self.monitor
+    local listing = self.listing
+    local refresh = self.refresh
+    local task = self.task
+    local done = fn()
+      listing.answered()
+      refresh()
+    end
+    local own = monitor.mayEnd(task)
+
+    local title = Text(task.shown()).role(TextRole.Title3).foregroundStyle(SystemLook.text).lineLimit(1)
+    local kind = match task.kind
+      case "a" then "App"
+      case "w" then "Window Manager"
+      case "s" then "Service"
+      case "k" then "Kernel Thread"
+      case _ then "Process"
+    end
+    local subtitle = kind .. " · PID " .. task.pid .. " · " .. task.user .. " · " .. task.doing()
+    local under = Text(subtitle).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).lineLimit(1)
+
+    local pages = Segmented(
+      {"statistics", "memory", "files", "environment"},
+      {"Statistics", "Memory", "Open Files", "Environment"},
+      listing.page,
+      fn(page: string)
+        listing.page = page
+        refresh()
+      end,
+      label: "Page"
+    )
+
+    local content = ScrollView(child: self.page(listing.details), key: "page:" .. listing.page)
+
+    local signal = BarButton("Send Signal", fn() end, enabled: own, menu: fn() -> table<MenuItem>
+      local items: table<MenuItem> = {}
+      for each in InfoSheet.signals() do
+        local name = each[2]
+        Table.insert(items, MenuItem(each[1] .. " (" .. name .. ")", fn()
+          listing.notice = monitor.signal(task.pid, name)
+          refresh()
+        end, destructive: name == "KILL"))
+      end
+      return items
+    end)
+    local nice = BarButton("Priority", fn() end, enabled: own, menu: fn() -> table<MenuItem>
+      local items: table<MenuItem> = {}
+      for each in InfoSheet.priorities() do
+        Table.insert(items, MenuItem(InfoSheet.priority(each), fn()
+          listing.notice = monitor.renice(task.pid, each)
+          refresh()
+        end, checked: each == task.nice))
+      end
+      return items
+    end)
+    local quit = Button(label: "Quit…", onPressed: fn()
+      listing.ask(Asking.Quit, task.pid)
+      refresh()
+    end, enabled: own)
+    local close = Button(label: "Done", onPressed: done, style: ButtonStyle.Prominent, autofocus: true)
+    local buttons = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
+      show(signal)
+      show(nice)
+      Spacer()
+      show(quit)
+      FrameLimits(close, minWidth: 84.0)
+    end
+
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: Space.s2) do
+      show(title)
+      show(under)
+      pages.centered()
+      content.frame(height: 320.0)
+      show(buttons)
+    end
+    return Sheet(column, done, width: 600.0)
+  end
+
+  -- The page chosen, out of what is known.
+  local fn page(d: Details?) -> View
+    if d == nil then
+      return InfoSheet.note("The process has ended.")
+    end
+    local task = self.task
+    local own = self.monitor.mayEnd(task)
+    local page = self.listing.page
+    if page == "memory" then
+      return InfoSheet.memory(d!)
+    end
+    if page == "files" then
+      if #d!.files == 0 then
+        return InfoSheet.note(InfoSheet.hidden(own, "No open files."))
+      end
+      local rows: table<View> = {}
+      for file in d!.files do
+        Table.insert(rows, Row.value(tostring(file.fd), file.target))
+      end
+      return Group("File Descriptors", rows)
+    end
+    if page == "environment" then
+      if #d!.environment == 0 then
+        return InfoSheet.note(InfoSheet.hidden(own, "No environment."))
+      end
+      local rows: table<View> = {}
+      for pair in d!.environment do
+        local a, b = String.find(pair, "=")
+        if a != nil then
+          Table.insert(rows, Row.value(String.sub(pair, 1, a! - 1), String.sub(pair, a! + 1)))
+        end
+      end
+      return Group("Variables", rows)
+    end
+    return self.statistics(d!)
+  end
+
+  local fn statistics(d: Details) -> View
+    local task = self.task
+    local parent = self.monitor.task(d.parent)
+    local parentSaid = tostring(d.parent)
+    if parent != nil then
+      parentSaid = parent!.shown() .. " (" .. d.parent .. ")"
+    end
+    local switches = "—"
+    if d.voluntary >= 0 then
+      switches = d.voluntary .. " voluntary, " .. d.involuntary .. " forced"
+    end
+    return VStack(alignment: StackAlignment.Fill, spacing: Space.s4) do
+      Group("Process", {
+        Row.value("Parent Process", parentSaid),
+        Row.value("User", task.user .. " (" .. task.uid .. ")"),
+        Row.value("State", d.state),
+        Row.value("Started", Said.at(d.started)),
+      })
+      Group("Processor", {
+        Row.value("% CPU", Said.percent(task.cpu)),
+        Row.value("CPU Time", Said.cpuTime(d.cpuTime)),
+        Row.value("Threads", tostring(d.threads)),
+        Row.value("Priority", InfoSheet.priority(d.nice)),
+        Row.value("Context Switches", switches),
+      })
+      Group("Disk", {
+        Row.value("Reading", Said.rate(task.readRate)),
+        Row.value("Writing", Said.rate(task.writeRate)),
+        Row.value("Read in All", Said.bytes(d.readAll)),
+        Row.value("Written in All", Said.bytes(d.writtenAll)),
+      })
+      Group("Program", {
+        Row.value("Command", d.command),
+        Row.value("Program", d.program),
+        Row.value("Working Folder", d.folder),
+        Row.value("Control Group", d.group),
+      })
+    end
+  end
+
+  static fn memory(d: Details) -> View
+    return Group("Memory", {
+      Row.value("Resident", InfoSheet.kb(d.resident)),
+      Row.value("Virtual", InfoSheet.kb(d.virtual)),
+      Row.value("Anonymous", InfoSheet.kb(d.anonymous)),
+      Row.value("File-Backed", InfoSheet.kb(d.fileBacked)),
+      Row.value("Shared", InfoSheet.kb(d.shared)),
+      Row.value("Swapped", InfoSheet.kb(d.swapped)),
+    })
+  end
+
+  static fn kb(n: integer) -> string
+    if n < 0 then
+      return "—"
+    end
+    return Said.memory(n)
+  end
+
+  -- What another account's process keeps to itself is not empty: it is
+  -- not shown.
+  static fn hidden(own: boolean, none: string) -> string
+    if own then
+      return none
+    end
+    return "Only shown for your own processes."
+  end
+
+  static fn note(said: string) -> View
+    return Text(said).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).padding(20.0).centered()
+  end
+end
+
+-- The question before a process is quit: let it close (it may save
+-- and tidy up), or end it at once.
+export class QuitAlert
+  static fn of(monitor: Monitor, listing: Listing, task: Task, refresh: Action) -> View
+    local finish = fn(force: boolean)
+      listing.notice = monitor.quit(task.pid, force)
+      listing.answered()
+      listing.chosen = 0
+      refresh()
+    end
+    local cancel = fn()
+      listing.answered()
+      refresh()
+    end
+    local helpers = monitor.under(task.pid)
+    local detail = "Quit lets it close normally. Force Quit ends it immediately, and unsaved changes are lost."
+    if helpers > 0 then
+      detail ..= " " .. Said.count(helpers, "process", "processes") .. " it started may end with it."
+    end
+    return Alert(
+      "Are you sure you want to quit “" .. task.shown() .. "”?",
+      detail,
+      {
+        SheetButton.cancel(cancel),
+        SheetButton("Force Quit", fn()
+          finish(true)
+        end, width: 104.0),
+        SheetButton("Quit", fn()
+          finish(false)
+        end, role: SheetRole.Destructive),
+      },
+      onCancel: cancel
+    )
+  end
+end

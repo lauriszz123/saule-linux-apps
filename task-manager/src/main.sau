@@ -1,14 +1,17 @@
 --[[
 Task Manager: what is running on the computer and how hard it is
-working, as a Mac's Activity Monitor shows it.
+working, laid out as a Mac's Activity Monitor is, with what Linux says
+of each process.
 
   saule run .
 
-    model   what is running (Monitor), read from `saule-tasks`, and what
-            the window is showing of it (Listing)
-    views   the window: an overview of the processor, memory and
-            graphics; the apps that are open; every process; and the
-            services started with the system
+    model   what is running (Monitor, Task, Machine, Details), read from
+            `saule-tasks`, and what the window is showing of it
+            (Listing, Rows)
+    views   the window: the bar with its CPU, Memory, Energy, Disk,
+            Network and Services tabs; the list, with the apps' helpers
+            folded under them or every process as a tree; the panel
+            along the foot for each tab; the info sheet
 
 The figures come from `saule-tasks` (saule-linux's `system/src/tasks.rs`),
 which the app starts and reads a sample from every other second. Where
@@ -32,7 +35,7 @@ class Main
     -- the headings round it as well, every frame of the scroll.
     AppLoop.partial = true
     -- The smallest its window is laid out at as it should be.
-    WmApp.minimumSize(420.0, 300.0)
+    WmApp.minimumSize(520.0, 420.0)
     TaskManagerApp().run()
   end
 end
