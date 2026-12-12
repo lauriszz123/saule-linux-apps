@@ -221,7 +221,7 @@ export class TaskWindow extends View
       Foot.stat("Memory", Said.memory(held), Look.memory),
     })
     local graph = Graph({monitor.userBefore, monitor.systemBefore}, {Look.user, Look.system}, Monitor.kept)
-    return Foot.panel({figures, Foot.rule(), Foot.graph("CPU LOAD", graph)})
+    return Foot.panel({figures, Foot.graph("CPU LOAD", graph)})
   end
 
   -- What went wrong a moment ago, along the foot of the list.

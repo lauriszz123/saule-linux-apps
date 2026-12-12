@@ -8,48 +8,53 @@ from Look import Look
 from "wmapi" import SystemLook
 
 export class Foot
-  -- A figure and its name, after a dot in its graph's colour where it
-  -- has one.
+  -- A figure after its name, as a Mac's Activity Monitor has them:
+  -- "System:" and its value at the right, in its graph's colour where
+  -- it has one.
   static fn stat(label: string, value: string, colour: Color? = nil) -> View
-    local cells: table<View> = {}
-    if colour != nil then
-      Table.insert(cells, Spacer().frame(width: 8.0, height: 8.0).background(colour, SystemLook.corner(4.0)))
-    end
-    Table.insert(cells, Text(label).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(1).expanded())
-    Table.insert(cells, TabularFigures(Text(value).role(TextRole.Subheadline).foregroundStyle(SystemLook.text).lineLimit(1)))
-    return HStack(alignment: StackAlignment.Center, spacing: 6.0, children: cells)
+    local ink = colour ?? SystemLook.text
+    local cells: table<View> = {
+      Text(label .. ":").role(TextRole.Callout).foregroundStyle(SystemLook.dimText).lineLimit(1).expanded(),
+      TabularFigures(Text(value).role(TextRole.Callout).foregroundStyle(ink).lineLimit(1)),
+    }
+    return HStack(alignment: StackAlignment.Center, spacing: 8.0, children: cells)
       .accessibility(role: AccessRole.Text, label: label, value: value)
   end
 
-  -- Figures one under another, `width` wide.
-  static fn column(rows: table<View>, width: float = 210.0) -> View
-    return VStack(alignment: StackAlignment.Fill, spacing: 2.0, children: rows)
-      .frame(width: width * Sizes.grown())
-      .aligned(Alignment.centerLeft())
+  -- Figures one under another, `width` wide, in the middle of the
+  -- panel's height; or, `top`, from its top, a heading level with the
+  -- graphs' titles.
+  static fn column(rows: table<View>, width: float = 180.0, top: boolean = false) -> View
+    local figures = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 2.0, children: rows)
+    local held: table<View> = {}
+    if not top then
+      Table.insert(held, Spacer())
+    end
+    Table.insert(held, figures)
+    Table.insert(held, Spacer())
+    return VStack(alignment: StackAlignment.Fill, children: held).frame(width: width * Sizes.grown())
   end
 
-  -- A graph under its title, `width` wide or taking the room left.
-  static fn graph(title: string, graph: View, width: float = 0.0) -> View
+  -- A graph under its title, `width` wide: a box of its own, as a
+  -- Mac's is, not drawn out across the window.
+  static fn graph(title: string, graph: View, width: float = 260.0) -> View
     local heading = Text(title).role(TextRole.Caption1).bold().foregroundStyle(SystemLook.dimText).lineLimit(1)
     local column = VStack(alignment: StackAlignment.Fill, spacing: 3.0) do
       heading.centered()
       graph.expanded()
     end
-    if width > 0.0 then
-      return column.frame(width: width)
-    end
-    return column.expanded()
+    return column.frame(width: width * Sizes.grown())
   end
 
   -- A small heading over a few lines.
-  static fn titled(title: string, rows: table<View>, width: float = 210.0) -> View
+  static fn titled(title: string, rows: table<View>, width: float = 200.0) -> View
     local all: table<View> = {
       Text(title).role(TextRole.Caption1).bold().foregroundStyle(SystemLook.dimText).lineLimit(1),
     }
     for row in rows do
       Table.insert(all, row)
     end
-    return Foot.column(all, width)
+    return Foot.column(all, width, top: true)
   end
 
   -- How full something is, as a bar of parts, each a share 0 to 1 in its
@@ -71,19 +76,20 @@ export class Foot
     return Canvas(painter: paint, height: height)
   end
 
-  -- The panel itself: what it holds side by side, a line along its top.
+  -- The panel itself: what it holds spread evenly across it, a line
+  -- along its top.
   static fn panel(parts: table<View>) -> View
-    local row = HStack(alignment: StackAlignment.Fill, spacing: 20.0, children: parts)
+    local spread: table<View> = {Spacer()}
+    for part in parts do
+      Table.insert(spread, part)
+      Table.insert(spread, Spacer())
+    end
+    local row = HStack(alignment: StackAlignment.Fill, spacing: 12.0, children: spread)
     local line = Spacer().frame(height: 1.0).background(SystemLook.hairline)
-    local inset = EdgeInsets.symmetric(horizontal: 16.0, vertical: 7.0)
+    local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0)
     return VStack(alignment: StackAlignment.Fill) do
       show(line)
       row.padding(insets: inset).frame(height: Look.footHeight()).background(SystemLook.bar)
     end
-  end
-
-  -- A line down between two parts.
-  static fn rule() -> View
-    return Spacer().frame(width: 1.0).background(SystemLook.hairline)
   end
 end

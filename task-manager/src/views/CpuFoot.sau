@@ -23,15 +23,12 @@ export class CpuFoot
     })
     local graph = Graph({m.userBefore, m.systemBefore}, {Look.user, Look.system}, Monitor.kept)
     local load = Foot.graph("CPU LOAD", graph)
-    local parts: table<View> = {shares, Foot.rule(), load}
+    local parts: table<View> = {shares, load}
     if width >= Look.narrowBelow() then
-      Table.insert(parts, Foot.rule())
       Table.insert(parts, CpuFoot.counts(m))
-      Table.insert(parts, Foot.rule())
       Table.insert(parts, Foot.graph("CORES", CpuFoot.cores(m.perCore), width: CpuFoot.coresWidth(#m.perCore)))
     end
     if width >= Look.narrowBelow() + 260.0 and (#m.machine.temperatures > 0 or #m.machine.fans > 0) then
-      Table.insert(parts, Foot.rule())
       Table.insert(parts, CpuFoot.sensors(m))
     end
     return Foot.panel(parts)

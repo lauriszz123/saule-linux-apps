@@ -19,9 +19,8 @@ export class DiskFoot
       Foot.stat("Disks", tostring(#b.disks)),
     })
     local graph = Graph({b.readBefore, b.writeBefore}, {Look.incoming, Look.outgoing}, Monitor.kept, top: nil, mirrored: true)
-    local parts: table<View> = {figures, Foot.rule(), Foot.graph("DATA", graph)}
+    local parts: table<View> = {figures, Foot.graph("DATA", graph)}
     if width >= Look.narrowBelow() then
-      Table.insert(parts, Foot.rule())
       Table.insert(parts, DiskFoot.volumes(b.volumes))
     end
     return Foot.panel(parts)
@@ -36,9 +35,8 @@ export class DiskFoot
       Foot.stat("Sent in All", Said.bytes(b.sentAll())),
     })
     local graph = Graph({b.inBefore, b.outBefore}, {Look.incoming, Look.outgoing}, Monitor.kept, top: nil, mirrored: true)
-    local parts: table<View> = {figures, Foot.rule(), Foot.graph("DATA", graph)}
+    local parts: table<View> = {figures, Foot.graph("DATA", graph)}
     if width >= Look.narrowBelow() then
-      Table.insert(parts, Foot.rule())
       Table.insert(parts, DiskFoot.channels("CONNECTIONS", b.networks))
     end
     return Foot.panel(parts)

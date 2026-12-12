@@ -18,9 +18,8 @@ export class MemoryFoot
       Foot.stat("Swap Used", MemoryFoot.swap(m), Look.swap),
     })
     local graph = Graph({m.memoryBefore}, {Look.memory}, Monitor.kept)
-    local parts: table<View> = {figures, Foot.rule(), Foot.graph("MEMORY USED", graph)}
+    local parts: table<View> = {figures, Foot.graph("MEMORY USED", graph)}
     if width >= Look.narrowBelow() then
-      Table.insert(parts, Foot.rule())
       Table.insert(parts, MemoryFoot.held(m))
     end
     return Foot.panel(parts)

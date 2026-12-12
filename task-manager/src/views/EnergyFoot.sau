@@ -33,7 +33,7 @@ export class EnergyFoot
         Foot.stat("Power Source", "Power Adapter"),
         Foot.stat("Battery", "None"),
       })
-      return Foot.panel({power, Foot.rule(), Foot.graph("PROCESSOR USE", graph), Foot.rule(), woken})
+      return Foot.panel({power, Foot.graph("PROCESSOR USE", graph), woken})
     end
 
     local left = "Time Remaining"
@@ -49,9 +49,8 @@ export class EnergyFoot
       Table.insert(rows, Foot.stat("Power", String.format("%.1f W", b.watts)))
     end
     local graph = Graph({b.batteryBefore}, {Look.battery}, Monitor.kept)
-    local parts: table<View> = {Foot.column(rows), Foot.rule(), Foot.graph("BATTERY", graph)}
+    local parts: table<View> = {Foot.column(rows), Foot.graph("BATTERY", graph)}
     if width >= Look.narrowBelow() then
-      Table.insert(parts, Foot.rule())
       Table.insert(parts, woken)
     end
     return Foot.panel(parts)
