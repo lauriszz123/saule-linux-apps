@@ -170,8 +170,11 @@ export class SettingsWindow extends View
     -- the first time as it stays.
     local narrow = (context.data().scratch.narrow as boolean?) ?? (Display.width() < Style.narrowBelow)
     if parent != nil then
-      pane = VStack(alignment: StackAlignment.Fill, spacing: 10.0) do
-        SettingsWindow.back(parent!, openPane)
+      -- The way back as far under the toolbar as the list's first row
+      -- is under it: the list keeps its margin inside it (`Style.scrollInset`),
+      -- so that it fades out right under the way back.
+      pane = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+        SettingsWindow.back(parent!, openPane).padding(insets: EdgeInsets.only(top: Style.padding))
         pane.expanded()
       end
     elseif narrow then
