@@ -1,0 +1,93 @@
+-- The next ten days in a card, a row each as Apple's Weather has them:
+-- the day, its sky (and the chance of rain under it), the low, a bar
+-- from the low to the high on a scale shared by all ten, and the high.
+-- Today's bar has a dot where the temperature is now.
+
+from shine import Graphics
+from uikit import *
+from model import Day, Forecast, Units
+from Card import Card
+from WeatherIcon import WeatherIcon
+from WeatherLook import WeatherLook
+
+export class DailyCard extends View
+  forecast: Forecast
+
+  static days: table<string> = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
+
+  fn init(forecast: Forecast, key: string? = nil)
+    self.super(key ?? "daily")
+    self.forecast = forecast
+  end
+
+  fn body(context: BuildContext) -> View
+    local coldest, warmest = self.forecast.span()
+    local rows: table<View> = {}
+    for i, day in self.forecast.days do
+      if i > 1 then
+        Table.insert(rows, Frame(height: 1.0).background(WeatherLook.faint))
+      end
+      local now: float? = nil
+      if i == 1 then
+        now = self.forecast.now.temperature
+      end
+      Table.insert(rows, DailyCard.row(day, i == 1, coldest, warmest, now))
+    end
+    local caption = "${#self.forecast.days}-Day Forecast"
+    return Card(caption, VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: rows), self.forecast.now.night)
+  end
+
+  static fn row(day: Day, today: boolean, coldest: float, warmest: float, now: float?) -> View
+    local name = DailyCard.days[day.date.weekday() + 1] ?? ""
+    if today then
+      name = "Today"
+    end
+    local chance: View = Frame(height: 0.0)
+    if day.rainChance >= 30 and day.sky.wet() then
+      chance = Text("${day.rainChance}%", style: WeatherLook.text(10.0, 700, WeatherLook.rainBlue))
+    end
+    local bar = Canvas(painter: fn(x: float, y: float, width: float, height: float)
+      DailyCard.range(day, coldest, warmest, now, x, y, width, height)
+    end, height: 6.0)
+    return HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      Text(name, style: WeatherLook.text(17.0, 500)).frame(width: 60.0)
+      VStack(alignment: StackAlignment.Center, spacing: 0.0) do
+        WeatherIcon(day.sky, false, 24.0)
+        show(chance)
+      end.frame(width: 34.0)
+      Text(Units.degrees(day.low), style: WeatherLook.text(17.0, 500, WeatherLook.dim)).frame(width: 44.0).aligned(Alignment.centerRight())
+      bar.expanded()
+      Text(Units.degrees(day.high), style: WeatherLook.text(17.0, 500)).frame(width: 44.0).aligned(Alignment.centerRight())
+    end.frame(height: 44.0).accessibility(
+      role: AccessRole.Group,
+      label: "${name}, ${day.sky.said(false)}, low ${Units.degrees(day.low)}, high ${Units.degrees(day.high)}"
+    )
+  end
+
+  -- The bar: a dim track for the ten days' whole span, and on it the
+  -- day's own span coloured from cold to warm.
+  static fn range(day: Day, coldest: float, warmest: float, now: float?, x: float, y: float, width: float, height: float) -> nil
+    local span = Math.max(warmest - coldest, 1.0)
+    local radius = height / 2.0
+    Graphics.setColor(0.0, 0.0, 0.0, 0.18)
+    Graphics.rectangle("fill", x, y, width, height, radius, radius)
+    local start = x + (day.low - coldest) / span * width
+    local finish = x + (day.high - coldest) / span * width
+    local low = WeatherLook.warmth(day.low)
+    local high = WeatherLook.warmth(day.high)
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.setLinearGradient(start, y, Math.max(finish, start + 1.0), y, {
+      0.0, low.r, low.g, low.b, 1.0,
+      1.0, high.r, high.g, high.b, 1.0,
+    })
+    Graphics.rectangle("fill", start, y, Math.max(finish - start, height), height, radius, radius)
+    Graphics.clearGradient()
+    if now != nil then
+      local at = x + (Math.clamp(now!, day.low, day.high) - coldest) / span * width
+      Graphics.setColor(0.0, 0.0, 0.0, 0.35)
+      Graphics.circle("fill", at, y + radius, radius + 2.0)
+      Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+      Graphics.circle("fill", at, y + radius, radius + 1.0)
+    end
+  end
+end

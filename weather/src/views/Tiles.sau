@@ -1,0 +1,273 @@
+-- The square cards under the forecasts, as Apple's Weather has them:
+-- each one measure, large, with a word on what it means.
+
+from shine import Graphics
+from uikit import *
+from model import Day, Forecast, Units
+from Card import Card
+from WeatherLook import WeatherLook
+
+export class Tiles extends View
+  forecast: Forecast
+  columns: integer
+
+  fn init(forecast: Forecast, columns: integer = 3, key: string? = nil)
+    self.super(key ?? "tiles")
+    self.forecast = forecast
+    self.columns = columns
+  end
+
+  fn body(context: BuildContext) -> View
+    local tiles: table<View> = {
+      self.feelsLike(),
+      self.uv(),
+      self.wind(),
+      self.sun(),
+      self.rain(),
+      self.humidity(),
+      self.visibility(),
+      self.pressure(),
+    }
+    if self.forecast.air >= 0 then
+      Table.insert(tiles, self.air(), 2)
+    end
+    return Grid(children: tiles, columns: self.columns, spacing: 10.0, runSpacing: 10.0, aspectRatio: 1.0)
+  end
+
+  -- A tile: its caption, a large reading, what is drawn under it, and a
+  -- word on it at the foot.
+  local fn tile(caption: string, reading: string, words: string, drawn: View? = nil) -> View
+    local rows: table<View> = {Text(reading, style: WeatherLook.text(28.0, 500))}
+    if drawn != nil then
+      Table.insert(rows, drawn!)
+    end
+    Table.insert(rows, Spacer().expanded())
+    Table.insert(rows, Text(words, style: WeatherLook.text(12.0, 500)))
+    local content = VStack(alignment: StackAlignment.Fill, spacing: 6.0, children: rows).expanded()
+    return Card(caption, content, self.forecast.now.night, ruled: false)
+      .accessibility(role: AccessRole.Group, label: "${caption}, ${reading}. ${words}")
+  end
+
+  local fn feelsLike() -> View
+    local now = self.forecast.now
+    local gap = now.feelsLike - now.temperature
+    local words = match gap
+      case g when g <= -2.0 then "Wind is making it feel colder."
+      case g when g >= 2.0 then "Humidity is making it feel warmer."
+      case _ then "Similar to the actual temperature."
+    end
+    return self.tile("Feels Like", Units.degrees(now.feelsLike), words)
+  end
+
+  local fn uv() -> View
+    local index = Math.floor(self.forecast.now.uv + 0.5)
+    local level = match index
+      case i when i <= 2 then "Low"
+      case i when i <= 5 then "Moderate"
+      case i when i <= 7 then "High"
+      case i when i <= 10 then "Very High"
+      case _ then "Extreme"
+    end
+    local peak = Math.floor((self.forecast.today()?.uv ?? 0.0) + 0.5)
+    local stops = {
+      0.0, 0.35, 0.80, 0.35, 1.0,
+      0.3, 0.98, 0.85, 0.25, 1.0,
+      0.6, 0.98, 0.50, 0.20, 1.0,
+      0.8, 0.90, 0.25, 0.30, 1.0,
+      1.0, 0.65, 0.35, 0.85, 1.0,
+    }
+    local bar = Tiles.scale(Math.min((index as float) / 11.0, 1.0), stops)
+    return self.tile("UV Index", "${index} ${level}", "The highest today is ${peak}.", bar)
+  end
+
+  -- The air's quality, by the European index or, where Fahrenheit is
+  -- used, the American one.
+  local fn air() -> View
+    local index = self.forecast.air
+    local level = ""
+    local top = 100.0
+    if Units.american() then
+      top = 300.0
+      level = match index
+        case i when i <= 50 then "Good"
+        case i when i <= 100 then "Moderate"
+        case i when i <= 150 then "Unhealthy for Sensitive Groups"
+        case i when i <= 200 then "Unhealthy"
+        case i when i <= 300 then "Very Unhealthy"
+        case _ then "Hazardous"
+      end
+    else
+      level = match index
+        case i when i <= 20 then "Good"
+        case i when i <= 40 then "Fair"
+        case i when i <= 60 then "Moderate"
+        case i when i <= 80 then "Poor"
+        case i when i <= 100 then "Very Poor"
+        case _ then "Extremely Poor"
+      end
+    end
+    local stops = {
+      0.0, 0.35, 0.80, 0.40, 1.0,
+      0.35, 0.98, 0.85, 0.25, 1.0,
+      0.65, 0.95, 0.40, 0.25, 1.0,
+      1.0, 0.60, 0.25, 0.55, 1.0,
+    }
+    local bar = Tiles.scale(Math.min((index as float) / top, 1.0), stops)
+    return self.tile("Air Quality", "${index}", level, bar)
+  end
+
+  local fn wind() -> View
+    local now = self.forecast.now
+    local source = now.windFrom
+    local compass = Canvas(painter: fn(x: float, y: float, width: float, height: float)
+      Tiles.compass(source, x, y, width, height)
+    end, height: 64.0)
+    local words = "From the ${Units.compass(now.windFrom)}, gusts ${Units.speed(now.gusts)}."
+    return self.tile("Wind", Units.speed(now.wind), words, compass)
+  end
+
+  -- When the sun comes up next, or goes down: a curve of the day with the
+  -- sun on it now.
+  local fn sun() -> View
+    local today = self.forecast.today()
+    if today == nil then
+      return self.tile("Sunset", "–", "")
+    end
+    local rise = Forecast.minutes(Forecast.clock(today!.sunrise))
+    local set = Forecast.minutes(Forecast.clock(today!.sunset))
+    local now = self.forecast.minuteOfDay()
+    local caption = "Sunset"
+    local reading = Forecast.clock(today!.sunset)
+    local words = "Sunrise: ${Forecast.clock(today!.sunrise)}"
+    if now < rise or now > set then
+      caption = "Sunrise"
+      reading = Forecast.clock(today!.sunrise)
+      words = "Sunset: ${Forecast.clock(today!.sunset)}"
+      local tomorrow: Day? = self.forecast.days[2]
+      if now > set and tomorrow != nil then
+        reading = Forecast.clock(tomorrow!.sunrise)
+      end
+    end
+    local curve = Canvas(painter: fn(x: float, y: float, width: float, height: float)
+      Tiles.daylight(rise, set, now, x, y, width, height)
+    end, height: 40.0)
+    return self.tile(caption, reading, words, curve)
+  end
+
+  local fn rain() -> View
+    local today = self.forecast.today()
+    local tomorrow: Day? = self.forecast.days[2]
+    local words = ""
+    if tomorrow != nil then
+      words = "${Units.rain(tomorrow!.rainTotal)} expected tomorrow."
+    end
+    return self.tile("Precipitation", Units.rain(today?.rainTotal ?? 0.0), words)
+  end
+
+  local fn humidity() -> View
+    local now = self.forecast.now
+    return self.tile("Humidity", "${Math.floor(now.humidity + 0.5)}%", "The dew point is ${Units.degrees(now.dewPoint)} right now.")
+  end
+
+  local fn visibility() -> View
+    local metres = self.forecast.now.visibility
+    local words = match metres
+      case m when m < 0.0 then ""
+      case m when m < 1000.0 then "Fog is affecting visibility."
+      case m when m < 10000.0 then "Haze is affecting visibility."
+      case _ then "Perfectly clear view."
+    end
+    return self.tile("Visibility", Units.distance(metres), words)
+  end
+
+  local fn pressure() -> View
+    local hpa = self.forecast.now.pressure
+    local words = match hpa
+      case p when p < 1000.0 then "Low pressure."
+      case p when p > 1025.0 then "High pressure."
+      case _ then "Normal pressure."
+    end
+    return self.tile("Pressure", Units.pressure(hpa), words)
+  end
+
+  -- A bar coloured along `stops`, a dot at `fraction` of the way along.
+  static fn scale(fraction: float, stops: table<float>) -> View
+    return Canvas(painter: fn(x: float, y: float, width: float, height: float)
+      local middle = y + height / 2.0
+      Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+      Graphics.setLinearGradient(x, middle, x + width, middle, stops)
+      Graphics.rectangle("fill", x, middle - 2.5, width, 5.0, 2.5, 2.5)
+      Graphics.clearGradient()
+      local at = x + Math.clamp(fraction, 0.0, 1.0) * width
+      Graphics.setColor(0.0, 0.0, 0.0, 0.35)
+      Graphics.circle("fill", at, middle, 5.0)
+      Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+      Graphics.circle("fill", at, middle, 4.0)
+    end, height: 12.0)
+  end
+
+  -- A compass: its ring, the four points, and an arrow the way the wind
+  -- blows, away from where it comes from.
+  static fn compass(source: float, x: float, y: float, width: float, height: float) -> nil
+    local r = Math.min(width, height) / 2.0 - 2.0
+    local cx = x + width / 2.0
+    local cy = y + height / 2.0
+    Graphics.setColor(1.0, 1.0, 1.0, 0.35)
+    Graphics.setLineWidth(1.0)
+    Graphics.circle("line", cx, cy, r)
+    for i = 0, 35 do
+      local a = Math.pi * 2.0 * (i as float) / 36.0
+      local inner = r - 3.0
+      if i % 9 == 0 then
+        inner = r - 6.0
+      end
+      Graphics.line(cx + Math.sin(a) * inner, cy - Math.cos(a) * inner, cx + Math.sin(a) * r, cy - Math.cos(a) * r)
+    end
+    -- Towards where it blows: opposite where it comes from.
+    local a = (source + 180.0) * Math.pi / 180.0
+    local dx = Math.sin(a)
+    local dy = -Math.cos(a)
+    local tip = r - 4.0
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.setLineWidth(2.0)
+    Graphics.line(cx - dx * tip, cy - dy * tip, cx + dx * tip, cy + dy * tip)
+    Graphics.circle("line", cx - dx * tip, cy - dy * tip, 3.0)
+    local px = -dy
+    local py = dx
+    Graphics.polygon("fill", {
+      cx + dx * tip, cy + dy * tip,
+      cx + dx * (tip - 7.0) + px * 4.0, cy + dy * (tip - 7.0) + py * 4.0,
+      cx + dx * (tip - 7.0) - px * 4.0, cy + dy * (tip - 7.0) - py * 4.0,
+    })
+    Graphics.setLineWidth(1.0)
+  end
+
+  -- The sun's path over the day: a wave that is above the horizon
+  -- between sunrise and sunset, the sun on it now.
+  static fn daylight(rise: integer, set: integer, now: integer, x: float, y: float, width: float, height: float) -> nil
+    local horizon = y + height * 0.62
+    local lift = height * 0.55
+    local noon = ((rise + set) as float) / 2.0
+    -- Where the sun stands at minute `m`, as the wave's height.
+    local wave = fn(m: float) -> float
+      return Math.cos((m - noon) / 1440.0 * Math.pi * 2.0)
+    end
+    local rest = wave(rise as float)
+    local points: table<float> = {}
+    for i = 0, 48 do
+      local m = 1440.0 * (i as float) / 48.0
+      Table.insert(points, x + width * (i as float) / 48.0)
+      Table.insert(points, horizon - (wave(m) - rest) * lift / (1.0 - rest + 0.0001))
+    end
+    Graphics.setColor(1.0, 1.0, 1.0, 0.25)
+    Graphics.line(x, horizon, x + width, horizon)
+    Graphics.setColor(1.0, 1.0, 1.0, 0.6)
+    Graphics.setLineWidth(1.5)
+    Graphics.polyline(points)
+    Graphics.setLineWidth(1.0)
+    local sx = x + width * (now as float) / 1440.0
+    local sy = horizon - (wave(now as float) - rest) * lift / (1.0 - rest + 0.0001)
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.circle("fill", sx, sy, 4.0)
+  end
+end

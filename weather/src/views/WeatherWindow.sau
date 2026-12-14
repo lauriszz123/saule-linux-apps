@@ -1,0 +1,152 @@
+-- The Weather window: the places down the side, and the one chosen over
+-- its own sky beside them, as a Mac's Weather has it: the temperature
+-- large at the top, then the next hours, the next ten days and the
+-- tiles. Wide, the ten days stand beside the tiles; narrow, above them.
+--
+-- The forecasts come in while it runs (`Weather.tick`); it is built again
+-- when one has, and each minute for the clocks it shows.
+
+from uikit import *
+from model import Place, Sky, Weather
+from Card import Card
+from DailyCard import DailyCard
+from Hero import Hero
+from HourlyCard import HourlyCard
+from PlaceList import PlaceList
+from SkyView import SkyView
+from Tiles import Tiles
+from WeatherLook import SkyColours, WeatherLook
+from WeatherMenus import WeatherMenus
+
+export class WeatherWindow extends View
+  weather: Weather
+
+  -- Wide enough for the ten days beside the tiles, beside the sidebar.
+  static wideFrom: float = 1100.0
+  -- How long between builds for the clocks, in seconds.
+  static every: float = 30.0
+
+  fn init(weather: Weather, key: string? = nil)
+    self.super(key)
+    self.weather = weather
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local rebuild = self.weather.tick()
+    local wide = el.size.width >= WeatherWindow.wideFrom
+    if el.size.width > 0.0 and wide != ((bag.wide as boolean?) ?? false) then
+      bag.wide = wide
+      rebuild = true
+    end
+    local waited = ((bag.waited as float?) ?? 0.0) + dt
+    if waited >= WeatherWindow.every then
+      waited = 0.0
+      rebuild = true
+    end
+    bag.waited = waited
+    if rebuild then
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local weather = self.weather
+    local revision = context.state("revision", 0)
+    local changed = fn()
+      revision.set(revision.int(0) + 1)
+    end
+    WeatherMenus.give(weather)
+    local wide = (context.data().scratch.wide as boolean?) ?? (Display.width() >= WeatherWindow.wideFrom)
+
+    local layout = HStack(alignment: StackAlignment.Fill) do
+      PlaceList(weather, changed).frame(width: PlaceList.width)
+      self.page(wide).expanded()
+    end
+    return KeyboardListener(child: layout, onKeyDown: fn(e: KeyEvent) -> boolean
+      local taken = WeatherWindow.key(weather, e)
+      if taken then
+        changed()
+      end
+      return taken
+    end)
+  end
+
+  -- The place chosen, over its sky.
+  local fn page(wide: boolean) -> View
+    local weather = self.weather
+    local place = weather.current()
+    if place == nil then
+      return WeatherWindow.empty(weather)
+    end
+    local forecast = weather.forecastOf(place!)
+    if forecast == nil then
+      local rows: table<View> = {Hero(place!, nil)}
+      if weather.problem != "" and not weather.waitingFor(place!) then
+        Table.insert(rows, Text(weather.problem, style: WeatherLook.text(13.0, 500, WeatherLook.dim), align: TextAlign.Center))
+      end
+      return WeatherWindow.over(WeatherLook.sky(Sky.PartlyCloudy, false), VStack(alignment: StackAlignment.Fill, children: rows))
+    end
+
+    local now = forecast!.now
+    local sections: table<View> = {Hero(place!, forecast!), HourlyCard(forecast!)}
+    if wide then
+      Table.insert(sections, HStack(alignment: StackAlignment.Leading, spacing: 10.0) do
+        DailyCard(forecast!).frame(width: 380.0)
+        Tiles(forecast!, columns: 3).expanded()
+      end)
+    else
+      Table.insert(sections, DailyCard(forecast!))
+      Table.insert(sections, Tiles(forecast!, columns: 2))
+    end
+    local column = VStack(alignment: StackAlignment.Fill, spacing: 10.0, children: sections)
+    return WeatherWindow.over(WeatherLook.sky(now.sky, now.night), column, key: place!.key())
+  end
+
+  -- `content` scrolling over a sky of `colours`, from under the window's
+  -- strip, the strip moving the window where nothing is on it.
+  static fn over(colours: SkyColours, content: View, key: string? = nil) -> View
+    local clearance = TitleStrip.clearance()
+    local inset = EdgeInsets.only(left: 20.0, right: 20.0, top: clearance, bottom: 20.0)
+    local scroll = ScrollView(child: content.padding(insets: inset), key: key)
+    local layers: table<View> = {scroll}
+    if clearance > 0.0 then
+      Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, height: clearance, child: StripGrip()))
+    end
+    return SkyView(colours, ZStack(children: layers))
+  end
+
+  -- No place yet: where the computer is is not known, and none was added.
+  static fn empty(weather: Weather) -> View
+    local said = "Search for a city to see its weather."
+    if weather.problem != "" then
+      said = weather.problem
+    end
+    local note = VStack(alignment: StackAlignment.Center, spacing: 6.0) do
+      Text("No Location", style: WeatherLook.text(22.0, 600))
+      Text(said, style: WeatherLook.text(13.0, 500, WeatherLook.dim))
+    end.centered()
+    return SkyView(WeatherLook.sky(Sky.PartlyCloudy, false), note)
+  end
+
+  -- A key from the menus (`WeatherMenus`). True when it was the
+  -- window's.
+  static fn key(weather: Weather, e: KeyEvent) -> boolean
+    if not e.command() then
+      return false
+    end
+    local places = weather.places
+    match e.key
+      case "r" then weather.refresh(force: true)
+      case "up" then places.choose(places.chosen - 1)
+      case "down" then places.choose(places.chosen + 1)
+      case "backspace" when not (places.current()?.here ?? true) then weather.remove(places.chosen)
+      case _ then return false
+    end
+    return true
+  end
+end

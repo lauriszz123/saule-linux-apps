@@ -1,0 +1,275 @@
+-- A place's weather as Open-Meteo forecasts it: now, the next day hour by
+-- hour, and the next ten days. Everything is kept in metric units (°C,
+-- km/h, mm, metres, hPa) and given in the ones chosen as it is shown
+-- (`Units`).
+--
+-- Times are the place's own, as the forecast writes them:
+-- "2026-12-14T08:52".
+
+from json import JsonValue
+from uikit import Date
+from Sky import Sky, Skies
+
+-- The weather now.
+export class Now
+  temperature: float = 0.0
+  feelsLike: float = 0.0
+  sky: Sky = Sky.Clear
+  night: boolean = false
+  humidity: float = 0.0
+  dewPoint: float = 0.0
+  wind: float = 0.0
+  gusts: float = 0.0
+  -- Where the wind blows from, in degrees from north.
+  windFrom: float = 0.0
+  pressure: float = 0.0
+  visibility: float = 0.0
+  uv: float = 0.0
+  rain: float = 0.0
+  -- "2026-12-14T13:45".
+  time: string = ""
+end
+
+-- One hour, or a sunrise or a sunset between two.
+export class Moment
+  -- "Now", "14", "08:52".
+  label: string
+  temperature: float
+  sky: Sky
+  night: boolean
+  -- The chance of rain, 0 to 100; -1 where it was not forecast.
+  rainChance: integer
+  -- "sunrise", "sunset", or "" for an hour.
+  mark: string
+
+  fn init(label: string, temperature: float, sky: Sky, night: boolean, rainChance: integer, mark: string = "")
+    self.label = label
+    self.temperature = temperature
+    self.sky = sky
+    self.night = night
+    self.rainChance = rainChance
+    self.mark = mark
+  end
+end
+
+-- One day.
+export class Day
+  date: Date
+  sky: Sky
+  low: float
+  high: float
+  rainChance: integer
+  rainTotal: float
+  uv: float
+  sunrise: string
+  sunset: string
+
+  fn init(
+    date: Date,
+    sky: Sky,
+    low: float,
+    high: float,
+    rainChance: integer,
+    rainTotal: float,
+    uv: float,
+    sunrise: string,
+    sunset: string
+  )
+    self.date = date
+    self.sky = sky
+    self.low = low
+    self.high = high
+    self.rainChance = rainChance
+    self.rainTotal = rainTotal
+    self.uv = uv
+    self.sunrise = sunrise
+    self.sunset = sunset
+  end
+end
+
+export class Forecast
+  now: Now = Now()
+  -- The next 24 hours from this one, sunrises and sunsets among them.
+  moments: table<Moment> = {}
+  days: table<Day> = {}
+  -- How far the place's clock is ahead of UTC.
+  offset: integer = 0
+  -- When it was fetched (`Os.time`).
+  fetched: integer = 0
+  -- The air quality index, European or American; -1 until it is known.
+  air: integer = -1
+
+  -- What to ask Open-Meteo for, at a place.
+  static fn address(latitude: float, longitude: float) -> string
+    local now = "temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,dew_point_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,pressure_msl,visibility,uv_index,precipitation"
+    local hourly = "temperature_2m,weather_code,is_day,precipitation_probability"
+    local daily = "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,uv_index_max,precipitation_sum,precipitation_probability_max"
+    return "https://api.open-meteo.com/v1/forecast?latitude=${latitude:.4f}&longitude=${longitude:.4f}&current=${now}&hourly=${hourly}&daily=${daily}&timezone=auto&forecast_days=10"
+  end
+
+  -- What to ask for the air's quality: by the European index, or the
+  -- American one where Fahrenheit is used.
+  static fn airAddress(latitude: float, longitude: float) -> string
+    return "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${latitude:.4f}&longitude=${longitude:.4f}&current=european_aqi,us_aqi"
+  end
+
+  -- The forecast in Open-Meteo's reply.
+  static fn read(reply: JsonValue, fetched: integer) -> Forecast
+    local forecast = Forecast()
+    forecast.fetched = fetched
+    forecast.offset = reply.get("utc_offset_seconds").whole()
+    forecast.now = Forecast.readNow(reply.get("current"))
+    forecast.days = Forecast.readDays(reply.get("daily"))
+    forecast.moments = Forecast.readMoments(reply.get("hourly"), forecast.now, forecast.days)
+    return forecast
+  end
+
+  static local fn readNow(current: JsonValue) -> Now
+    local now = Now()
+    now.time = current.get("time").text()
+    now.temperature = current.get("temperature_2m").number()
+    now.feelsLike = current.get("apparent_temperature").number(now.temperature)
+    now.sky = Skies.of(current.get("weather_code").whole())
+    now.night = current.get("is_day").whole(1) == 0
+    now.humidity = current.get("relative_humidity_2m").number()
+    now.dewPoint = current.get("dew_point_2m").number()
+    now.wind = current.get("wind_speed_10m").number()
+    now.gusts = current.get("wind_gusts_10m").number()
+    now.windFrom = current.get("wind_direction_10m").number()
+    now.pressure = current.get("pressure_msl").number()
+    now.visibility = current.get("visibility").number(-1.0)
+    now.uv = current.get("uv_index").number()
+    now.rain = current.get("precipitation").number()
+    return now
+  end
+
+  static local fn readDays(daily: JsonValue) -> table<Day>
+    local days: table<Day> = {}
+    local dates = daily.get("time").texts()
+    local codes = daily.get("weather_code").numbers()
+    local lows = daily.get("temperature_2m_min").numbers()
+    local highs = daily.get("temperature_2m_max").numbers()
+    local chances = daily.get("precipitation_probability_max").numbers(-1.0)
+    local totals = daily.get("precipitation_sum").numbers()
+    local uvs = daily.get("uv_index_max").numbers()
+    local sunrises = daily.get("sunrise").texts()
+    local sunsets = daily.get("sunset").texts()
+    for i, date in dates do
+      Table.insert(days, Day(
+        Forecast.dateOf(date),
+        Skies.of(Math.floor(codes[i] ?? 3.0)),
+        lows[i] ?? 0.0,
+        highs[i] ?? 0.0,
+        Math.floor(chances[i] ?? -1.0),
+        totals[i] ?? 0.0,
+        uvs[i] ?? 0.0,
+        sunrises[i] ?? "",
+        sunsets[i] ?? ""
+      ))
+    end
+    return days
+  end
+
+  -- From this hour on for a day, with each sunrise and sunset in it put
+  -- between the hours it falls between.
+  static local fn readMoments(hourly: JsonValue, now: Now, days: table<Day>) -> table<Moment>
+    local times = hourly.get("time").texts()
+    local temperatures = hourly.get("temperature_2m").numbers()
+    local codes = hourly.get("weather_code").numbers()
+    local light = hourly.get("is_day").numbers(1.0)
+    local chances = hourly.get("precipitation_probability").numbers(-1.0)
+    local thisHour = "${String.sub(now.time, 1, 13)}:00"
+
+    local marks: table<Moment> = {}
+    for day in days do
+      Table.insert(marks, Moment(Forecast.clock(day.sunrise), 0.0, Sky.Clear, false, -1, mark: "sunrise"))
+      Table.insert(marks, Moment(Forecast.clock(day.sunset), 0.0, Sky.Clear, true, -1, mark: "sunset"))
+    end
+    local markTimes: table<string> = {}
+    for day in days do
+      Table.insert(markTimes, day.sunrise)
+      Table.insert(markTimes, day.sunset)
+    end
+
+    local moments: table<Moment> = {}
+    local hours = 0
+    for i, time in times do
+      if time >= thisHour and hours < 25 then
+        local label = String.sub(time, 12, 13)
+        local temperature = temperatures[i] ?? 0.0
+        local sky = Skies.of(Math.floor(codes[i] ?? 3.0))
+        local night = (light[i] ?? 1.0) == 0.0
+        if hours == 0 then
+          label = "Now"
+          temperature = now.temperature
+          sky = now.sky
+          night = now.night
+        end
+        Table.insert(moments, Moment(label, temperature, sky, night, Math.floor(chances[i] ?? -1.0)))
+        hours += 1
+        -- A sunrise or sunset in the hour after this one.
+        local next = times[i + 1] ?? "~"
+        for m, at in markTimes do
+          if at > time and at < next and hours < 25 then
+            Table.insert(moments, marks[m])
+          end
+        end
+      end
+    end
+    return moments
+  end
+
+  -- "08:52" of "2026-12-14T08:52".
+  static fn clock(time: string) -> string
+    return String.sub(time, 12, 16)
+  end
+
+  -- The day "2026-12-14" is.
+  static fn dateOf(text: string) -> Date
+    local year = (String.sub(text, 1, 4) as integer?) ?? 1970
+    local month = (String.sub(text, 6, 7) as integer?) ?? 1
+    local day = (String.sub(text, 9, 10) as integer?) ?? 1
+    return Date(year, month, day)
+  end
+
+  -- The time of day at the place now, "13:48": the forecast's own time,
+  -- and the minutes since it came. Its time is the service's, which is
+  -- right where the computer's clock may not be.
+  fn localTime() -> string
+    local minutes = self.minuteOfDay()
+    return "${minutes / 60:02d}:${minutes % 60:02d}"
+  end
+
+  -- Minutes since midnight at the place, for where the sun is.
+  fn minuteOfDay() -> integer
+    local since = Math.max(Os.time() - self.fetched, 0) / 60
+    return (Forecast.minutes(Forecast.clock(self.now.time)) + since) % 1440
+  end
+
+  -- Minutes since midnight of "08:42".
+  static fn minutes(clock: string) -> integer
+    local hours = (String.sub(clock, 1, 2) as integer?) ?? 0
+    local minutes = (String.sub(clock, 4, 5) as integer?) ?? 0
+    return hours * 60 + minutes
+  end
+
+  -- The lowest and highest temperatures over the days shown: what the
+  -- ten-day bars are measured against.
+  fn span() -> (float, float)
+    local low = 1000.0
+    local high = -1000.0
+    for day in self.days do
+      low = Math.min(low, day.low)
+      high = Math.max(high, day.high)
+    end
+    if low > high then
+      return 0.0, 1.0
+    end
+    return low, high
+  end
+
+  -- Today's, or nothing before the forecast came.
+  fn today() -> Day?
+    return self.days[1]
+  end
+end

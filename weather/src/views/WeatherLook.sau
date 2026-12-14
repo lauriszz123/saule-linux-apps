@@ -1,0 +1,111 @@
+-- Weather's look: white text over the sky, cards of tinted glass, and
+-- the colours of each kind of sky by day and by night.
+
+from uikit import Color, TextStyle
+from model import Sky
+
+-- The colours the moving sky is drawn with (`SkyView`).
+export class SkyColours
+  top: Color
+  bottom: Color
+  -- How much of the sky is cloud, 0 to 1, and how grey the cloud is.
+  clouds: float
+  grey: float
+  rain: float
+  snow: float
+  stars: float
+  -- The sun's glow in a clear sky by day.
+  glow: float
+  -- Lightning.
+  storm: float
+
+  fn init(
+    top: Color,
+    bottom: Color,
+    clouds: float = 0.0,
+    grey: float = 0.0,
+    rain: float = 0.0,
+    snow: float = 0.0,
+    stars: float = 0.0,
+    glow: float = 0.0,
+    storm: float = 0.0
+  )
+    self.top = top
+    self.bottom = bottom
+    self.clouds = clouds
+    self.grey = grey
+    self.rain = rain
+    self.snow = snow
+    self.stars = stars
+    self.glow = glow
+    self.storm = storm
+  end
+end
+
+export class WeatherLook
+  static white: Color = Color(1.0, 1.0, 1.0)
+  static dim: Color = Color(1.0, 1.0, 1.0, 0.62)
+  static faint: Color = Color(1.0, 1.0, 1.0, 0.18)
+  -- A card's glass, over the sky.
+  static card: Color = Color(0.08, 0.12, 0.22, 0.22)
+  static cardNight: Color = Color(0.0, 0.0, 0.05, 0.30)
+  static rainBlue: Color = Color(0.45, 0.78, 1.0)
+  static corner: float = 14.0
+
+  -- Text over the sky, in white unless told otherwise.
+  static fn text(size: float, weight: integer = 400, colour: Color? = nil) -> TextStyle
+    return TextStyle(color: colour ?? WeatherLook.white, size: size, weight: weight)
+  end
+
+  -- The colours on a temperature bar, from cold to hot.
+  static fn warmth(celsius: float) -> Color
+    local stops: table<Color> = {
+      Color(0.35, 0.55, 1.0),
+      Color(0.35, 0.80, 0.95),
+      Color(0.45, 0.85, 0.55),
+      Color(0.98, 0.85, 0.30),
+      Color(1.0, 0.60, 0.25),
+      Color(0.95, 0.35, 0.25),
+    }
+    -- −10° and below the first, 35° and above the last.
+    local at = Math.clamp((celsius + 10.0) / 45.0, 0.0, 1.0) * ((#stops - 1) as float)
+    local i = Math.min(Math.floor(at), #stops - 2)
+    local k = at - i as float
+    return stops[i + 1].lerp(stops[i + 2], k)
+  end
+
+  -- The sky behind a place's weather.
+  static fn sky(sky: Sky, night: boolean) -> SkyColours
+    if night then
+      return match sky
+        case Sky.Clear then SkyColours(Color(0.02, 0.04, 0.12), Color(0.10, 0.16, 0.32), stars: 1.0)
+        case Sky.MostlyClear then SkyColours(Color(0.03, 0.05, 0.13), Color(0.12, 0.17, 0.32), clouds: 0.30, grey: 0.75, stars: 0.8)
+        case Sky.PartlyCloudy then SkyColours(Color(0.05, 0.07, 0.14), Color(0.15, 0.19, 0.30), clouds: 0.50, grey: 0.75, stars: 0.5)
+        case Sky.Fog then SkyColours(Color(0.14, 0.15, 0.18), Color(0.24, 0.25, 0.28), clouds: 1.0, grey: 0.55)
+        case Sky.Snow then SkyColours(Color(0.10, 0.12, 0.18), Color(0.22, 0.25, 0.32), clouds: 0.85, grey: 0.6, snow: 1.0)
+        case Sky.Storm then SkyColours(Color(0.04, 0.04, 0.08), Color(0.12, 0.12, 0.18), clouds: 0.95, grey: 0.85, rain: 0.9, storm: 1.0)
+        case s when s.wet() then SkyColours(Color(0.06, 0.07, 0.11), Color(0.15, 0.17, 0.23), clouds: 0.9, grey: 0.8, rain: WeatherLook.rainOf(s))
+        case _ then SkyColours(Color(0.07, 0.08, 0.12), Color(0.17, 0.19, 0.25), clouds: 0.8, grey: 0.75)
+      end
+    end
+    return match sky
+      case Sky.Clear then SkyColours(Color(0.15, 0.42, 0.85), Color(0.45, 0.70, 0.95), glow: 1.0)
+      case Sky.MostlyClear then SkyColours(Color(0.18, 0.45, 0.84), Color(0.48, 0.71, 0.94), clouds: 0.30, glow: 0.7)
+      case Sky.PartlyCloudy then SkyColours(Color(0.25, 0.48, 0.78), Color(0.55, 0.72, 0.90), clouds: 0.50, grey: 0.15, glow: 0.4)
+      case Sky.Fog then SkyColours(Color(0.55, 0.58, 0.62), Color(0.72, 0.74, 0.76), clouds: 1.0, grey: 0.15)
+      case Sky.Snow then SkyColours(Color(0.50, 0.57, 0.68), Color(0.75, 0.80, 0.87), clouds: 0.85, grey: 0.25, snow: 1.0)
+      case Sky.Storm then SkyColours(Color(0.20, 0.22, 0.30), Color(0.36, 0.38, 0.45), clouds: 0.95, grey: 0.7, rain: 0.9, storm: 1.0)
+      case s when s.wet() then SkyColours(Color(0.30, 0.36, 0.45), Color(0.48, 0.54, 0.62), clouds: 0.9, grey: 0.5, rain: WeatherLook.rainOf(s))
+      case _ then SkyColours(Color(0.38, 0.47, 0.58), Color(0.60, 0.67, 0.76), clouds: 0.8, grey: 0.35)
+    end
+  end
+
+  static local fn rainOf(sky: Sky) -> float
+    return match sky
+      case Sky.Drizzle then 0.35
+      case Sky.HeavyRain then 1.0
+      case Sky.Sleet then 0.6
+      case _ then 0.7
+    end
+  end
+end

@@ -1,0 +1,52 @@
+-- How much the computer has to give the moving sky: a small one (under
+-- 3 GB of memory, or two threads or fewer) is shown a still sky and plain
+-- tinted cards, as a computer that asks to reduce motion is. A larger
+-- one has the sky moving and the cards blurred over it.
+
+export class Machine
+  static local asked: boolean = false
+  static local small: boolean = false
+
+  static fn modest() -> boolean
+    if not Machine.asked then
+      Machine.asked = true
+      Machine.small = Machine.memoryMb() < 3072 or Machine.threads() <= 2
+    end
+    return Machine.small
+  end
+
+  -- What /proc/meminfo says there is, in megabytes; plenty where it
+  -- cannot be read (another system).
+  static local fn memoryMb() -> integer
+    local file = Io.open("/proc/meminfo", IoMode.Read)
+    if file == nil then
+      return 1000000
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    local found = String.match(text, "MemTotal:%s*(%d+)")
+    local kb = (found?[1] ?? "") as integer?
+    return (kb ?? 1000000000) / 1024
+  end
+
+  -- How many processors /proc/cpuinfo lists; plenty where it cannot be
+  -- read.
+  static local fn threads() -> integer
+    local file = Io.open("/proc/cpuinfo", IoMode.Read)
+    if file == nil then
+      return 64
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    local count = 0
+    for line in String.split(text, "\n") do
+      if String.starts(line, "processor") then
+        count += 1
+      end
+    end
+    if count == 0 then
+      return 64
+    end
+    return count
+  end
+end

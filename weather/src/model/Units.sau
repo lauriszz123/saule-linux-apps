@@ -1,0 +1,77 @@
+-- Measures as they are shown: metric, or the American units where
+-- temperatures are in Fahrenheit (Settings › Language & Region, uikit's
+-- `Locale.fahrenheit`).
+
+from uikit import Locale
+
+export class Units
+  -- Whether American units are used (°F, mph, inches, miles), as
+  -- Fahrenheit is chosen.
+  static fn american() -> boolean
+    return Locale.fahrenheit()
+  end
+
+  -- "21°".
+  static fn degrees(celsius: float) -> string
+    return "${Math.floor(Locale.degrees(celsius) + 0.5)}°"
+  end
+
+  -- "12 km/h" or "7 mph".
+  static fn speed(kmh: float) -> string
+    if Locale.fahrenheit() then
+      return "${Math.floor(kmh / 1.609 + 0.5)} mph"
+    end
+    return "${Math.floor(kmh + 0.5)} km/h"
+  end
+
+  static fn speedUnit() -> string
+    if Locale.fahrenheit() then
+      return "mph"
+    end
+    return "km/h"
+  end
+
+  static fn speedNumber(kmh: float) -> integer
+    if Locale.fahrenheit() then
+      return Math.floor(kmh / 1.609 + 0.5)
+    end
+    return Math.floor(kmh + 0.5)
+  end
+
+  -- "3 mm" or "0.1 in".
+  static fn rain(mm: float) -> string
+    if Locale.fahrenheit() then
+      return "${mm / 25.4:.1f} in"
+    end
+    if mm > 0.0 and mm < 1.0 then
+      return "${mm:.1f} mm"
+    end
+    return "${Math.floor(mm + 0.5)} mm"
+  end
+
+  -- "24 km" or "15 mi"; "–" where it was not given.
+  static fn distance(metres: float) -> string
+    if metres < 0.0 then
+      return "–"
+    end
+    if Locale.fahrenheit() then
+      return "${Math.floor(metres / 1609.0 + 0.5)} mi"
+    end
+    return "${Math.floor(metres / 1000.0 + 0.5)} km"
+  end
+
+  -- "1 015 hPa" or "29.97 inHg".
+  static fn pressure(hpa: float) -> string
+    if Locale.fahrenheit() then
+      return "${hpa * 0.02953:.2f} inHg"
+    end
+    return "${Math.floor(hpa + 0.5)} hPa"
+  end
+
+  -- "N", "NE", … for where the wind blows from.
+  static fn compass(degrees: float) -> string
+    local names = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"}
+    local index = Math.floor((degrees % 360.0) / 45.0 + 0.5) % 8
+    return names[index + 1] ?? "N"
+  end
+end

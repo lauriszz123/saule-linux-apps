@@ -1,0 +1,63 @@
+-- One request to a web address, made by `curl` while the app goes on:
+-- `poll` takes what has come and says when it is all there.
+
+export enum Fetched
+  Waiting
+  Arrived(text: string)
+  Failed(why: string)
+end
+
+export class Fetch
+  address: string
+  local process: Process?
+  -- What has come, as bytes: a chunk may end inside a character.
+  local got: table<bytes> = {}
+  local done: Fetched = Fetched.Waiting
+
+  fn init(address: string)
+    self.address = address
+    -- Quiet but for errors; failing on an HTTP error; given up after 20
+    -- seconds.
+    self.process = Os.spawn("curl", {
+      "--silent", "--show-error", "--fail", "--location",
+      "--max-time", "20",
+      "--user-agent", "Saule-Weather",
+      address,
+    })
+    if self.process == nil then
+      self.done = Fetched.Failed("curl could not be started.")
+    end
+  end
+
+  -- What has come so far; `Arrived` once the program has ended well.
+  fn poll() -> Fetched
+    if self.done != Fetched.Waiting then
+      return self.done
+    end
+    local process = self.process!
+    Table.insert(self.got, process.read())
+    match process.poll()
+      case nil then return Fetched.Waiting
+      case 0 then
+        -- The last of it, written as it ended.
+        Table.insert(self.got, process.read())
+        local text = Bytes.toString(Bytes.concat(...self.got))
+        if text == nil then
+          self.done = Fetched.Failed("The weather service sent something that is not text.")
+        else
+          self.done = Fetched.Arrived(text!)
+        end
+      case _ then
+        self.done = Fetched.Failed("The weather service could not be reached.")
+    end
+    return self.done
+  end
+
+  -- Stop asking: the answer is no longer wanted.
+  fn cancel() -> nil
+    if self.process != nil and self.done == Fetched.Waiting then
+      self.process!.kill()
+    end
+    self.done = Fetched.Failed("Cancelled.")
+  end
+end

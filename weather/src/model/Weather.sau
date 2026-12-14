@@ -1,0 +1,205 @@
+-- What the app knows and is waiting for: the places, each one's forecast,
+-- the requests out for them, and a search for a town to add.
+--
+-- Forecasts are asked for when a place is first shown and again once
+-- they are fifteen minutes old. `tick` takes what has come back and says
+-- whether anything changed, for the window to be built again.
+
+from json import Json, JsonValue
+from Place import Place
+from Places import Places
+from Forecast import Forecast
+from Fetch import Fetch, Fetched
+from Units import Units
+
+export class Weather
+  -- How old a forecast may be before it is asked for again, in seconds.
+  static const freshFor: integer = 15 * 60
+
+  places: Places
+  forecasts: table<string, Forecast> = {}
+  -- The search typed, and the towns it found.
+  query: string = ""
+  found: table<Place> = {}
+  searching: boolean = false
+  -- What went wrong last, said in the window until a forecast comes.
+  problem: string = ""
+
+  local forecastsAsked: table<string, Fetch?> = {}
+  local airAsked: table<string, Fetch?> = {}
+  local locating: Fetch? = nil
+  local finding: Fetch? = nil
+
+  fn init()
+    self.places = Places.load()
+    -- Where the computer is, looked up each time the app starts: it may
+    -- have moved.
+    self.locate()
+  end
+
+  fn current() -> Place?
+    return self.places.current()
+  end
+
+  fn forecastOf(place: Place) -> Forecast?
+    return self.forecasts[place.key()]
+  end
+
+  -- Ask again for any place shown whose forecast is old or missing.
+  fn refresh(force: boolean = false) -> nil
+    for place in self.places.list do
+      local key = place.key()
+      local had: Forecast? = self.forecasts[key]
+      local stale = had == nil or Os.time() - had!.fetched > Weather.freshFor
+      if (stale or force) and self.forecastsAsked[key] == nil then
+        self.forecastsAsked[key] = Fetch(Forecast.address(place.latitude, place.longitude))
+        self.airAsked[key] = Fetch(Forecast.airAddress(place.latitude, place.longitude))
+      end
+    end
+  end
+
+  -- Where the computer is, by its internet address.
+  fn locate() -> nil
+    if self.locating == nil then
+      self.locating = Fetch("https://ipapi.co/json/")
+    end
+  end
+
+  -- Look for towns called `query`, as it is typed.
+  fn search(query: string) -> nil
+    self.query = query
+    self.finding?.cancel()
+    self.finding = nil
+    self.found = {}
+    self.searching = false
+    if #String.trim(query) < 2 then
+      return
+    end
+    self.searching = true
+    self.finding = Fetch("https://geocoding-api.open-meteo.com/v1/search?name=${Weather.escaped(String.trim(query))}&count=10&language=en&format=json")
+  end
+
+  -- A town found, added and shown; the search is done.
+  fn pick(place: Place) -> nil
+    self.places.add(place)
+    self.search("")
+    self.refresh()
+  end
+
+  fn remove(index: integer) -> nil
+    self.places.remove(index)
+  end
+
+  -- Take what has come back. Whether anything changed.
+  fn tick() -> boolean
+    local changed = false
+    for key in Table.keys(self.forecastsAsked) do
+      match self.forecastsAsked[key]?.poll() ?? Fetched.Waiting
+        case Fetched.Waiting then nil
+        case Fetched.Arrived(text) then
+          self.forecastsAsked[key] = nil
+          local reply = Json.parseOr(text)
+          if reply.get("current").isNull() then
+            self.problem = "The forecast could not be read."
+          else
+            local forecast = Forecast.read(reply, Os.time())
+            forecast.air = self.forecasts[key]?.air ?? -1
+            self.forecasts[key] = forecast
+            self.problem = ""
+          end
+          changed = true
+        case Fetched.Failed(why) then
+          self.forecastsAsked[key] = nil
+          self.problem = why
+          changed = true
+      end
+    end
+    for key in Table.keys(self.airAsked) do
+      match self.airAsked[key]?.poll() ?? Fetched.Waiting
+        case Fetched.Waiting then nil
+        case Fetched.Arrived(text) then
+          self.airAsked[key] = nil
+          self.takeAir(key, Json.parseOr(text))
+          changed = true
+        case Fetched.Failed(_) then
+          self.airAsked[key] = nil
+      end
+    end
+    if self.locating != nil then
+      match self.locating!.poll()
+        case Fetched.Waiting then nil
+        case Fetched.Arrived(text) then
+          self.locating = nil
+          local here = Place.located(Json.parseOr(text))
+          if here != nil then
+            self.places.setHere(here!)
+          end
+          self.refresh()
+          changed = true
+        case Fetched.Failed(_) then
+          -- Offline, or the lookup is refused: the places kept are shown.
+          self.locating = nil
+          self.refresh()
+          changed = true
+      end
+    end
+    if self.finding != nil then
+      match self.finding!.poll()
+        case Fetched.Waiting then nil
+        case Fetched.Arrived(text) then
+          self.finding = nil
+          self.searching = false
+          self.found = {}
+          for result in Json.parseOr(text).get("results").items() do
+            Table.insert(self.found, Place.found(result))
+          end
+          changed = true
+        case Fetched.Failed(why) then
+          self.finding = nil
+          self.searching = false
+          self.problem = why
+          changed = true
+      end
+    end
+    -- Old forecasts asked for again, as time passes.
+    self.refresh()
+    return changed
+  end
+
+  -- The air quality in a reply, by the index where Fahrenheit is used
+  -- (American) or the European one.
+  local fn takeAir(key: string, reply: JsonValue) -> nil
+    local forecast: Forecast? = self.forecasts[key]
+    if forecast == nil then
+      return
+    end
+    local now = reply.get("current")
+    local index = now.get("european_aqi")
+    if Units.american() then
+      index = now.get("us_aqi")
+    end
+    forecast!.air = index.whole(-1)
+  end
+
+  -- Whether a forecast is being waited for at `place`.
+  fn waitingFor(place: Place) -> boolean
+    return self.forecastsAsked[place.key()] != nil
+  end
+
+  -- `text` as it is written in a web address: letters, digits and "-_.~"
+  -- as they are, every other byte as "%XX".
+  static fn escaped(text: string) -> string
+    local data = Bytes.fromString(text)
+    local out: table<string> = {}
+    for i = 1, Bytes.len(data) do
+      local b = Bytes.byte(data, i) ?? 0
+      local c = String.char(b)
+      if String.match(c, "^[%w%-_%.~]$") != nil and b < 128 then
+        Table.insert(out, c)
+      else
+        Table.insert(out, "%${b:02X}")
+      end
+    end
+    return String.join("", out)
+  end
+end

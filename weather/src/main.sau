@@ -1,0 +1,25 @@
+--[[
+Weather: the forecast where the computer is and in any city, as a Mac's
+Weather shows it, from Open-Meteo.
+
+  saule run .
+
+    model    the places kept, their forecasts, and asking for them
+    views    the window, the sidebar of places, and the cards over each
+             place's sky
+
+Temperatures, speeds and distances follow Settings › Language & Region:
+in Fahrenheit, American units.
+]]
+
+from WeatherApp import WeatherApp
+from "wmapi" import SystemLook, WmApp
+
+class Main
+  static fn main()
+    SystemLook.listen(() => nil)
+    -- The smallest its window is laid out at as it should be.
+    WmApp.minimumSize(720.0, 520.0)
+    WeatherApp().run()
+  end
+end

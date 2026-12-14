@@ -1,0 +1,64 @@
+-- The sky behind a place's weather, moving as Apple's Weather's does:
+-- drifting cloud, falling rain or snow, twinkling stars, the sun's glow,
+-- lightning in a storm. Drawn by Weather's own shader over the whole
+-- view, what is in front of it laid over.
+--
+-- Still, as a gradient from the sky's top colour to its foot, where the
+-- shader cannot be had (no graphics chip, or one that will not take it),
+-- where motion is to be reduced, or on a small computer (`Machine`).
+
+from shine import Graphics
+from uikit import *
+from model import Machine
+from WeatherLook import SkyColours
+from SkyShader import SkyShader
+
+export class SkyView extends View
+  colours: SkyColours
+  child: View
+
+  fn init(colours: SkyColours, child: View, key: string? = nil)
+    self.super(key)
+    self.colours = colours
+    self.child = child
+  end
+
+  -- Whether the sky moves here.
+  static fn moving() -> boolean
+    return not MotionPrefs.reduced and not Machine.modest() and SkyShader.ready()
+  end
+
+  fn ticks() -> boolean
+    return SkyView.moving()
+  end
+
+  -- Drawn again each frame while it moves.
+  fn tick(el: Element, dt: float) -> nil
+    el.markNeedsPaint()
+  end
+
+  fn body(context: BuildContext) -> View
+    local colours = self.colours
+    local paint = fn(x: float, y: float, width: float, height: float)
+      if SkyView.moving() then
+        SkyShader.draw(colours, x, y, width, height)
+      else
+        SkyView.still(colours, x, y, width, height)
+      end
+    end
+    return Canvas(painter: paint, child: self.child, clip: true)
+  end
+
+  -- The gradient alone, its corners rounded by `radius`.
+  static fn still(colours: SkyColours, x: float, y: float, width: float, height: float, radius: float = 0.0) -> nil
+    local top = colours.top
+    local bottom = colours.bottom
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.setLinearGradient(x, y, x, y + height, {
+      0.0, top.r, top.g, top.b, 1.0,
+      1.0, bottom.r, bottom.g, bottom.b, 1.0,
+    })
+    Graphics.rectangle("fill", x, y, width, height, radius, radius)
+    Graphics.clearGradient()
+  end
+end

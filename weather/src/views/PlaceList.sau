@@ -1,0 +1,169 @@
+-- The sidebar: a search for a town at the top, then each place kept as a
+-- small card of its own sky, as a Mac's Weather lists them: the name,
+-- the time there, the sky, the temperature, and today's high and low.
+-- While a search is typed, the towns it finds in place of the cards.
+
+from uikit import *
+from "wmapi" import SystemLook
+from model import Place, Sky, Units, Weather
+from SkyView import SkyView
+from WeatherLook import WeatherLook
+
+export class PlaceList extends View
+  weather: Weather
+  -- What to do once the places or the one shown change.
+  changed: Action
+
+  static width: float = 250.0
+
+  fn init(weather: Weather, changed: Action, key: string? = nil)
+    self.super(key ?? "places")
+    self.weather = weather
+    self.changed = changed
+  end
+
+  fn body(context: BuildContext) -> View
+    local weather = self.weather
+    local changed = self.changed
+    local field = SearchField(
+      value: weather.query,
+      onChanged: fn(text: string)
+        weather.search(text)
+        changed()
+      end,
+      width: PlaceList.width - 20.0,
+      placeholder: "Search for a city",
+      key: "search"
+    )
+    local search = KeyboardListener(child: field, onKeyDown: fn(e: KeyEvent) -> boolean
+      match e.key
+        case "return" when #weather.found > 0 then
+          weather.pick(weather.found[1])
+          changed()
+          return true
+        case "escape" when weather.query != "" then
+          weather.search("")
+          changed()
+          return true
+        case _ then return false
+      end
+    end)
+
+    local rows: table<View> = {search, Spacer().frame(height: 6.0)}
+    if String.trim(weather.query) != "" then
+      self.addFound(rows)
+    else
+      for i, place in weather.places.list do
+        Table.insert(rows, self.card(i, place))
+      end
+      if #weather.places.list == 0 then
+        Table.insert(rows, PlaceList.note("Search for a city to see its weather."))
+      end
+    end
+
+    local list = VStack(alignment: StackAlignment.Fill, spacing: 8.0, children: rows)
+      .accessibility(role: AccessRole.List, label: "Places")
+    local inset = EdgeInsets.only(left: 10.0, right: 10.0, top: 14.0 + TitleStrip.clearance(), bottom: 14.0)
+    return WindowGlass(StripReach(ScrollView(child: list.padding(insets: inset))), SystemLook.sidebar)
+  end
+
+  -- The towns a search found, a row each.
+  local fn addFound(rows: table<View>) -> nil
+    local weather = self.weather
+    local changed = self.changed
+    for place in weather.found do
+      Table.insert(rows, SourceRow(place.name, fn()
+        weather.pick(place)
+        changed()
+      end, trailing: Text(place.whereabouts(), style: TextStyle(color: SystemLook.dimText, size: 11.0), maxLines: 1)))
+    end
+    if weather.searching then
+      Table.insert(rows, PlaceList.note("Searching…"))
+    elseif #weather.found == 0 then
+      Table.insert(rows, PlaceList.note("No Results"))
+    end
+  end
+
+  static local fn note(text: string) -> View
+    return Text(text, style: TextStyle(color: SystemLook.dimText, size: 13.0), align: TextAlign.Center)
+      .padding(insets: EdgeInsets.only(top: 12.0))
+  end
+
+  -- The place at `index`, as a card of its own sky.
+  local fn card(index: integer, place: Place) -> View
+    local weather = self.weather
+    local changed = self.changed
+    local forecast = weather.forecastOf(place)
+    local chosen = index == weather.places.chosen
+
+    local name = place.name
+    local under = place.whereabouts()
+    if place.here then
+      name = "My Location"
+      under = place.name
+    end
+    local temperature = "--"
+    local said = ""
+    local highLow = ""
+    local colours = WeatherLook.sky(Sky.Cloudy, false)
+    if forecast != nil then
+      local now = forecast!.now
+      temperature = Units.degrees(now.temperature)
+      said = now.sky.said(now.night)
+      under = forecast!.localTime()
+      if place.here then
+        under = "${place.name}  ${forecast!.localTime()}"
+      end
+      colours = WeatherLook.sky(now.sky, now.night)
+      local today = forecast!.today()
+      if today != nil then
+        highLow = "H:${Units.degrees(today!.high)}  L:${Units.degrees(today!.low)}"
+      end
+    end
+
+    local text = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+      HStack(alignment: StackAlignment.Leading) do
+        VStack(alignment: StackAlignment.Leading, spacing: 0.0) do
+          Text(name, style: WeatherLook.text(16.0, 700), softWrap: false, maxLines: 1)
+          Text(under, style: WeatherLook.text(11.0, 500), softWrap: false, maxLines: 1)
+        end.expanded()
+        Text(temperature, style: WeatherLook.text(30.0, 300))
+      end
+      Spacer().frame(height: 10.0)
+      HStack(alignment: StackAlignment.Trailing) do
+        Text(said, style: WeatherLook.text(11.0, 500), softWrap: false, maxLines: 1).expanded()
+        Text(highLow, style: WeatherLook.text(11.0, 500))
+      end
+    end.padding(insets: EdgeInsets.only(left: 12.0, right: 12.0, top: 8.0, bottom: 8.0))
+
+    -- The place's sky behind the words, as large as they make the card.
+    local sky = Canvas(painter: fn(x: float, y: float, width: float, height: float)
+      SkyView.still(colours, x, y, width, height, radius: 12.0)
+    end)
+    local card = ZStack(children: {Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: sky), text})
+    local ring = Color(1.0, 1.0, 1.0, 0.0)
+    if chosen then
+      ring = SystemLook.accent
+    end
+    local shown = card.background(radius: 12.0, border: ring, borderWidth: 2.0)
+
+    local remove = fn()
+      weather.remove(index)
+      changed()
+    end
+    local menu = fn() -> table<MenuItem>
+      return {MenuItem("Remove", onSelected: remove, enabled: not place.here, destructive: true)}
+    end
+    return ContextMenu(
+      Pressable(shown, onTap: fn()
+        weather.places.choose(index)
+        changed()
+      end, shrink: 0.97, radius: 12.0),
+      items: menu
+    ).accessibility(
+      role: AccessRole.Button,
+      label: "${name}, ${temperature}, ${said}",
+      selected: chosen
+    )
+  end
+end

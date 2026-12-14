@@ -1,0 +1,54 @@
+-- A card over the sky, as Apple's Weather has them: a small caption in
+-- capitals, a hairline under it, and what it shows. Its glass blurs the
+-- moving sky behind it where the sky moves; a still sky is behind a plain
+-- tint, which costs nothing to draw again.
+
+from uikit import *
+from SkyView import SkyView
+from WeatherLook import WeatherLook
+
+export class Card extends View
+  caption: string
+  content: View
+  night: boolean
+  -- Without the rule under the caption (the hourly card has its summary
+  -- there).
+  ruled: boolean
+
+  fn init(caption: string, content: View, night: boolean, ruled: boolean = true, key: string? = nil)
+    self.super(key ?? caption)
+    self.caption = caption
+    self.content = content
+    self.night = night
+    self.ruled = ruled
+  end
+
+  fn semantics(el: Element) -> Semantics?
+    return Semantics(role: AccessRole.Group, label: self.caption)
+  end
+
+  fn body(context: BuildContext) -> View
+    local rows: table<View> = {}
+    if self.caption != "" then
+      Table.insert(rows, Text(String.upper(self.caption), style: WeatherLook.text(11.0, 600, WeatherLook.dim)))
+      if self.ruled then
+        Table.insert(rows, Frame(height: 1.0).background(WeatherLook.faint))
+      end
+    end
+    Table.insert(rows, self.content)
+    local inside = VStack(alignment: StackAlignment.Fill, spacing: 8.0, children: rows).padding(12.0)
+    return Card.glass(inside, self.night)
+  end
+
+  -- `inside` on the cards' glass.
+  static fn glass(inside: View, night: boolean) -> View
+    local tint = WeatherLook.card
+    if night then
+      tint = WeatherLook.cardNight
+    end
+    if SkyView.moving() then
+      return Backdrop(child: inside, blur: 24.0, tint: tint, radius: WeatherLook.corner)
+    end
+    return inside.background(tint, WeatherLook.corner)
+  end
+end

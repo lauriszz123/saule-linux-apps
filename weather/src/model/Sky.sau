@@ -1,0 +1,76 @@
+-- What the sky is doing, from the WMO weather code a forecast gives
+-- (0 clear, 3 overcast, 61 rain, 95 thunderstorm, …): what it is called,
+-- the icon it is drawn as, and the moving sky behind the window.
+
+export enum Sky
+  Clear
+  MostlyClear
+  PartlyCloudy
+  Cloudy
+  Fog
+  Drizzle
+  Rain
+  HeavyRain
+  Sleet
+  Snow
+  Storm
+
+  -- Its name, as a forecast says it: by day or by night.
+  fn said(night: boolean) -> string
+    return match self
+      case Sky.Clear when night then "Clear"
+      case Sky.Clear then "Sunny"
+      case Sky.MostlyClear when night then "Mostly Clear"
+      case Sky.MostlyClear then "Mostly Sunny"
+      case Sky.PartlyCloudy then "Partly Cloudy"
+      case Sky.Cloudy then "Cloudy"
+      case Sky.Fog then "Foggy"
+      case Sky.Drizzle then "Drizzle"
+      case Sky.Rain then "Rain"
+      case Sky.HeavyRain then "Heavy Rain"
+      case Sky.Sleet then "Sleet"
+      case Sky.Snow then "Snow"
+      case Sky.Storm then "Thunderstorms"
+    end
+  end
+
+  -- Whether anything falls from it.
+  fn wet() -> boolean
+    return match self
+      case Sky.Drizzle then true
+      case Sky.Rain then true
+      case Sky.HeavyRain then true
+      case Sky.Sleet then true
+      case Sky.Snow then true
+      case Sky.Storm then true
+      case _ then false
+    end
+  end
+end
+
+export class Skies
+  -- The sky a WMO code stands for.
+  static fn of(code: integer) -> Sky
+    return match code
+      case 0 then Sky.Clear
+      case 1 then Sky.MostlyClear
+      case 2 then Sky.PartlyCloudy
+      case 3 then Sky.Cloudy
+      case 45 then Sky.Fog
+      case 48 then Sky.Fog
+      case c when c >= 51 and c <= 55 then Sky.Drizzle
+      case c when c == 56 or c == 57 or c == 66 or c == 67 then Sky.Sleet
+      case 61 then Sky.Rain
+      case 63 then Sky.Rain
+      case 80 then Sky.Rain
+      case 81 then Sky.Rain
+      case 65 then Sky.HeavyRain
+      case 82 then Sky.HeavyRain
+      case c when c >= 71 and c <= 77 then Sky.Snow
+      case 85 then Sky.Snow
+      case 86 then Sky.Snow
+      case c when c >= 95 then Sky.Storm
+      case _ then Sky.Cloudy
+    end
+  end
+end

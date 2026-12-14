@@ -1,0 +1,105 @@
+-- The places in the sidebar, in the order they were put there: where the
+-- computer is first, when it is known. Kept between runs in
+-- `~/.config/saule/weather.json`, with which of them was shown.
+
+from json import Json, JsonValue
+from Place import Place
+
+export class Places
+  list: table<Place> = {}
+  chosen: integer = 1
+
+  static fn path() -> string
+    return "${Os.getenv("HOME") ?? "/tmp"}/.config/saule/weather.json"
+  end
+
+  -- As they were left, or none.
+  static fn load() -> Places
+    local places = Places()
+    local file = Io.open(Places.path(), IoMode.Read)
+    if file == nil then
+      return places
+    end
+    local kept = Json.parseOr(file!.read("a") ?? "")
+    file!.close()
+    for each in kept.get("places").items() do
+      Table.insert(places.list, Place.restored(each))
+    end
+    places.chosen = Math.clamp(kept.get("chosen").whole(1), 1, Math.max(#places.list, 1))
+    return places
+  end
+
+  fn save() -> nil
+    local home = Os.getenv("HOME") ?? "/tmp"
+    Os.mkdir("${home}/.config")
+    Os.mkdir("${home}/.config/saule")
+    local saved: table<JsonValue> = {}
+    for place in self.list do
+      Table.insert(saved, place.saved())
+    end
+    local fields: table<string, JsonValue> = {}
+    fields["places"] = JsonValue.List(saved)
+    fields["chosen"] = JsonValue.Number(self.chosen as float)
+    local file = Io.open(Places.path(), IoMode.Write)
+    if file != nil then
+      file!.write(Json.stringify(JsonValue.Object(fields), 2))
+      file!.close()
+    end
+  end
+
+  -- The place shown, if there is one.
+  fn current() -> Place?
+    return self.list[self.chosen]
+  end
+
+  fn indexOf(key: string) -> integer?
+    for i, place in self.list do
+      if place.key() == key then
+        return i
+      end
+    end
+    return nil
+  end
+
+  -- `place` shown: added at the end if it is not there already.
+  fn add(place: Place) -> nil
+    local at = self.indexOf(place.key())
+    if at == nil then
+      Table.insert(self.list, place)
+      at = #self.list
+    end
+    self.chosen = at!
+    self.save()
+  end
+
+  -- Where the computer is, first: in place of the one found before.
+  fn setHere(place: Place) -> nil
+    local shownKey = self.current()?.key() ?? ""
+    for i = #self.list, 1, -1 do
+      if self.list[i].here then
+        Table.remove(self.list, i)
+      end
+    end
+    Table.insert(self.list, place, 1)
+    self.chosen = self.indexOf(shownKey) ?? 1
+    self.save()
+  end
+
+  fn remove(index: integer) -> nil
+    if index < 1 or index > #self.list then
+      return
+    end
+    Table.remove(self.list, index)
+    if self.chosen > index or self.chosen > #self.list then
+      self.chosen = Math.max(self.chosen - 1, 1)
+    end
+    self.save()
+  end
+
+  fn choose(index: integer) -> nil
+    if index >= 1 and index <= #self.list and index != self.chosen then
+      self.chosen = index
+      self.save()
+    end
+  end
+end

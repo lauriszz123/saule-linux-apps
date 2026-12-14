@@ -1,0 +1,176 @@
+-- A sky's picture, in colour as a forecast draws it: a yellow sun, a
+-- pale moon, white cloud, blue rain, white snow, a yellow bolt. Drawn
+-- rather than taken from a font, so that each part has its own colour.
+
+from shine import Graphics
+from uikit import *
+from model import Sky
+
+export class WeatherIcon extends View
+  sky: Sky
+  night: boolean
+  size: float
+
+  static sunColour: Color = Color(1.0, 0.80, 0.18)
+  static moonColour: Color = Color(0.96, 0.94, 0.82)
+  static cloudColour: Color = Color(1.0, 1.0, 1.0)
+  static greyCloud: Color = Color(0.86, 0.88, 0.92)
+  static dropColour: Color = Color(0.40, 0.74, 1.0)
+  static boltColour: Color = Color(1.0, 0.84, 0.22)
+
+  fn init(sky: Sky, night: boolean, size: float = 28.0, key: string? = nil)
+    self.super(key)
+    self.sky = sky
+    self.night = night
+    self.size = size
+  end
+
+  fn semantics(el: Element) -> Semantics?
+    return Semantics(role: AccessRole.Image, label: self.sky.said(self.night))
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.constrain(Size(self.size, self.size))
+  end
+
+  -- On whole pixels: the same icon is then the same shapes wherever it
+  -- stands, which the renderer keeps once rather than again for each
+  -- part of a pixel it lands on.
+  fn paint(el: Element, x: float, y: float) -> nil
+    WeatherIcon.draw(self.sky, self.night, Math.round(x) as float, Math.round(y) as float, Math.round(el.size.width) as float)
+  end
+
+  -- `sky` in the square at (`x`, `y`), `s` wide.
+  static fn draw(sky: Sky, night: boolean, x: float, y: float, s: float) -> nil
+    match sky
+      case Sky.Clear then WeatherIcon.light(night, x + s * 0.5, y + s * 0.5, s * 0.5)
+      case Sky.MostlyClear then
+        WeatherIcon.light(night, x + s * 0.42, y + s * 0.42, s * 0.40)
+        WeatherIcon.cloud(x + s * 0.60, y + s * 0.70, s * 0.42, WeatherIcon.cloudColour)
+      case Sky.PartlyCloudy then
+        WeatherIcon.light(night, x + s * 0.36, y + s * 0.36, s * 0.36)
+        WeatherIcon.cloud(x + s * 0.56, y + s * 0.66, s * 0.62, WeatherIcon.cloudColour)
+      case Sky.Cloudy then
+        WeatherIcon.cloud(x + s * 0.62, y + s * 0.44, s * 0.52, WeatherIcon.greyCloud)
+        WeatherIcon.cloud(x + s * 0.46, y + s * 0.64, s * 0.80, WeatherIcon.cloudColour)
+      case Sky.Fog then
+        WeatherIcon.cloud(x + s * 0.5, y + s * 0.42, s * 0.74, WeatherIcon.greyCloud)
+        WeatherIcon.fog(x, y, s)
+      case Sky.Snow then
+        WeatherIcon.cloud(x + s * 0.5, y + s * 0.44, s * 0.80, WeatherIcon.cloudColour)
+        WeatherIcon.flakes(x, y, s)
+      case Sky.Storm then
+        WeatherIcon.cloud(x + s * 0.5, y + s * 0.44, s * 0.80, WeatherIcon.greyCloud)
+        WeatherIcon.bolt(x + s * 0.5, y + s * 0.62, s)
+      case Sky.Sleet then
+        WeatherIcon.cloud(x + s * 0.5, y + s * 0.44, s * 0.80, WeatherIcon.cloudColour)
+        WeatherIcon.drops(x, y, s, 2)
+        WeatherIcon.flakes(x + s * 0.18, y, s * 0.82)
+      case Sky.Drizzle then
+        WeatherIcon.cloud(x + s * 0.5, y + s * 0.44, s * 0.80, WeatherIcon.cloudColour)
+        WeatherIcon.drops(x, y, s, 2)
+      case Sky.Rain then
+        WeatherIcon.cloud(x + s * 0.5, y + s * 0.44, s * 0.80, WeatherIcon.cloudColour)
+        WeatherIcon.drops(x, y, s, 3)
+      case Sky.HeavyRain then
+        WeatherIcon.cloud(x + s * 0.5, y + s * 0.44, s * 0.80, WeatherIcon.greyCloud)
+        WeatherIcon.drops(x, y, s, 4)
+    end
+  end
+
+  -- The sun by day, the moon by night, round (`cx`, `cy`), `r` across
+  -- from the middle to the tips of the rays.
+  static fn light(night: boolean, cx: float, cy: float, r: float) -> nil
+    if night then
+      WeatherIcon.moon(cx, cy, r * 0.78)
+      return
+    end
+    WeatherIcon.sunColour.apply()
+    Graphics.circle("fill", cx, cy, r * 0.52)
+    Graphics.setLineWidth(Math.max(r * 0.13, 1.2))
+    for i = 0, 7 do
+      local angle = Math.pi * (i as float) / 4.0
+      local dx = Math.cos(angle)
+      local dy = Math.sin(angle)
+      Graphics.line(cx + dx * r * 0.70, cy + dy * r * 0.70, cx + dx * r * 0.95, cy + dy * r * 0.95)
+    end
+    Graphics.setLineWidth(1.0)
+  end
+
+  -- A crescent: the moon's disc, less the part a disc beside it covers.
+  static fn moon(cx: float, cy: float, r: float) -> nil
+    local points: table<float> = {}
+    local steps = 24
+    -- Round the lit edge, from the top horn to the bottom one.
+    for i = 0, steps do
+      local angle = Math.pi * 0.30 + Math.pi * 1.40 * (i as float) / (steps as float)
+      Table.insert(points, cx + Math.cos(angle) * r)
+      Table.insert(points, cy - Math.sin(angle) * r)
+    end
+    -- Back along the shadowed edge, a circle further right.
+    local ox = cx + r * 0.55
+    local oy = cy - r * 0.25
+    local inner = r * 0.82
+    for i = 0, steps do
+      local angle = Math.pi * 1.62 - Math.pi * 1.10 * (i as float) / (steps as float)
+      Table.insert(points, ox + Math.cos(angle) * inner)
+      Table.insert(points, oy - Math.sin(angle) * inner)
+    end
+    WeatherIcon.moonColour.apply()
+    Graphics.polygon("fill", points)
+  end
+
+  -- A cloud with its base's middle at (`cx`, `cy`), `w` wide: three
+  -- puffs over a flat foot.
+  static fn cloud(cx: float, cy: float, w: float, colour: Color) -> nil
+    local h = w * 0.30
+    colour.apply()
+    Graphics.rectangle("fill", cx - w * 0.42, cy - h, w * 0.84, h, h / 2.0, h / 2.0)
+    Graphics.circle("fill", cx - w * 0.20, cy - h * 0.9, w * 0.20)
+    Graphics.circle("fill", cx + w * 0.06, cy - h * 1.2, w * 0.27)
+    Graphics.circle("fill", cx + w * 0.27, cy - h * 0.75, w * 0.17)
+  end
+
+  -- Slanted drops under a cloud.
+  static fn drops(x: float, y: float, s: float, count: integer) -> nil
+    WeatherIcon.dropColour.apply()
+    Graphics.setLineWidth(Math.max(s * 0.07, 1.2))
+    for i = 1, count do
+      local across = x + s * (0.28 + 0.44 * ((i - 1) as float) / Math.max((count - 1) as float, 1.0))
+      Graphics.line(across, y + s * 0.62, across - s * 0.08, y + s * 0.88)
+    end
+    Graphics.setLineWidth(1.0)
+  end
+
+  static fn flakes(x: float, y: float, s: float) -> nil
+    WeatherIcon.cloudColour.apply()
+    for i = 0, 2 do
+      local fx = x + s * (0.30 + 0.20 * i as float)
+      local fy = y + s * (0.72 + 0.08 * (i % 2) as float)
+      Graphics.circle("fill", fx, fy, Math.max(s * 0.055, 1.2))
+    end
+  end
+
+  -- Lines of mist under a cloud.
+  static fn fog(x: float, y: float, s: float) -> nil
+    WeatherIcon.greyCloud.apply()
+    Graphics.setLineWidth(Math.max(s * 0.07, 1.2))
+    Graphics.line(x + s * 0.18, y + s * 0.62, x + s * 0.82, y + s * 0.62)
+    Graphics.line(x + s * 0.26, y + s * 0.76, x + s * 0.74, y + s * 0.76)
+    Graphics.setLineWidth(1.0)
+  end
+
+  static fn bolt(cx: float, top: float, s: float) -> nil
+    local b = s * 0.16
+    WeatherIcon.boltColour.apply()
+    Graphics.polygon("fill", {
+      cx + b * 0.2, top - b * 0.4,
+      cx - b * 0.7, top + b * 1.1,
+      cx, top + b * 1.1,
+      cx - b * 0.4, top + b * 2.2,
+      cx + b * 0.8, top + b * 0.5,
+      cx + b * 0.05, top + b * 0.5,
+      cx + b * 0.5, top - b * 0.4,
+    })
+  end
+end

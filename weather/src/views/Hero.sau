@@ -1,0 +1,63 @@
+-- The top of a place's weather, as Apple's Weather has it: the place, the
+-- temperature large, what the sky is doing, and today's high and low.
+-- Where the computer is, "My Location" is the name, the town under it.
+
+from uikit import *
+from model import Forecast, Place, Units
+from WeatherLook import WeatherLook
+
+export class Hero extends View
+  place: Place
+  forecast: Forecast?
+  -- Scrolled down: the temperature and the sky in one line under the
+  -- name, as the page's head shrinks.
+  compact: boolean
+
+  fn init(place: Place, forecast: Forecast?, compact: boolean = false, key: string? = nil)
+    self.super(key)
+    self.place = place
+    self.forecast = forecast
+    self.compact = compact
+  end
+
+  fn body(context: BuildContext) -> View
+    local rows: table<View> = {}
+    local name = self.place.name
+    if self.place.here then
+      name = "My Location"
+    end
+    Table.insert(rows, Text(name, style: WeatherLook.text(30.0, 500), softWrap: false, maxLines: 1))
+    if self.place.here then
+      Table.insert(rows, Text(self.place.name, style: WeatherLook.text(13.0, 600)))
+    end
+
+    if self.forecast == nil then
+      Table.insert(rows, Text("Loading…", style: WeatherLook.text(17.0, 400, WeatherLook.dim)).padding(insets: EdgeInsets.only(top: 24.0)))
+      return Hero.column(rows)
+    end
+
+    local forecast = self.forecast!
+    local now = forecast.now
+    local said = now.sky.said(now.night)
+    local highLow = ""
+    local today = forecast.today()
+    if today != nil then
+      highLow = "H:${Units.degrees(today!.high)}  L:${Units.degrees(today!.low)}"
+    end
+
+    if self.compact then
+      Table.insert(rows, Text("${Units.degrees(now.temperature)} | ${said}", style: WeatherLook.text(17.0, 500, WeatherLook.dim)))
+      return Hero.column(rows)
+    end
+    Table.insert(rows, Text(Units.degrees(now.temperature), style: WeatherLook.text(88.0, 200)))
+    Table.insert(rows, Text(said, style: WeatherLook.text(19.0, 500)))
+    Table.insert(rows, Text(highLow, style: WeatherLook.text(19.0, 500)))
+    return Hero.column(rows)
+      .accessibility(role: AccessRole.Group, label: "${name}, ${Units.degrees(now.temperature)}, ${said}, ${highLow}")
+  end
+
+  static local fn column(rows: table<View>) -> View
+    return VStack(alignment: StackAlignment.Center, spacing: 2.0, children: rows)
+      .padding(insets: EdgeInsets.only(top: 28.0, bottom: 20.0))
+  end
+end

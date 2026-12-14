@@ -1,0 +1,96 @@
+-- A place the weather is shown for: a town found by searching, or where
+-- the computer is (`here`), as its internet address says.
+
+from json import JsonValue
+
+export class Place
+  name: string
+  area: string
+  country: string
+  latitude: float
+  longitude: float
+  here: boolean
+
+  fn init(
+    name: string,
+    area: string,
+    country: string,
+    latitude: float,
+    longitude: float,
+    here: boolean = false
+  )
+    self.name = name
+    self.area = area
+    self.country = country
+    self.latitude = latitude
+    self.longitude = longitude
+    self.here = here
+  end
+
+  -- Which place it is, whatever it is called: where it lies, to about a
+  -- hundred metres.
+  fn key() -> string
+    return "${self.latitude:.3f},${self.longitude:.3f}"
+  end
+
+  -- "Kaunas County, Lithuania": what tells two places of one name apart.
+  fn whereabouts() -> string
+    local parts: table<string> = {}
+    for part in {self.area, self.country} do
+      if part != "" and part != self.name then
+        Table.insert(parts, part)
+      end
+    end
+    return String.join(", ", parts)
+  end
+
+  -- One of the towns a search for a name found (Open-Meteo's geocoding).
+  static fn found(result: JsonValue) -> Place
+    return Place(
+      result.get("name").text(),
+      result.get("admin1").text(),
+      result.get("country").text(),
+      result.get("latitude").number(),
+      result.get("longitude").number()
+    )
+  end
+
+  -- Where the computer is, as a lookup of its address says (ipapi.co).
+  static fn located(reply: JsonValue) -> Place?
+    local latitude = reply.get("latitude")
+    if latitude.isNull() then
+      return nil
+    end
+    return Place(
+      reply.get("city").text("My Location"),
+      reply.get("region").text(),
+      reply.get("country_name").text(),
+      latitude.number(),
+      reply.get("longitude").number(),
+      here: true
+    )
+  end
+
+  -- As it is kept between runs.
+  fn saved() -> JsonValue
+    local fields: table<string, JsonValue> = {}
+    fields["name"] = JsonValue.Text(self.name)
+    fields["area"] = JsonValue.Text(self.area)
+    fields["country"] = JsonValue.Text(self.country)
+    fields["latitude"] = JsonValue.Number(self.latitude)
+    fields["longitude"] = JsonValue.Number(self.longitude)
+    fields["here"] = JsonValue.Flag(self.here)
+    return JsonValue.Object(fields)
+  end
+
+  static fn restored(kept: JsonValue) -> Place
+    return Place(
+      kept.get("name").text(),
+      kept.get("area").text(),
+      kept.get("country").text(),
+      kept.get("latitude").number(),
+      kept.get("longitude").number(),
+      here: kept.get("here").flag()
+    )
+  end
+end

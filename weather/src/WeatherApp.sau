@@ -1,0 +1,32 @@
+-- Weather as a uikit app: one window.
+
+from uikit import *
+from "wmapi" import SystemLook, WmApp
+from model import Weather
+from views import WeatherWindow
+
+export class WeatherApp extends App
+  weather: Weather
+
+  fn init()
+    self.super()
+    WmApp.describe(
+      "Weather",
+      Project.version,
+      "Forecasts for where the computer is and for any city, from Open-Meteo."
+    )
+    self.weather = Weather()
+  end
+
+  fn body() -> Scene
+    local weather = self.weather
+    return WindowGroup(
+      title: "Weather",
+      width: 1280,
+      height: 800,
+      backgroundOf: () => SystemLook.window
+    ) do
+      WeatherWindow(weather)
+    end
+  end
+end

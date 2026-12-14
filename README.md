@@ -16,6 +16,7 @@ and opened from the launcher (Super+Space); none starts on its own.
 | `clock/` | Clock | the time and the date, a stopwatch and a timer |
 | `calculator/` | Calculator | the four operations, percent and sign, like a Mac's Calculator in its basic form |
 | `calendar/` | Calendar | the month at a glance and the events of each day |
+| `weather/` | Weather | the forecast where the computer is and in any city, like a Mac's Weather |
 | `web/` | Web | web pages, laid out as Safari on an iPad; its engine is WPE WebKit (`../saule-linux/web`, the `saule-webkit` package) |
 | `disk-utility/` | Disk Utility | the disks there are and what is on each; a drive mounted, ejected or erased, like a Mac's Disk Utility |
 | `screenshot/` | Screenshot | the window manager's screenshot toolbar: the whole screen, a window or a part, now or after a few seconds |
@@ -216,6 +217,32 @@ date, the time or `-`, and the title, with tabs between.
 
 Not there: events that repeat or last more than a day, reminders, and
 calendars shared with other computers.
+
+## Weather
+
+The places down the side, each a card of its own sky with the time there,
+the temperature and today's high and low; where the computer is comes first
+as My Location, found by its internet address (ipapi.co) each time Weather
+starts. A town is added by typing its name in the search at the top and
+choosing it (Return takes the first); a right click removes one. The place
+chosen fills the rest of the window over a sky that moves with its weather
+(cloud, rain, snow, stars, lightning): the temperature large, a sentence on
+the next hours and the hours themselves with sunrise and sunset among them,
+the next ten days with their ranges on one scale, and tiles for what it
+feels like, the air's quality, the UV index, wind, the sun, rain, humidity,
+visibility and pressure.
+
+Forecasts come from Open-Meteo (`api.open-meteo.com`, its geocoding and air
+quality services), asked with `curl` in the background and again every
+fifteen minutes; Ctrl+R asks at once, Ctrl+Up and Ctrl+Down choose the place
+before or after. Temperatures follow Settings › Language & Region: in
+Fahrenheit, speeds, rain and distances are in American units too, and the
+air's quality by the American index. The sky stands still, and the cards are
+tinted rather than blurred, where motion is reduced, on a computer with less
+than 3 GB of memory or two threads, or where the graphics chip cannot run its
+shader.
+
+The places are kept in `~/.config/saule/weather.json`.
 
 ## Running one
 

@@ -1,0 +1,98 @@
+-- The next day, hour by hour, in a card: a sentence on what is coming,
+-- then each hour's time, sky and temperature side by side, scrolled
+-- across. A sunrise or sunset stands between the hours it falls between,
+-- as Apple's Weather has it.
+
+from uikit import *
+from model import Forecast, Moment, Sky, Units
+from Card import Card
+from WeatherIcon import WeatherIcon
+from WeatherLook import WeatherLook
+
+export class HourlyCard extends View
+  forecast: Forecast
+
+  -- How high the row of hours is.
+  static high: float = 90.0
+
+  fn init(forecast: Forecast, key: string? = nil)
+    self.super(key ?? "hourly")
+    self.forecast = forecast
+  end
+
+  fn body(context: BuildContext) -> View
+    local columns: table<View> = {}
+    for moment in self.forecast.moments do
+      Table.insert(columns, HourlyCard.column(moment))
+    end
+    local strip = ScrollView(
+      child: HStack(spacing: 4.0, children: columns),
+      axis: ScrollAxis.Horizontal
+    ).frame(height: HourlyCard.high)
+    local content = VStack(alignment: StackAlignment.Fill, spacing: 10.0) do
+      Text(HourlyCard.summary(self.forecast), style: WeatherLook.text(13.0, 500))
+      Frame(height: 1.0).background(WeatherLook.faint)
+      show(strip)
+    end
+    return Card("", content, self.forecast.now.night, key: "hourly")
+  end
+
+  -- One hour, or a sunrise or a sunset.
+  static fn column(moment: Moment) -> View
+    local label = moment.label
+    local reading = Units.degrees(moment.temperature)
+    local icon: View = WeatherIcon(moment.sky, moment.night, 26.0)
+    if moment.mark == "sunrise" then
+      reading = "Sunrise"
+      icon = WeatherIcon(Sky.Clear, false, 26.0)
+    elseif moment.mark == "sunset" then
+      reading = "Sunset"
+      icon = WeatherIcon(Sky.Clear, false, 26.0)
+    end
+    -- The chance of rain, under the sky, where it is worth saying.
+    local chance: View = Frame(height: 12.0)
+    if moment.rainChance >= 30 and moment.sky.wet() then
+      chance = Text("${moment.rainChance}%", style: WeatherLook.text(10.0, 700, WeatherLook.rainBlue)).frame(height: 12.0)
+    end
+    local weight = 500
+    if label == "Now" then
+      weight = 700
+    end
+    -- A sunrise or sunset says so in full, wider than an hour.
+    local wide = 54.0
+    if moment.mark != "" then
+      wide = 66.0
+    end
+    return VStack(alignment: StackAlignment.Center, spacing: 6.0) do
+      Text(label, style: WeatherLook.text(13.0, weight))
+      VStack(alignment: StackAlignment.Center, spacing: 0.0) do
+        show(icon)
+        show(chance)
+      end
+      Text(reading, style: WeatherLook.text(15.0, 500))
+    end.frame(width: wide).accessibility(role: AccessRole.Group, label: "${label}, ${reading}, ${moment.sky.said(moment.night)}")
+  end
+
+  -- What the next hours hold, in a sentence: when rain comes or stops,
+  -- or that the sky stays as it is; and strong gusts.
+  static fn summary(forecast: Forecast) -> string
+    local now = forecast.now
+    local said = ""
+    for i, moment in forecast.moments do
+      if i > 1 and moment.mark == "" and said == "" then
+        if moment.sky.wet() and not now.sky.wet() then
+          said = "${moment.sky.said(moment.night)} expected around ${moment.label}:00."
+        elseif now.sky.wet() and not moment.sky.wet() then
+          said = "${now.sky.said(now.night)} will stop around ${moment.label}:00."
+        end
+      end
+    end
+    if said == "" then
+      said = "${now.sky.said(now.night)} conditions will continue for the rest of the day."
+    end
+    if now.gusts >= 30.0 then
+      said = "${said} Wind gusts are up to ${Units.speed(now.gusts)}."
+    end
+    return said
+  end
+end

@@ -1,0 +1,177 @@
+-- Weather's sky shader (`SkyView`) and the white pixel it is stretched
+-- over. Kept apart from the views, where uikit's `Canvas` would hide
+-- shine's (lauriszz123/saule#143).
+
+from shine import Graphics, Canvas, Shader, Timer
+from WeatherLook import SkyColours
+
+export class SkyShader
+  -- The shader, once asked for, and the white pixel it is drawn over.
+  static local tried: boolean = false
+  static local shader: Shader? = nil
+  static local blank: Canvas? = nil
+
+  -- The moving sky over the area at (`x`, `y`), `width` by `height`.
+  static fn draw(colours: SkyColours, x: float, y: float, width: float, height: float) -> nil
+    local shader = SkyShader.shader!
+    local top = colours.top
+    local bottom = colours.bottom
+    shader.send("size", width, height)
+    shader.send("time", Timer.getTime() % 3600.0)
+    shader.send("top", top.r, top.g, top.b)
+    shader.send("bottom", bottom.r, bottom.g, bottom.b)
+    shader.send("clouds", colours.clouds)
+    shader.send("grey", colours.grey)
+    shader.send("rain", colours.rain)
+    shader.send("snow", colours.snow)
+    shader.send("stars", colours.stars)
+    shader.send("glow", colours.glow)
+    shader.send("storm", colours.storm)
+    Graphics.setColor(1.0, 1.0, 1.0, 1.0)
+    Graphics.setShader(shader)
+    Graphics.draw(SkyShader.blank!, x, y, 0.0, width, height)
+    Graphics.setShader()
+  end
+
+  -- Whether the shader is to be had: asked of Shine once.
+  static fn ready() -> boolean
+    if not SkyShader.tried then
+      SkyShader.tried = true
+      SkyShader.shader = Graphics.newShader(SkyShader.source())
+      if SkyShader.shader != nil then
+        local made = Graphics.newCanvas(1, 1)
+        local target = Graphics.getCanvas()
+        Graphics.setCanvas(made)
+        Graphics.clear(1.0, 1.0, 1.0, 1.0)
+        if target != nil then
+          Graphics.setCanvas(target!)
+        else
+          Graphics.setCanvas()
+        end
+        SkyShader.blank = made
+      end
+    end
+    return SkyShader.shader != nil and SkyShader.blank != nil
+  end
+
+  -- The sky, a pixel at a time. `uv` runs over the view, 0 to 1; `size`
+  -- is the view's size in points.
+  static local fn source() -> string
+    return [[
+uniform vec2 size;
+uniform float time;
+uniform vec3 top;
+uniform vec3 bottom;
+uniform float clouds;
+uniform float grey;
+uniform float rain;
+uniform float snow;
+uniform float stars;
+uniform float glow;
+uniform float storm;
+
+float hash(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash(i);
+    float b = hash(i + vec2(1.0, 0.0));
+    float c = hash(i + vec2(0.0, 1.0));
+    float d = hash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 5; i++) {
+        v += a * noise(p);
+        p *= 2.03;
+        a *= 0.5;
+    }
+    return v;
+}
+
+// Streaks falling down a slant: one in a cell at most, `density` of them.
+float falling(vec2 p, float w, float h, float speed, float density, float len) {
+    vec2 r = vec2(p.x + p.y * 0.12, p.y - time * speed);
+    vec2 cell = floor(r / vec2(w, h));
+    vec2 f = fract(r / vec2(w, h));
+    float k = hash(cell);
+    if (k > density) {
+        return 0.0;
+    }
+    float along = (f.y - fract(k * 13.7) * 0.7) / (len / h);
+    float body = step(0.0, along) * step(along, 1.0) * along;
+    float across = 1.0 - smoothstep(0.0, 0.5 / w * 2.0, abs(f.x - 0.5));
+    return body * across;
+}
+
+// Flakes drifting down, swaying.
+float flakes(vec2 p, float cellSize, float speed, float density) {
+    vec2 r = vec2(p.x + sin(time * 0.4 + p.y * 0.01) * 6.0, p.y - time * speed);
+    vec2 cell = floor(r / cellSize);
+    vec2 f = fract(r / cellSize);
+    float k = hash(cell);
+    if (k > density) {
+        return 0.0;
+    }
+    vec2 at = vec2(0.5 + 0.3 * sin(time * 1.3 + k * 20.0), 0.2 + fract(k * 7.3) * 0.6);
+    float d = length(f - at) * cellSize;
+    float radius = 1.0 + k * 2.2;
+    return 1.0 - smoothstep(radius * 0.4, radius, d);
+}
+
+vec4 effect(vec4 colour, sampler2D image, vec2 uv, vec2 pixel) {
+    vec2 p = uv * size;
+    vec3 sky = mix(top, bottom, uv.y);
+
+    // The sun's glow, high on the right.
+    float fromSun = length(p - vec2(size.x * 0.80, size.y * 0.08)) / size.y;
+    sky += glow * vec3(1.0, 0.86, 0.58) * 0.32 * exp(-fromSun * 3.5);
+
+    // Stars, brighter higher up, each twinkling at its own pace.
+    vec2 starCell = floor(p / 3.0);
+    float star = hash(starCell);
+    float twinkle = 0.55 + 0.45 * sin(time * 1.7 + star * 40.0);
+    sky += stars * step(0.9975, star) * twinkle * (1.0 - uv.y) * 0.9;
+
+    // Two layers of cloud drifting left to right at their own speeds.
+    vec2 q = p / size.y * vec2(1.4, 2.6);
+    float near = fbm(q * 1.1 + vec2(time * 0.012, 0.0));
+    float far = fbm(q * 2.1 + vec2(time * 0.020, 4.0));
+    float cover = smoothstep(1.0 - clouds * 0.85, 1.25 - clouds * 0.6, near * 0.75 + far * 0.45);
+    cover *= 1.0 - uv.y * 0.30;
+    vec3 cloudColour = mix(vec3(0.97, 0.98, 1.0), vec3(0.40, 0.43, 0.50), grey);
+    sky = mix(sky, cloudColour, clamp(cover, 0.0, 1.0) * 0.88);
+
+    // Rain in two depths, the nearer longer and faster.
+    if (rain > 0.0) {
+        float drops = falling(p, 9.0, 140.0, 520.0, 0.30 * rain + 0.1, 22.0) * 0.55
+            + falling(p + vec2(4.0, 31.0), 6.0, 90.0, 360.0, 0.35 * rain + 0.1, 12.0) * 0.35;
+        sky = mix(sky, vec3(0.82, 0.88, 0.96), drops * rain);
+    }
+
+    if (snow > 0.0) {
+        float flake = flakes(p, 26.0, 38.0, 0.55) * 0.9 + flakes(p + vec2(9.0, 13.0), 16.0, 24.0, 0.5) * 0.6;
+        sky = mix(sky, vec3(1.0), clamp(flake, 0.0, 1.0) * snow);
+    }
+
+    // Lightning: now and then, a flash across the whole sky.
+    if (storm > 0.0) {
+        float beat = fract(time / 7.0);
+        float flash = step(0.95, beat) * (1.0 - (beat - 0.95) / 0.05) * step(0.5, hash(vec2(floor(time / 7.0), 3.0)));
+        sky += storm * flash * 0.45;
+    }
+
+    return vec4(sky, 1.0) * colour;
+}
+]]
+  end
+end

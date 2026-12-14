@@ -1,0 +1,38 @@
+-- Weather's menus in the bar, after its name. Every item does what its
+-- keys do (`WmApp.pressKeys`), which the window answers
+-- (`WeatherWindow.key`).
+--
+--   View    Refresh
+--   Places  Previous Place, Next Place, Remove Place
+
+from "wmapi" import BarMenu, BarMenuItem, WmApp
+from model import Weather
+
+export class WeatherMenus
+  static local said: string = ""
+
+  -- Given again only when what they would say has changed.
+  static fn give(weather: Weather) -> nil
+    local places = weather.places
+    local here = places.current()?.here ?? true
+    local now = "${places.chosen} ${#places.list} ${here}"
+    if now == WeatherMenus.said then
+      return
+    end
+    WeatherMenus.said = now
+
+    local menus: table<BarMenu> = {
+      BarMenu.of("View", {
+        BarMenuItem.of("refresh", "Refresh", "ctrl+r"),
+      }),
+      BarMenu.of("Places", {
+        BarMenuItem.of("previous", "Previous Place", "ctrl+up", enabled: places.chosen > 1),
+        BarMenuItem.of("next", "Next Place", "ctrl+down", enabled: places.chosen < #places.list),
+        BarMenuItem.of("remove", "Remove Place", "ctrl+backspace", enabled: not here),
+      }),
+    }
+    WmApp.menus(menus, fn(id: string)
+      WmApp.pressKeys(menus, id)
+    end)
+  end
+end
