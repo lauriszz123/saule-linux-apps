@@ -222,8 +222,8 @@ export class FilePanel extends View
       key: "name"
     )
     return HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-      show(label)
-      field.expanded()
+      label.accessibilityHidden()
+      field.accessibilityLabel("Save As").expanded()
     end
   end
 
@@ -232,9 +232,10 @@ export class FilePanel extends View
     local up = FilePanel.link("‹", fn()
       state.go(Folder.parent(state.folder))
       refresh()
-    end, 18.0)
-    local title = Text(Places.title(state.folder)).font(14.0)
-    local parts: table<View> = {up, title.foregroundStyle(SystemLook.text), Spacer()}
+    end, 18.0, named: "Enclosing Folder")
+    local title = Text(Places.title(state.folder)).font(14.0).foregroundStyle(SystemLook.text)
+      .accessibility(role: AccessRole.Heading, label: Places.title(state.folder), level: 2)
+    local parts: table<View> = {up, title, Spacer()}
     for place in Places.favourites() do
       local path = place.path
       Table.insert(parts, FilePanel.link(place.title, fn()
@@ -249,10 +250,13 @@ export class FilePanel extends View
     )
   end
 
-  static fn link(title: string, action: Action, size: float) -> View
+  -- A word that goes somewhere when clicked, read out as a button
+  -- called `named`, or its own word.
+  static fn link(title: string, action: Action, size: float, named: string? = nil) -> View
     local label = Text(title).font(size).foregroundStyle(SystemLook.dimText)
     local inset = EdgeInsets.symmetric(horizontal: 4.0, vertical: 1.0)
     return GestureArea(child: label.padding(insets: inset), onTap: action)
+      .accessibility(role: AccessRole.Button, label: named ?? title)
   end
 
   -- A row's height: its picture, and the room above and below it.
@@ -287,7 +291,7 @@ export class FilePanel extends View
         key: state.folder
       )
     end
-    return well.frame(height: FilePanel.listHeight).background(
+    return well.accessibility(role: AccessRole.List, label: "Files").frame(height: FilePanel.listHeight).background(
       SystemLook.well,
       SystemLook.corner(8.0)
     )
@@ -324,6 +328,11 @@ export class FilePanel extends View
       end
       refresh()
     end
+    -- Read as its name, a folder or not, and when it was changed.
+    local said = Said.date(entry.modified)
+    if entry.folder then
+      said = "Folder, " .. said
+    end
     return GestureArea(
       child: row.padding(insets: inset).background(fill, SystemLook.corner(5.0)),
       onTapDown: choose,
@@ -331,7 +340,7 @@ export class FilePanel extends View
         state.chosen = entry.path
         finish()
       end
-    )
+    ).accessibility(role: AccessRole.ListItem, label: entry.name, value: said, selected: entry.path == state.chosen)
   end
 
   static fn foot(state: PanelState, finish: Action, cancel: Action) -> View

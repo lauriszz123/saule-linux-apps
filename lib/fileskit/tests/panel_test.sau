@@ -1,0 +1,134 @@
+from uikit import *
+from FilePanel import FilePanel, PanelState
+from Places import Places
+
+-- A window with the panel in it while it is up, and what it answered.
+class Host extends View
+  state: PanelState
+  static answers: table<string> = {}
+  static cancelled: integer = 0
+
+  fn init(state: PanelState)
+    self.super(nil)
+    self.state = state
+  end
+
+  fn body(context: BuildContext) -> View
+    local revision = context.state("revision", 0)
+    local refresh = fn()
+      revision.set(revision.int(0) + 1)
+    end
+    if not self.state.shown then
+      return Text("Closed")
+    end
+    return FilePanel(self.state, fn(path: string)
+      Table.insert(Host.answers, path)
+    end, fn()
+      Host.cancelled += 1
+    end, refresh)
+  end
+end
+
+describe "The file panel" do
+  local home = ""
+  local state: PanelState? = nil
+  local t: Tester? = nil
+
+  local write = fn(path: string) -> nil
+    local file = Io.open(path, IoMode.Write)!
+    file.write("x")
+    file.close()
+  end
+
+  before do
+    home = Fake.home()
+    Os.mkdir(home .. "/Documents/Letters", true)
+    write(home .. "/Documents/Notes.txt")
+    write(home .. "/Documents/Letters/To Anna.txt")
+    Host.answers = {}
+    Host.cancelled = 0
+    state = PanelState()
+  end
+
+  after do
+    t!.close()
+  end
+
+  local open = fn() -> nil
+    t = Tester(Host(state!), width: 640, height: 460)
+  end
+
+  test "lists a folder, folders first, each read out" do
+    state!.askOpen(home .. "/Documents")
+    open()
+    expect(t!.has("Documents", AccessRole.Heading)).toBeTrue()
+    local list = t!.find("Files", AccessRole.List)
+    local first = list.children[1]!.semantics
+    expect(first.label).toBe("Letters")
+    expect(String.starts(first.value ?? "", "Folder, ")).toBeTrue()
+    expect(list.children[2]!.semantics.label).toBe("Notes.txt")
+  end
+
+  test "opens the file chosen" do
+    state!.askOpen(home .. "/Documents")
+    open()
+    expect(t!.find("Open", AccessRole.Button).semantics.disabled).toBe(true)
+    t!.tap("Notes.txt", AccessRole.ListItem)
+    expect(t!.find("Notes.txt", AccessRole.ListItem).semantics.selected).toBe(true)
+    t!.tap("Open", AccessRole.Button)
+    expect(Host.answers).toEqual({home .. "/Documents/Notes.txt"})
+    expect(t!.has("Closed")).toBeTrue()
+  end
+
+  test "goes into a folder and back out" do
+    state!.askOpen(home .. "/Documents")
+    open()
+    t!.doubleTap("Letters", AccessRole.ListItem)
+    expect(t!.has("To Anna.txt", AccessRole.ListItem)).toBeTrue()
+    t!.tap("Enclosing Folder", AccessRole.Button)
+    expect(t!.has("Notes.txt", AccessRole.ListItem)).toBeTrue()
+  end
+
+  test "saves under the name typed, and not one with a slash" do
+    state!.askSave(home .. "/Documents", "Untitled.txt")
+    open()
+    expect(t!.find("Save As", AccessRole.TextField).semantics.value).toBe("Untitled.txt")
+    t!.press("ctrl+a")
+    t!.typeText("a/b")
+    t!.tap("Save", AccessRole.Button)
+    expect(t!.has("Enter a file name that does not contain a slash.")).toBeTrue()
+    expect(Host.answers).toHaveLength(0)
+    t!.tap("Save As", AccessRole.TextField)
+    t!.press("ctrl+a")
+    t!.typeText("Shopping.txt")
+    t!.press("return")
+    expect(Host.answers).toEqual({home .. "/Documents/Shopping.txt"})
+  end
+
+  test "saving over a file takes its name" do
+    state!.askSave(home .. "/Documents", "Untitled.txt")
+    open()
+    t!.tap("Notes.txt", AccessRole.ListItem)
+    expect(t!.find("Save As", AccessRole.TextField).semantics.value).toBe("Notes.txt")
+  end
+
+  test "opens a file clicked twice" do
+    state!.askOpen(home .. "/Documents")
+    open()
+    t!.doubleTap("Notes.txt", AccessRole.ListItem)
+    expect(Host.answers).toEqual({home .. "/Documents/Notes.txt"})
+  end
+
+  test "answers nothing when cancelled" do
+    state!.askOpen(home .. "/Documents")
+    open()
+    t!.tap("Cancel", AccessRole.Button)
+    expect(Host.cancelled).toBe(1)
+    expect(Host.answers).toHaveLength(0)
+  end
+
+  test "a folder that cannot be read shows the home" do
+    state!.askOpen(home .. "/No such folder")
+    expect(state!.folder).toBe(Places.home())
+  end
+end
