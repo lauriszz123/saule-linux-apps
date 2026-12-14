@@ -1,0 +1,22 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Session
+from views import TerminalView
+
+-- The window on a computer, a tablet and a phone, upright and on its side.
+describe "Terminal on every device" do
+  before do
+    FakeWm.install()
+    Fake.home()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "fits" do
+    expect(Tester.everywhere(fn() -> View
+      return TerminalView(Session(Os.getenv("HOME") ?? "/"))
+    end)).toEqual({})
+  end
+end

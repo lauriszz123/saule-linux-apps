@@ -104,6 +104,11 @@ export class AddressField extends View
     if secure then
       room -= Look.textSize + 5.0
     end
+    -- An empty tab's words, where all of them do not fit: "Search", as
+    -- Safari's narrow field says.
+    if tab.blank() and said == "Search or enter website name" and TextStyle(ink, Look.textSize).measure(said).width > room then
+      said = "Search"
+    end
     said = TextStyle(ink, Look.textSize).truncated(said, room)
 
     local middle = HStack(alignment: StackAlignment.Center, spacing: 5.0) do
@@ -114,7 +119,7 @@ export class AddressField extends View
       Text(said).font(Look.textSize).foregroundStyle(ink).lineLimit(1)
       Spacer()
     end
-    local middleTap = GestureArea(child: middle, onTap: fn()
+    local middleTap = GestureArea(child: middle.frame(height: Look.fieldHeight), onTap: fn()
       browser.edit()
       AddressField.node.requestFocus()
     end).accessibility(role: AccessRole.TextField, label: "Address", value: said)

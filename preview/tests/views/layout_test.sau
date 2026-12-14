@@ -1,0 +1,23 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Document
+from views import PreviewWindow
+
+-- The window, with nothing open, on a computer, a tablet and a phone,
+-- upright and on its side.
+describe "Preview on every device" do
+  before do
+    FakeWm.install()
+    Fake.home()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "fits" do
+    expect(Tester.everywhere(fn() -> View
+      return PreviewWindow(Document())
+    end)).toEqual({})
+  end
+end

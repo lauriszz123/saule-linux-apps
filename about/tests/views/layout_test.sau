@@ -1,0 +1,38 @@
+from uikit import *
+from "wmapi" import FakeWm, SystemInfo, WmSettings
+from AboutView import AboutView
+from SystemWatch import SystemWatch
+
+-- The window on a computer, a tablet and a phone, upright and on its side.
+describe "About on every device" do
+  local service: WmSettings? = nil
+
+  before do
+    FakeWm.install()
+    local info = SystemInfo()
+    info.host = "saule"
+    info.saule = "26.39"
+    info.machine = "Acer Iconia W1-810"
+    info.processor = "Intel(R) Atom(TM) CPU Z2760 @ 1.80GHz"
+    info.cores = 2
+    info.graphics = "Intel Graphics Media Accelerator"
+    info.memory = 2000000
+    info.storage = "32 GB flash · 11.2 GB available"
+    info.kernel = "6.18.64-saule"
+    info.screenWidth = 800
+    info.screenHeight = 1280
+    info.wm = "0.1.0"
+    service = Mock.of(WmSettings)
+    Mock.stub(service!, "about", info)
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "fits" do
+    expect(Tester.everywhere(fn() -> View
+      return AboutView(SystemWatch(service!))
+    end)).toEqual({})
+  end
+end

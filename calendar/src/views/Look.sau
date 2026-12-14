@@ -13,6 +13,11 @@ export class Look
   -- On a tablet (uikit's `Touch`), sized for a finger: the type is larger
   -- by itself there, and the bars round it are taller.
   static barHeight: float = Sizes.bar()
+
+  -- The sizes again for the form it runs in (uikit's `Touch`).
+  static fn fit() -> nil
+    Look.barHeight = Sizes.bar()
+  end
   -- How wide the day's events are beside the month, and how tall under
   -- it in a window too narrow to have them beside.
   static fn sideWidth() -> float

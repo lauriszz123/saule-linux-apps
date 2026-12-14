@@ -1,0 +1,34 @@
+from uikit import *
+from "wmapi" import FakeWm, WmSettings, MachineInfo
+from model import SystemSettings
+from views import BackLink, ReportRow, Sidebar
+from SettingsWindow import SettingsWindow
+from theme import Style
+from support.Service import service, laptop
+
+-- Each pane on a computer, a tablet and a phone, upright and on its side.
+describe "Settings on every device" do
+  local fake: WmSettings? = nil
+
+  before do
+    SettingsWindow.wanted = 0
+    BackLink.within = false
+    ReportRow.pressed = 0
+    FakeWm.install()
+    fake = service(laptop())
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  for i, pane in Sidebar.every() do
+    test "${pane.title()} fits" do
+      expect(Tester.everywhere(fn() -> View
+        -- Its sizes for the device, as the app takes them as it starts.
+        Style.follow()
+        return SettingsWindow(SystemSettings(fake!), first: i)
+      end)).toEqual({})
+    end
+  end
+end

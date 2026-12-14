@@ -1,0 +1,21 @@
+from uikit import *
+from "wmapi" import FakeWm
+from Calculator import Calculator
+from CalculatorView import CalculatorView
+
+-- The window on a computer, a tablet and a phone, upright and on its side.
+describe "Calculator on every device" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "fits" do
+    expect(Tester.everywhere(fn() -> View
+      return CalculatorView(Calculator())
+    end)).toEqual({})
+  end
+end

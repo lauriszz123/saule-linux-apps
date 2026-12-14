@@ -13,7 +13,13 @@ export class HourlyCard extends View
   forecast: Forecast
 
   -- How high the row of hours is.
-  static high: float = 90.0
+  -- How high the strip of hours is: a column's lines as large as they
+  -- are drawn (a tablet's larger), and room under them for the strip's
+  -- scroll bar.
+  static fn high() -> float
+    local lines = WeatherLook.text(13.0).lineHeight() + WeatherLook.text(10.0).lineHeight() + WeatherLook.text(15.0).lineHeight()
+    return lines + 26.0 + 12.0 + 10.0
+  end
 
   fn init(forecast: Forecast, key: string? = nil)
     self.super(key ?? "hourly")
@@ -28,7 +34,7 @@ export class HourlyCard extends View
     local strip = ScrollView(
       child: HStack(spacing: 4.0, children: columns),
       axis: ScrollAxis.Horizontal
-    ).frame(height: HourlyCard.high)
+    ).frame(height: HourlyCard.high())
     local content = VStack(alignment: StackAlignment.Fill, spacing: 10.0) do
       Text(HourlyCard.summary(self.forecast), style: WeatherLook.text(13.0, 500))
       Frame(height: 1.0).background(WeatherLook.faint)
@@ -50,9 +56,11 @@ export class HourlyCard extends View
       icon = WeatherIcon(Sky.Clear, false, 26.0)
     end
     -- The chance of rain, under the sky, where it is worth saying.
-    local chance: View = Frame(height: 12.0)
+    -- As high as its line, which a tablet draws larger.
+    local style = WeatherLook.text(10.0, 700, WeatherLook.rainBlue)
+    local chance: View = Frame(height: style.lineHeight())
     if moment.rainChance >= 30 and moment.sky.wet() then
-      chance = Text("${moment.rainChance}%", style: WeatherLook.text(10.0, 700, WeatherLook.rainBlue)).frame(height: 12.0)
+      chance = Text("${moment.rainChance}%", style: style).frame(height: style.lineHeight())
     end
     local weight = 500
     if label == "Now" then

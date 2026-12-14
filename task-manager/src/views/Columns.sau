@@ -7,8 +7,9 @@ from Said import Said
 
 -- One column: what it is called at its head, how wide it is (0: what
 -- is left), which side its figures keep to, and whether it is the one
--- the row is known by, in full ink. Its width grows with the text
--- chosen, so that its figures still fit.
+-- the row is known by, in full ink. Its width grows with the text, as
+-- chosen and as a tablet or phone draws it larger, so that its heading
+-- and figures still fit.
 export class Column
   name: string
   title: string
@@ -25,7 +26,7 @@ export class Column
   )
     self.name = name
     self.title = title
-    self.width = width * Sizes.grown()
+    self.width = width * Math.max(Touch.text(), Sizes.grown())
     self.right = right
     self.strong = strong
   end

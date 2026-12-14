@@ -25,6 +25,7 @@ export class Type
   static largest: float = 26.0
 
   static local loadedSize: float = 0.0
+  static local madeFor: integer = -1
 
   static fn settingsPath() -> string
     local home = Os.getenv("HOME") ?? "."
@@ -133,7 +134,8 @@ export class Type
   -- The face, at the screen's density as it is now.
   static fn face() -> Font
     local scale = Display.scale()
-    if Type.font != nil and Type.loadedFor == scale and Type.loadedSize == Type.size and Type.loadedFace == Type.chosen then
+    -- Made for this window (`Display.window`): a font is the window's.
+    if Type.font != nil and Type.loadedFor == scale and Type.loadedSize == Type.size and Type.loadedFace == Type.chosen and Type.madeFor == Display.window then
       return Type.font!
     end
     local physical = Type.size * scale
@@ -166,6 +168,7 @@ export class Type
     Type.font = loaded
     Type.loadedFor = scale
     Type.loadedSize = Type.size
+    Type.madeFor = Display.window
     Type.loadedFace = Type.chosen
     Type.cellWidth = Math.max(loaded!.getWidth("M"), 1.0)
     Type.cellHeight = Math.max(loaded!.getHeight(), 1.0)

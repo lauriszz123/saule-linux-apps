@@ -293,7 +293,7 @@ export class StoreView extends View
     -- Read as the app's name and what it is, then its button.
     local words = VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
       Text(name).role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(1).accessibilityHidden()
-      Text(what).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(1).accessibilityHidden()
+      Text(what).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(2).accessibilityHidden()
     end.accessibility(role: AccessRole.Text, label: name, value: what)
     local row = HStack(alignment: StackAlignment.Center, spacing: 12.0, key: key) do
       StoreView.tile(name, Style.icon)
@@ -334,7 +334,9 @@ export class StoreView extends View
     end
     local words = Text(label).role(TextRole.Body).foregroundStyle(colour)
     local shown = words.padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 5.0)).background(SystemLook.button, 14.0)
-    return Accessible(Semantics(role: AccessRole.Button, label: label, disabled: dim), GestureArea(child: shown, onTap: onTap))
+    -- The pill as an iPhone's is, pressed over a finger's height round it.
+    local reach = shown.padding(insets: EdgeInsets.symmetric(horizontal: 0.0, vertical: Touch.pick(0.0, 4.0)))
+    return Accessible(Semantics(role: AccessRole.Button, label: label, disabled: dim), GestureArea(child: reach, onTap: onTap))
   end
 
   static fn wideButton(label: string, colour: Color, onTap: Action) -> View

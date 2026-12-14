@@ -1,0 +1,31 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Tabs
+from views import EditorWindow, Look
+from support.Files import home, write
+
+-- The window on a computer, a tablet and a phone, upright and on its side.
+describe "Editor on every device" do
+  local tabs: Tabs? = nil
+
+  before do
+    FakeWm.install()
+    local docs = home() .. "/Documents"
+    write(docs .. "/notes.txt", "apple\nbanana apple\nA line long enough to run past the edge of a phone held upright, to see that it wraps or scrolls.\n")
+    write(docs .. "/shopping list for the weekend.txt", "bread\n")
+    tabs = Tabs()
+    tabs!.open(docs .. "/notes.txt")
+    tabs!.open(docs .. "/shopping list for the weekend.txt")
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "fits" do
+    expect(Tester.everywhere(fn() -> View
+      Look.fit()
+      return EditorWindow(tabs!)
+    end, allow: {"shopping list for the weekend.txt", "/"})).toEqual({})
+  end
+end

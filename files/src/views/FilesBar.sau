@@ -146,7 +146,7 @@ export class FilesBar extends View
     end
     -- On a tablet: the sidebar's button where it comes over the folder,
     -- and the folder's menu (a computer's right click) at the end.
-    local glyph = Look.buttonSize + 13.0
+    local glyph = Math.max(Look.buttonSize + 13.0, Touch.pick(0.0, 40.0))
     local sidebar = GestureArea(
       child: ToolGlyph("sidebar", SystemLook.link).frame(width: glyph, height: glyph),
       onTap: fn()
@@ -198,7 +198,7 @@ export class FilesBar extends View
         show(action)
       end
       if wide and not browser.selecting then
-        search.frame(width: searchWidth, height: Look.buttonSize + 14.0)
+        search.frame(width: searchWidth, height: Math.max(Look.buttonSize + 14.0, Touch.pick(0.0, 36.0)))
       end
       if Look.tablet then
         show(select)
@@ -211,13 +211,20 @@ export class FilesBar extends View
 
   -- How many of the way's last steps fit: fewer in a narrow window.
   static fn stepsShown(width: float) -> integer
-    if width > 0.0 and width < Look.wide(400.0) then
+    -- As large as the text is drawn (a tablet's is larger), and on a
+    -- tablet with the sidebar's and the menu's buttons beside it.
+    local grown = Math.max(Touch.text(), Sizes.grown())
+    local room = width
+    if Look.tablet then
+      room -= 100.0 * grown
+    end
+    if width > 0.0 and room < 400.0 * grown then
       return 1
     end
-    if width > 0.0 and width < Look.wide(520.0) then
+    if width > 0.0 and room < 520.0 * grown then
       return 2
     end
-    if width > 0.0 and width < Look.wide(640.0) then
+    if width > 0.0 and room < 640.0 * grown then
       return 3
     end
     return 6
@@ -254,7 +261,9 @@ export class FilesBar extends View
           refresh()
         end
         local name = Text(step.title).font(size).foregroundStyle(SystemLook.dimText).lineLimit(1)
-        Table.insert(parts, GestureArea(child: name, onTap: go).accessibility(role: AccessRole.Button, label: step.title))
+        -- A finger's height to tap on a tablet, the text as it is.
+        local reach = Align(alignment: Alignment.center(), child: name, fit: true).frame(minHeight: Touch.pick(0.0, 40.0))
+        Table.insert(parts, GestureArea(child: reach, onTap: go).accessibility(role: AccessRole.Button, label: step.title))
       end
     end
     Table.insert(parts, Spacer())

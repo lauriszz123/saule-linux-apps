@@ -13,13 +13,30 @@ export class PlaceList extends View
   weather: Weather
   -- What to do once the places or the one shown change.
   changed: Action
+  -- What to do once a place is chosen to be shown: on a narrow screen,
+  -- where the list is a page of its own, its forecast shown in its place.
+  chosen: Action?
+  -- How wide it is: the sidebar's width, or the window's.
+  wide: float
 
   static width: float = 250.0
 
-  fn init(weather: Weather, changed: Action, key: string? = nil)
+  fn init(weather: Weather, changed: Action, chosen: Action? = nil, wide: float = PlaceList.width, key: string? = nil)
     self.super(key ?? "places")
     self.weather = weather
     self.changed = changed
+    self.chosen = chosen
+    self.wide = wide
+  end
+
+  -- A place chosen: shown, and the page turned to it where the list is
+  -- a page.
+  local fn picked() -> nil
+    self.changed()
+    if self.chosen != nil then
+      local go: Action = self.chosen!
+      go()
+    end
   end
 
   fn body(context: BuildContext) -> View
@@ -31,7 +48,7 @@ export class PlaceList extends View
         weather.search(text)
         changed()
       end,
-      width: PlaceList.width - 20.0,
+      width: self.wide - 20.0,
       placeholder: "Search for a city",
       key: "search"
     )
@@ -39,7 +56,7 @@ export class PlaceList extends View
       match e.key
         case "return" when #weather.found > 0 then
           weather.pick(weather.found[1])
-          changed()
+          self.picked()
           return true
         case "escape" when weather.query != "" then
           weather.search("")
@@ -74,7 +91,7 @@ export class PlaceList extends View
     for place in weather.found do
       Table.insert(rows, SourceRow(place.name, fn()
         weather.pick(place)
-        changed()
+        self.picked()
       end, trailing: Text(place.whereabouts(), style: TextStyle(color: SystemLook.dimText, size: 11.0), maxLines: 1)))
     end
     if weather.searching then
@@ -157,7 +174,7 @@ export class PlaceList extends View
     return ContextMenu(
       Pressable(shown, onTap: fn()
         weather.places.choose(index)
-        changed()
+        self.picked()
       end, shrink: 0.97, radius: 12.0),
       items: menu
     ).accessibility(

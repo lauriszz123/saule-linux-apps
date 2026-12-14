@@ -1,0 +1,27 @@
+from uikit import *
+from "wmapi" import FakeWm, WmSettings
+from Store import Store
+from StoreView import StoreView
+from Style import Style
+from support.Service import service
+
+-- The window on a computer, a tablet and a phone, upright and on its side.
+describe "App Store on every device" do
+  local wm: WmSettings? = nil
+
+  before do
+    FakeWm.install()
+    wm = service()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "fits" do
+    expect(Tester.everywhere(fn() -> View
+      Style.fit()
+      return StoreView(Store("", wm!))
+    end)).toEqual({})
+  end
+end

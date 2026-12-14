@@ -1,0 +1,29 @@
+from uikit import *
+from "wmapi" import FakeWm
+from ClockWindow import ClockWindow
+from Stopwatch import Stopwatch
+from Countdown import Countdown
+
+-- Each tab on a computer, a tablet and a phone, upright and on its side.
+describe "Clock on every device" do
+  before do
+    Fake.clock(1765700000)
+    ClockWindow.stopwatch = Stopwatch()
+    ClockWindow.countdown = Countdown(300)
+    FakeWm.install()
+  end
+
+  after do
+    ClockWindow.tab = "clock"
+    FakeWm.remove()
+  end
+
+  for tab in {"clock", "stopwatch", "timer"} do
+    test "the ${tab} fits" do
+      ClockWindow.tab = tab
+      expect(Tester.everywhere(fn() -> View
+        return ClockWindow()
+      end)).toEqual({})
+    end
+  end
+end

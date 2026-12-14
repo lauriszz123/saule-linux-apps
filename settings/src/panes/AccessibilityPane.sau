@@ -32,6 +32,17 @@ export class AccessibilityPane extends View
     return best
   end
 
+  -- As wide as the widest step is drawn, so that the slider does not
+  -- move as it changes.
+  static fn percentWidth(steps: table<float>) -> float
+    local style = TextStyle(size: TextRole.Callout.size())
+    local widest = 0.0
+    for step in steps do
+      widest = Math.max(widest, style.measure(AccessibilityPane.percent(step)).width)
+    end
+    return (Math.ceil(widest) as float) + 2.0
+  end
+
   -- A step as it is read: "115%".
   static fn percent(share: float) -> string
     return tostring(Math.floor(share * 100.0 + 0.5)) .. "%"
@@ -81,7 +92,7 @@ export class AccessibilityPane extends View
       small,
       slider,
       large,
-      said.frame(width: 40.0),
+      said.frame(width: AccessibilityPane.percentWidth(steps)),
     })
 
     local transparencyNote = "Reduce transparency makes the menu bar, the Dock, menus and windows' glass solid, which is also faster on slower computers."

@@ -32,6 +32,8 @@ export class WallpaperTile extends View
 
   -- The pictures drawn so far, by name and size.
   static local drawn: table<string, Canvas> = {}
+  -- The window they were drawn for.
+  static local madeFor: integer = -1
 
   -- How often an animated one is drawn again, a second; when it last
   -- was, and the time it was drawn as.
@@ -123,6 +125,14 @@ export class WallpaperTile extends View
   -- now; an animated one drawn as it is now. Nil when it has never been
   -- drawn and another was first drawn this frame already.
   static fn picture(preset: Preset, w: integer, h: integer) -> Canvas?
+    -- Kept for the window they were drawn for (`Display.window`): a new
+    -- window has none of them.
+    if WallpaperTile.madeFor != Display.window then
+      WallpaperTile.madeFor = Display.window
+      WallpaperTile.drawn = {}
+      WallpaperTile.small = {}
+      WallpaperTile.drawnAs = {}
+    end
     local key = preset.name .. ":" .. tostring(w) .. "x" .. tostring(h)
     local kept: Canvas? = WallpaperTile.drawn[key]
     local moves = WallpaperArt.moves(preset.name)

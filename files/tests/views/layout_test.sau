@@ -1,0 +1,37 @@
+from uikit import *
+from "wmapi" import FakeWm, DeviceForm
+from model import Browser
+from views import FilesWindow, Look
+
+-- A folder of files on a computer, a tablet and a phone, upright and on
+-- its side.
+describe "Files on every device" do
+  local home: string = ""
+
+  before do
+    FakeWm.install()
+    home = Fake.home()
+    for folder in {"Documents", "Downloads", "Pictures"} do
+      Os.mkdir(home .. "/" .. folder)
+    end
+    for name in {"notes.txt", "A report with a long name for the end of the year.pdf", "photo.png"} do
+      local file = Io.open(home .. "/Documents/" .. name, IoMode.Write)!
+      file.write("some words")
+      file.close()
+    end
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "a folder fits" do
+    expect(Tester.everywhere(fn() -> View
+      Look.fit()
+      if DeviceForm.tablet() then
+        Look.useTablet()
+      end
+      return FilesWindow(Browser(home .. "/Documents"))
+    end, allow: {"A report with a long name"})).toEqual({})
+  end
+end

@@ -59,6 +59,7 @@ export class Style
     Style.sidebarWidth = Touch.pick(204.0, 216.0) * grown
     Style.narrowBelow = Touch.pick(560.0, 600.0) * grown
     Style.sidebarIcon = Touch.pick(20.0, 29.0) * grown
+    Style.sidebarRowPad = Touch.pick(5.0, 7.0)
     Style.rowHeight = Sizes.formRow()
   end
 end

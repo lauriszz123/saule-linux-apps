@@ -1,0 +1,28 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Listing, Monitor
+from views import TaskWindow
+
+-- What is running (a fixed sample, from a stand-in for saule-tasks) on a
+-- computer, a tablet and a phone, upright and on its side.
+describe "Task Manager on every device" do
+  before do
+    FakeWm.install()
+    Os.setenv("SAULE_TASKS", "${Os.getenv("SAULE_TEST_ROOT") ?? "."}/tests/fixtures/tasks.sh")
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "fits" do
+    expect(Tester.everywhere(fn() -> View
+      local monitor = Monitor()
+      monitor.start()
+      local began = Os.clock()
+      while not monitor.poll() and Os.clock() - began < 3.0 do
+      end
+      return TaskWindow(monitor, Listing())
+    end, allow: {"Web Content Process With A Long Name"})).toEqual({})
+  end
+end

@@ -1,0 +1,29 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Events, Showing
+from views import CalendarWindow, Look
+
+-- The window on a computer, a tablet and a phone, upright and on its side.
+describe "Calendar on every device" do
+  local events: Events? = nil
+
+  before do
+    Fake.clock(1797066000)
+    FakeWm.install()
+    events = Events(Fake.home() .. "/calendar.tsv")
+    events!.add(Date.today(), 9 * 60, "Dentist")
+    events!.add(Date.today(), -1, "Holiday")
+    events!.add(Date.today().addDays(2), 14 * 60 + 30, "Meeting with the team about next year's plans")
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "fits" do
+    expect(Tester.everywhere(fn() -> View
+      Look.fit()
+      return CalendarWindow(events!, Showing())
+    end)).toEqual({})
+  end
+end

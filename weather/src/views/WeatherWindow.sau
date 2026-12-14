@@ -23,6 +23,10 @@ export class WeatherWindow extends View
 
   -- Wide enough for the ten days beside the tiles, beside the sidebar.
   static wideFrom: float = 1100.0
+  -- Wide enough for the sidebar beside a forecast: narrower (a phone, a
+  -- tablet upright), the forecast has the window and the places are a
+  -- page of their own, as on an iPhone.
+  static sideFrom: float = 760.0
   -- How long between builds for the clocks, in seconds.
   static every: float = 30.0
 
@@ -41,6 +45,11 @@ export class WeatherWindow extends View
     local wide = el.size.width >= WeatherWindow.wideFrom
     if el.size.width > 0.0 and wide != ((bag.wide as boolean?) ?? false) then
       bag.wide = wide
+      rebuild = true
+    end
+    local side = el.size.width >= WeatherWindow.sideFrom
+    if el.size.width > 0.0 and side != ((bag.side as boolean?) ?? true) then
+      bag.side = side
       rebuild = true
     end
     local waited = ((bag.waited as float?) ?? 0.0) + dt
@@ -62,10 +71,24 @@ export class WeatherWindow extends View
     end
     WeatherMenus.give(weather)
     local wide = (context.data().scratch.wide as boolean?) ?? (Display.width() >= WeatherWindow.wideFrom)
+    local side = (context.data().scratch.side as boolean?) ?? (Display.width() >= WeatherWindow.sideFrom)
+    local listing = context.state("listing", false)
 
-    local layout = HStack(alignment: StackAlignment.Fill) do
+    local layout: View = HStack(alignment: StackAlignment.Fill) do
       PlaceList(weather, changed).frame(width: PlaceList.width)
       self.page(wide).expanded()
+    end
+    if not side and listing.flag(false) then
+      layout = PlaceList(weather, changed, chosen: fn()
+        listing.set(false)
+      end, wide: Display.width(), key: "places page")
+    elseif not side then
+      layout = ZStack(children: {
+        self.page(false),
+        Positioned(left: 12.0, top: TitleStrip.clearance() + 10.0, child: WeatherWindow.placesButton(fn()
+          listing.set(true)
+        end)),
+      })
     end
     return KeyboardListener(child: layout, onKeyDown: fn(e: KeyEvent) -> boolean
       local taken = WeatherWindow.key(weather, e)
@@ -118,6 +141,15 @@ export class WeatherWindow extends View
       Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, height: clearance, child: StripGrip()))
     end
     return SkyView(colours, ZStack(children: layers))
+  end
+
+  -- On a narrow screen, over the forecast's corner: the places.
+  static fn placesButton(open: Action) -> View
+    -- On a glass circle, to be seen over any sky.
+    local size = Touch.pick(32.0, 44.0)
+    return IconButton(Icons.list, onPressed: open, size: size * 0.55, tooltip: "Places")
+      .frame(width: size, height: size)
+      .background(WeatherLook.faint, radius: size / 2.0)
   end
 
   -- No place yet: where the computer is is not known, and none was added.

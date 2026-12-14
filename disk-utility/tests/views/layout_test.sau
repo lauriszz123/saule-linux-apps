@@ -1,0 +1,23 @@
+from uikit import *
+from "wmapi" import FakeWm
+from DiskWindow import DiskWindow
+from support.System import system, netbook
+
+-- The window on a computer, a tablet and a phone, upright and on its side.
+describe "Disk Utility on every device" do
+  before do
+    system()
+    netbook()
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "fits" do
+    expect(Tester.everywhere(fn() -> View
+      return DiskWindow()
+    end)).toEqual({})
+  end
+end

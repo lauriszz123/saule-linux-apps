@@ -46,6 +46,7 @@ export class Look
   -- Worked out again as the look changes: bars, rows, the sidebar and
   -- the pictures grow with Accessibility's Text size, as the text does.
   static fn fit() -> nil
+    Look.buttonSize = TextRole.Callout.size()
     Look.barHeight = Sizes.bar()
     Look.footHeight = Sizes.foot()
     Look.rowHeight = Sizes.row()

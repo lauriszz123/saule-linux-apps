@@ -1,0 +1,25 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Browser
+from views import BrowserWindow, Look
+
+-- The window, with a new tab, on a computer, a tablet and a phone,
+-- upright and on its side.
+describe "Web on every device" do
+  before do
+    FakeWm.install()
+    Fake.home()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "fits" do
+    expect(Tester.everywhere(fn() -> View
+      -- Its sizes for the device, as the app takes them as it starts.
+      Look.follow()
+      return BrowserWindow(Browser())
+    end)).toEqual({})
+  end
+end

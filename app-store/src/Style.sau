@@ -14,5 +14,13 @@ export class Style
   -- (`SystemLook.listen`, in `main`).
   static fn follow() -> nil
     Style.radius = SystemLook.corner(10.0)
+    Style.fit()
+  end
+
+  -- The sizes for the form it runs in (uikit's `Touch`): a finger's on a
+  -- tablet or a phone.
+  static fn fit() -> nil
+    Style.rowHeight = Touch.pick(52.0, 60.0)
+    Style.icon = Touch.pick(36.0, 44.0)
   end
 end

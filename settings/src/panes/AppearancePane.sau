@@ -32,6 +32,11 @@ export class AppearancePane extends View
     self.changed = changed
   end
 
+  -- How large an accent's swatch is: a finger's size on a tablet.
+  static fn swatch() -> float
+    return Touch.pick(22.0, 32.0)
+  end
+
   fn body(context: BuildContext) -> View
     local options = self.settings.options
     local changed = self.changed
@@ -49,12 +54,12 @@ export class AppearancePane extends View
         options.accent = preset.name
         changed()
       end
-      local sized = swatch.frame(width: 22.0, height: 22.0)
+      local sized = swatch.frame(width: AppearancePane.swatch(), height: AppearancePane.swatch())
       Table.insert(swatches, GestureArea(child: sized, onTap: pick))
     end
     -- The wheel opens the colour panel, as a Mac's colour well does: a
     -- colour chosen there is the accent.
-    local wheel = Swatch(Style.colour(current.colours[1]), custom, wheel: true).frame(width: 22.0, height: 22.0)
+    local wheel = Swatch(Style.colour(current.colours[1]), custom, wheel: true).frame(width: AppearancePane.swatch(), height: AppearancePane.swatch())
     Table.insert(swatches, ColorWell(value: Style.colour(current.colours[1]), child: wheel, onChanged: fn(c: Color)
       options.accent = Presets.custom(c.r, c.g, c.b)
       changed()

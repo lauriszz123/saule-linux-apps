@@ -1,0 +1,24 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Weather
+from views import WeatherWindow
+from support.Web import Web
+
+describe "Weather on every device" do
+  before do
+    Fake.home()
+    Fake.clock(1765700000)
+    Web.fake()
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "the forecast fits" do
+    expect(Tester.everywhere(fn() -> View
+      return WeatherWindow(Weather())
+    end)).toEqual({})
+  end
+end

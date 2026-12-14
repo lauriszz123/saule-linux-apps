@@ -56,13 +56,22 @@ export class SliderControl extends View
     )
     local said = String.format(self.format, self.value) .. self.unit
     local shown = Text(said).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
+    -- As wide as its widest number, as large as it is drawn (a tablet's
+    -- larger), and the width asked for at the least: it does not move
+    -- the slider as it changes.
+    local style = TextStyle(size: TextRole.Callout.size())
+    local widest = Math.max(
+      style.measure(String.format(self.format, self.min) .. self.unit).width,
+      style.measure(String.format(self.format, self.max) .. self.unit).width
+    )
+    local room = Math.max(self.said, (Math.ceil(widest) as float) + 2.0)
     -- As wide as the slider and its number, so it sits beside its label
     -- where there is room, as a row's control should.
     local fit = StackSize.Fit
     local centre = StackAlignment.Center
     return HStack(alignment: centre, spacing: 8.0, sizing: fit) do
       show(slider)
-      shown.frame(width: self.said)
+      shown.frame(width: room)
     end
   end
 end

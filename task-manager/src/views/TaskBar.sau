@@ -57,6 +57,12 @@ export class TaskBar extends View
     end
   end
 
+  -- How wide the six tabs are, with room at their sides: as their text
+  -- grows, so do they.
+  static fn tabsWide() -> float
+    return 390.0 * Math.max(Touch.text(), Sizes.grown())
+  end
+
   -- The ways of listing, in the order the pull-down has them.
   static fn scopes() -> table<Scope>
     return {Scope.Apps, Scope.All, Scope.Tree, Scope.Mine, Scope.System}
@@ -117,15 +123,21 @@ export class TaskBar extends View
 
     local narrow = listing.width > 0.0 and listing.width < Look.barNarrowBelow()
     if narrow then
+      -- A phone has not the width for all six: they scroll sideways.
+      local strip: View = tabs.centered()
+      if listing.width < TaskBar.tabsWide() then
+        strip = ScrollView(child: tabs.padding(insets: EdgeInsets.symmetric(horizontal: 8.0)), axis: ScrollAxis.Horizontal)
+      end
+      local stripped = strip.frame(height: Touch.pick(34.0, 48.0)).background(SystemLook.bar)
       local column = VStack(alignment: StackAlignment.Fill) do
         Toolbar(spacing: 6.0, rule: false) do
           show(quit)
           show(info)
           show(scope)
           Spacer()
-          search.frame(width: 140.0, height: 26.0)
+          search.frame(width: 140.0)
         end
-        tabs.centered().frame(height: 34.0).background(SystemLook.bar)
+        show(stripped)
       end
       return VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit) do
         show(column)
@@ -140,7 +152,7 @@ export class TaskBar extends View
       Spacer()
       show(tabs)
       Spacer()
-      search.frame(width: 160.0, height: 26.0)
+      search.frame(width: 160.0)
     end
   end
 end

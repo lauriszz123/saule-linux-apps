@@ -301,7 +301,7 @@ export class ClockWindow extends View
         Table.insert(
           choices,
           GestureArea(
-            child: label.padding(insets: inset).background(fill, SystemLook.corner(6.0)),
+            child: Align(alignment: Alignment.center(), child: label, fit: true).padding(insets: inset).frame(minHeight: Touch.pick(0.0, 36.0)).background(fill, SystemLook.corner(6.0)),
             onTap: fn()
               countdown.set(minutes * 60)
               refresh()
@@ -320,7 +320,7 @@ export class ClockWindow extends View
         local label = Text(sign).role(TextRole.Callout).foregroundStyle(SystemLook.text)
         local inset = EdgeInsets.symmetric(horizontal: 9.0, vertical: 5.0)
         return GestureArea(
-          child: label.padding(insets: inset).background(SystemLook.button, SystemLook.corner(6.0)),
+          child: Align(alignment: Alignment.center(), child: label, fit: true).padding(insets: inset).frame(minHeight: Touch.pick(0.0, 36.0)).background(SystemLook.button, SystemLook.corner(6.0)),
           onTap: fn()
             countdown.set(Math.max(countdown.length + by, 60))
             refresh()
