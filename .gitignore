@@ -1,0 +1,4 @@
+
+# Pictures a failed snapshot test leaves behind (`Tester.snapshot`).
+*.actual.png
+*.diff.png

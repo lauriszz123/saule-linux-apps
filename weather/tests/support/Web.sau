@@ -1,0 +1,52 @@
+-- The web services Weather asks, faked: `curl` answers each address with
+-- a reply kept in `tests/fixtures`, and counts what it was asked.
+
+export class Web
+  -- How many times each service was asked: "forecast", "air", "located",
+  -- "found".
+  static asked: table<string, integer> = {}
+  -- Set to an exit code to have every request fail, as offline.
+  static failing: integer = 0
+
+  static fn fake() -> nil
+    Web.asked = {}
+    Web.failing = 0
+    Fake.command("curl", fn(args: table<string>) -> (integer, string, string)
+      local address = args[#args] ?? ""
+      if Web.failing != 0 then
+        return Web.failing, "", "curl: (6) Could not resolve host"
+      end
+      local reply = Web.replyTo(address)
+      Web.asked[reply] = (Web.asked[reply] ?? 0) + 1
+      return 0, Web.fixture(reply), ""
+    end)
+  end
+
+  static fn count(service: string) -> integer
+    return Web.asked[service] ?? 0
+  end
+
+  static local fn replyTo(address: string) -> string
+    if String.contains(address, "air-quality") then
+      return "air"
+    elseif String.contains(address, "/v1/forecast") then
+      return "forecast"
+    elseif String.contains(address, "ipapi.co") then
+      return "located"
+    elseif String.contains(address, "geocoding") then
+      return "found"
+    end
+    throw Error("Weather asked an address the test does not know: " .. address)
+  end
+
+  static local fn fixture(name: string) -> string
+    local path = "${Os.getenv("SAULE_TEST_ROOT") ?? "."}/tests/fixtures/${name}.json"
+    local file = Io.open(path, IoMode.Read)
+    if file == nil then
+      throw Error("no fixture at " .. path)
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    return text
+  end
+end

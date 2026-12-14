@@ -1,0 +1,82 @@
+from model import Weather, Places
+from support.Web import Web
+
+describe "Weather" do
+  before do
+    Fake.home()
+    Fake.clock(1765700000)
+    Web.fake()
+  end
+
+  test "where the computer is comes first, with its forecast" do
+    local weather = Weather()
+    weather.tick()
+    weather.tick()
+    local here = weather.current()!
+    expect(here.name).toBe("Riga")
+    expect(here.here).toBeTrue()
+    local forecast = weather.forecastOf(here)!
+    expect(forecast.now.temperature).toBeNear(-3.5)
+    expect(forecast.air).toBe(21)
+    expect(#forecast.days).toBe(3)
+    expect(forecast.moments[1]!.label).toBe("Now")
+  end
+
+  test "offline, nothing is shown and nothing is said to be wrong" do
+    Web.failing = 6
+    local weather = Weather()
+    weather.tick()
+    expect(weather.current()).toBeNil()
+    expect(weather.problem).toBe("")
+  end
+
+  test "a forecast that fails says why" do
+    local weather = Weather()
+    weather.tick()
+    weather.tick()
+    Web.failing = 22
+    weather.refresh(force: true)
+    weather.tick()
+    expect(weather.problem).toBe("The weather service could not be reached.")
+  end
+
+  test "a forecast is asked for again once it is fifteen minutes old" do
+    local weather = Weather()
+    weather.tick()
+    weather.tick()
+    expect(Web.count("forecast")).toBe(1)
+    Fake.advance(10 * 60)
+    weather.tick()
+    expect(Web.count("forecast")).toBe(1)
+    Fake.advance(6 * 60)
+    weather.tick()
+    expect(Web.count("forecast")).toBe(2)
+  end
+
+  test "a city searched for and picked is kept between runs" do
+    local weather = Weather()
+    weather.tick()
+    weather.search("Tal")
+    weather.tick()
+    expect(#weather.found).toBe(2)
+    weather.pick(weather.found[1]!)
+    expect(weather.query).toBe("")
+
+    local again = Places.load()
+    expect(#again.list).toBe(2)
+    expect(again.list[2]!.name).toBe("Tallinn")
+  end
+
+  test "one letter is not searched for" do
+    local weather = Weather()
+    weather.search("T")
+    weather.tick()
+    expect(Web.count("found")).toBe(0)
+    expect(weather.searching).toBeFalse()
+  end
+
+  test "a city's name is written safely into the address" do
+    expect(Weather.escaped("São Paulo")).toBe("S%C3%A3o%20Paulo")
+    expect(Weather.escaped("a-b_c.d~e")).toBe("a-b_c.d~e")
+  end
+end

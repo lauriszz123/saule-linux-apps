@@ -1,0 +1,58 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Weather
+from views import WeatherWindow
+from support.Web import Web
+
+describe "The window" do
+  local wm: FakeWm? = nil
+  local t: Tester? = nil
+
+  before do
+    Fake.home()
+    Fake.clock(1765700000)
+    Web.fake()
+    wm = FakeWm.install()
+    t = Tester(WeatherWindow(Weather()), width: 1280, height: 800)
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "shows where the computer is, with its weather" do
+    expect(t!.has("My Location, -3°, Snow", AccessRole.Button)).toBeTrue()
+    expect(t!.has("Riga")).toBeTrue()
+    expect(t!.has("Snow will stop around 15:00. Wind gusts are up to 30 km/h.")).toBeTrue()
+  end
+
+  test "gives the bar its menus" do
+    expect(wm!.item("View", "Refresh").enabled).toBeTrue()
+    expect(wm!.item("Places", "Remove Place").enabled).toBeFalse()
+    expect(wm!.item("Places", "Next Place").enabled).toBeFalse()
+  end
+
+  test "View › Refresh asks for the forecast again" do
+    expect(Web.count("forecast")).toBe(1)
+    wm!.choose("View", "Refresh")
+    t!.settle()
+    expect(Web.count("forecast")).toBe(2)
+  end
+
+  test "a city searched for and picked is listed and shown" do
+    t!.tap("Search for a city")
+    t!.typeText("Tal")
+    expect(t!.findAll(nil, AccessRole.ListItem)).toHaveLength(2)
+    t!.press("return")
+    local places = t!.find("Places", AccessRole.List)
+    expect(places.children).toHaveLength(3)
+    expect(places.children[3]!.semantics.label ?? "").toContain("Tallinn")
+    expect(places.children[3]!.semantics.selected).toBe(true)
+    expect(wm!.item("Places", "Remove Place").enabled).toBeTrue()
+  end
+
+  test "looks as it did" do
+    t!.snapshot("riga")
+  end
+end
