@@ -1,0 +1,79 @@
+from Volumes import Disk, Volume, Volumes
+from support.System import system, say, netbook
+
+describe "The volumes" do
+  before do
+    system()
+  end
+
+  test "are read from the system's file, each under its disk" do
+    netbook()
+    local volumes = Volumes()
+    expect(volumes.read()).toBeTrue()
+    expect(volumes.disks).toHaveLength(2)
+    local stick = volumes.disks[2]!
+    expect(stick.title()).toBe("SanDisk Cruzer")
+    expect(stick.removable).toBeTrue()
+    expect(stick.volumes[1]!.name()).toBe("STICK")
+    expect(volumes.volume("sda1")?.name()).toBe("Saule Linux")
+    expect(volumes.volume("sdc1")).toBeNil()
+  end
+
+  test "are read again only when the file changed" do
+    netbook()
+    local volumes = Volumes()
+    volumes.read()
+    expect(volumes.read()).toBeFalse()
+    netbook("job\tsdb1\terasing")
+    expect(volumes.read()).toBeTrue()
+    expect(volumes.jobs["sdb1"]).toBe("erasing")
+  end
+
+  test "can be used only on a drive plugged in, and not while it is erased" do
+    netbook()
+    local volumes = Volumes()
+    volumes.read()
+    expect(volumes.usable(volumes.volume("sda1")!)).toBeFalse()
+    expect(volumes.usable(volumes.volume("sdb1")!)).toBeTrue()
+    netbook("job\tsdb1\terasing")
+    volumes.read()
+    expect(volumes.usable(volumes.volume("sdb1")!)).toBeFalse()
+  end
+
+  test "with no file, there are none" do
+    local volumes = Volumes()
+    volumes.read()
+    expect(volumes.disks).toHaveLength(0)
+  end
+
+  test "skip a line they cannot read" do
+    say({"disk\tsda", "part\tsda1", "nonsense", "disk\tsdb\t\t0\t1\t0"})
+    local volumes = Volumes()
+    volumes.read()
+    expect(volumes.disks).toHaveLength(1)
+    expect(volumes.disks[1]!.title()).toBe("External Drive")
+  end
+end
+
+describe "A volume" do
+  test "is called by its label, or what it is" do
+    expect(Volume("sdb1", "sdb", 1, "vfat", "", "", -1).name()).toBe("Untitled")
+    expect(Volume("sda1", "sda", 1, "ext4", "", "/", -1).name()).toBe("Saule Linux")
+  end
+
+  test "names its format as a person knows it" do
+    local said = fn(kind: string) -> string
+      return Volume("x", "x", 1, kind, "", "", -1).format()
+    end
+    expect(said("vfat")).toBe("MS-DOS (FAT32)")
+    expect(said("ntfs3")).toBe("Windows NT File System (NTFS)")
+    expect(said("ext4")).toBe("Linux (ext4)")
+    expect(said("")).toBe("Not formatted")
+    expect(said("btrfs")).toBe("btrfs")
+  end
+
+  test "is on a disk named by its model, or where it is" do
+    expect(Disk("sda", "", 1, false, true).title()).toBe("Internal Disk")
+    expect(Disk("sdb", "", 1, true, false).title()).toBe("External Drive")
+  end
+end

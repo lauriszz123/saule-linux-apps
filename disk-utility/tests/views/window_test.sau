@@ -1,0 +1,109 @@
+from uikit import *
+from "wmapi" import FakeWm
+from DiskWindow import DiskWindow
+from Volumes import Volumes
+from support.System import system, netbook
+
+describe "The window" do
+  local wm: FakeWm? = nil
+  local t: Tester? = nil
+
+  local open = fn(width: integer) -> nil
+    DiskWindow.volumes = Volumes()
+    t = Tester(DiskWindow(), width: width, height: 460)
+  end
+
+  before do
+    system()
+    netbook()
+    wm = FakeWm.install()
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "lists the disks, the first volume chosen" do
+    open(720)
+    expect(t!.has("Internal", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("External", AccessRole.Heading)).toBeTrue()
+    expect(t!.find("Saule Linux", AccessRole.ListItem).semantics.selected).toBe(true)
+    expect(t!.has("Saule Linux", AccessRole.Heading)).toBeTrue()
+    -- The computer's own disk is not the window's to change.
+    expect(t!.find("Eject", AccessRole.Button).semantics.disabled).toBe(true)
+    expect(wm!.item("File", "Eject").enabled).toBeFalse()
+  end
+
+  test "shows a drive plugged in, and what it holds" do
+    open(720)
+    t!.tap("STICK", AccessRole.ListItem)
+    expect(t!.has("STICK", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("/run/media/STICK")).toBeTrue()
+    expect(t!.has("MS-DOS (FAT32)")).toBeTrue()
+    expect(t!.find("Eject", AccessRole.Button).semantics.disabled ?? false).toBeFalse()
+    expect(wm!.item("File", "Unmount").enabled).toBeTrue()
+  end
+
+  test "ejects a drive with its button, its key and its menu" do
+    open(720)
+    t!.tap("STICK", AccessRole.ListItem)
+    t!.tap("Eject", AccessRole.Button)
+    t!.press("ctrl+e")
+    wm!.choose("File", "Eject")
+    t!.settle()
+    expect(wm!.driveRequests).toEqual({"eject sdb1", "eject sdb1", "eject sdb1"})
+  end
+
+  test "erases a drive under the name and format chosen" do
+    open(720)
+    t!.tap("STICK", AccessRole.ListItem)
+    t!.press("ctrl+shift+e")
+    expect(t!.has("Erase “STICK”?", AccessRole.Heading)).toBeTrue()
+    t!.press("ctrl+a")
+    t!.typeText("My Stick")
+    t!.tap("Linux (ext4)", AccessRole.Radio)
+    t!.tap("Erase", AccessRole.Button)
+    expect(wm!.driveRequests).toEqual({"erase sdb1 ext4 My Stick"})
+    expect(t!.has("Erase “STICK”?", AccessRole.Heading)).toBeFalse()
+  end
+
+  test "erases nothing when turned down" do
+    open(720)
+    t!.tap("STICK", AccessRole.ListItem)
+    t!.tap("Erase…", AccessRole.Button)
+    t!.tap("Cancel", AccessRole.Button)
+    expect(wm!.driveRequests).toHaveLength(0)
+  end
+
+  test "says how erasing goes" do
+    netbook("job\tsdb1\tfailed\tthe drive is busy")
+    open(720)
+    t!.tap("STICK", AccessRole.ListItem)
+    expect(t!.has("The drive could not be erased. the drive is busy")).toBeTrue()
+    netbook("job\tsdb1\terasing")
+    t!.wait(1.1)
+    expect(t!.has("Erasing…")).toBeTrue()
+    expect(t!.find("Eject", AccessRole.Button).semantics.disabled).toBe(true)
+  end
+
+  test "with no disks, says so" do
+    Os.remove((Os.getenv("SAULE_SYSTEM") ?? "") .. "/volumes")
+    open(720)
+    expect(t!.has("No Disks Found")).toBeTrue()
+  end
+
+  test "narrow, shows the disks, then a volume with the way back" do
+    open(400)
+    t!.tap("STICK", AccessRole.ListItem)
+    expect(t!.has("STICK", AccessRole.Heading)).toBeTrue()
+    t!.tap("Back to Disks", AccessRole.Button)
+    expect(t!.has("Disks", AccessRole.List)).toBeTrue()
+  end
+
+  test "looks as it did" do
+    open(720)
+    t!.tap("STICK", AccessRole.ListItem)
+    t!.snapshot("stick")
+  end
+end

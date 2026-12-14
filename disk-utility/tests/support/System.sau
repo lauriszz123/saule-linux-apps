@@ -1,0 +1,29 @@
+-- The system's `volumes` file, in a test: a folder of its own as the
+-- system's (`SAULE_SYSTEM`), with what it says written there.
+
+export fn system() -> string
+  local folder = Fake.home() .. "/system"
+  Os.mkdir(folder .. "/requests", true)
+  Os.setenv("SAULE_SYSTEM", folder)
+  return folder
+end
+
+export fn say(lines: table<string>) -> nil
+  local file = Io.open((Os.getenv("SAULE_SYSTEM") ?? "") .. "/volumes", IoMode.Write)!
+  file.write(String.join("\n", lines) .. "\n")
+  file.close()
+end
+
+-- A netbook's own disk, and a stick plugged in with one volume mounted.
+export fn netbook(job: string = "") -> nil
+  local lines = {
+    "disk\tsda\tST320LT007\t320072933376\t0\t1",
+    "part\tsda1\tsda\t320070000000\text4\t\t/\t200000000000",
+    "disk\tsdb\tSanDisk Cruzer\t16008609792\t1\t0",
+    "part\tsdb1\tsdb\t16000000000\tvfat\tSTICK\t/run/media/STICK\t12000000000",
+  }
+  if job != "" then
+    Table.insert(lines, job)
+  end
+  say(lines)
+end
