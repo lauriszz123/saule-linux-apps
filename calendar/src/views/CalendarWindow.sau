@@ -134,6 +134,13 @@ export class CalendarWindow extends View
       if showing.draft != nil then
         return false
       end
+      -- Delete, as a right-click's and the sheet's: said, with an Undo.
+      local chosen = showing.event
+      if e.key == "delete" and not e.command() and not e.alt and chosen != nil then
+        showing.event = nil
+        EventRow.delete(context, events, chosen!, refresh)
+        return true
+      end
       local handled = CalendarWindow.key(events, showing, e)
       if handled then
         refresh()
@@ -154,7 +161,8 @@ export class CalendarWindow extends View
     )
   end
 
-  -- One key. True when it was the window's.
+  -- One key. True when it was the window's. (Delete is the body's: it
+  -- says what it deleted, with an Undo.)
   static fn key(events: Events, showing: Showing, e: KeyEvent) -> boolean
     local key = e.key
     if e.command() then
@@ -180,13 +188,6 @@ export class CalendarWindow extends View
       case "pagedown" then showing.turn(1)
       case "t" then showing.today()
       case "return" then showing.compose()
-      case "delete" then
-        local chosen = showing.event
-        if chosen == nil then
-          return false
-        end
-        events.remove(chosen!)
-        showing.event = nil
       case _ then
         return false
     end
