@@ -43,7 +43,13 @@ export class SystemSettings
 
   local wm: WmSettings?
 
-  fn init()
+  -- What is reached in place of the window manager's service: a test's
+  -- stand-in, or nil for the real one.
+  local given: WmSettings?
+
+  -- Through `service` when given (a test's stand-in for the window
+  -- manager), else through the one the window manager serves.
+  fn init(service: WmSettings? = nil)
     self.options = WmOptions()
     self.info = SystemInfo()
     self.storage = StorageReport()
@@ -55,6 +61,7 @@ export class SystemSettings
     self.recording = false
     self.problem = ""
     self.wm = nil
+    self.given = service
     self.connect()
   end
 
@@ -65,7 +72,7 @@ export class SystemSettings
   -- Reach the window manager, and read what it has.
   fn connect() -> nil
     try
-      local wm = WmSettings.connect(WmService.name)
+      local wm = self.given ?? WmSettings.connect(WmService.name)
       self.options = wm.options()
       self.info = wm.about()
       self.keys = wm.keys()

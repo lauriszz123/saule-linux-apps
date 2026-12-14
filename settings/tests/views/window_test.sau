@@ -1,0 +1,118 @@
+from uikit import *
+from "wmapi" import FakeWm, WmSettings, WmOptions
+from model import SystemSettings
+from views import BackLink
+from SettingsWindow import SettingsWindow
+from support.Service import service, laptop
+
+describe "The window" do
+  local wm: FakeWm? = nil
+  local fake: WmSettings? = nil
+  local t: Tester? = nil
+
+  local open = fn(width: integer) -> nil
+    t = Tester(SettingsWindow(SystemSettings(fake!)), width: width, height: 600)
+  end
+
+  before do
+    SettingsWindow.wanted = 0
+    BackLink.within = false
+    wm = FakeWm.install()
+    fake = service(laptop())
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "lists the panes the computer has, the first open" do
+    open(900)
+    expect(t!.has("Wi-Fi", AccessRole.ListItem)).toBeTrue()
+    expect(t!.has("Sound", AccessRole.ListItem)).toBeTrue()
+    expect(t!.has("Battery", AccessRole.ListItem)).toBeTrue()
+    expect(t!.has("Trackpad", AccessRole.ListItem)).toBeFalse()
+    expect(t!.find("Wi-Fi", AccessRole.ListItem).semantics.selected).toBe(true)
+    expect(t!.has("Wi-Fi", AccessRole.Heading)).toBeTrue()
+  end
+
+  test "opens a pane from the sidebar, and ticks it in View" do
+    open(900)
+    t!.tap("Notifications", AccessRole.ListItem)
+    expect(t!.has("Notifications", AccessRole.Heading)).toBeTrue()
+    expect(t!.find("Notifications", AccessRole.ListItem).semantics.selected).toBe(true)
+    expect(wm!.item("View", "Notifications").checked).toBe(true)
+    expect(wm!.item("View", "Wi-Fi").checked).toBe(false)
+  end
+
+  test "opens a pane from the View menu" do
+    open(900)
+    wm!.choose("View", "Appearance")
+    t!.settle()
+    expect(t!.has("Appearance", AccessRole.Heading)).toBeTrue()
+  end
+
+  test "sends a change to the window manager, and shows what it kept" do
+    open(900)
+    t!.tap("Notifications", AccessRole.ListItem)
+    t!.tap("10 s", AccessRole.Radio)
+    local sent = Mock.calls(fake!, "apply")
+    expect(sent).toHaveLength(1)
+    expect((sent[1]![1] as WmOptions)!.noticeSeconds).toBe(10)
+    expect(t!.find("10 s", AccessRole.Radio).semantics.checked).toBe(true)
+    t!.tap("Do Not Disturb", AccessRole.Toggle)
+    expect(Mock.calls(fake!, "apply")).toHaveLength(2)
+    expect(t!.find("Do Not Disturb", AccessRole.Toggle).semantics.checked).toBe(true)
+  end
+
+  test "finds a pane by what it is about, and opens it with Return" do
+    open(900)
+    t!.tap("Search", AccessRole.TextField)
+    t!.typeText("micro")
+    expect(t!.has("Sound", AccessRole.ListItem)).toBeTrue()
+    expect(t!.has("Wi-Fi", AccessRole.ListItem)).toBeFalse()
+    t!.press("return")
+    expect(t!.has("Sound", AccessRole.Heading)).toBeTrue()
+  end
+
+  test "says when nothing is found" do
+    open(900)
+    t!.tap("Search", AccessRole.TextField)
+    t!.typeText("printer")
+    expect(t!.has("No Results")).toBeTrue()
+    t!.press("escape")
+    expect(t!.has("Wi-Fi", AccessRole.ListItem)).toBeTrue()
+  end
+
+  test "with no window manager, says so and tries again" do
+    Mock.on(fake!, "options", fn() -> WmOptions
+      throw Error("no window manager")
+    end)
+    open(900)
+    expect(t!.has("Not Connected", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("no window manager")).toBeTrue()
+    t!.tap("Try Again", AccessRole.Button)
+    expect(t!.has("Not Connected", AccessRole.Heading)).toBeTrue()
+    Mock.on(fake!, "options", fn() -> WmOptions
+      return WmOptions()
+    end)
+    t!.tap("Try Again", AccessRole.Button)
+    expect(t!.has("Not Connected", AccessRole.Heading)).toBeFalse()
+    expect(t!.has("Wi-Fi", AccessRole.Heading)).toBeTrue()
+  end
+
+  test "narrow, shows the list, then a pane with the way back" do
+    open(400)
+    expect(t!.has("Wi-Fi", AccessRole.ListItem)).toBeTrue()
+    t!.tap("Appearance", AccessRole.ListItem)
+    expect(t!.has("Appearance", AccessRole.Heading)).toBeTrue()
+    t!.tap("Back to Settings", AccessRole.Button)
+    expect(t!.has("Wi-Fi", AccessRole.ListItem)).toBeTrue()
+  end
+
+  test "looks as it did" do
+    open(900)
+    t!.tap("Notifications", AccessRole.ListItem)
+    t!.snapshot("notifications")
+  end
+end

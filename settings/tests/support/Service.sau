@@ -1,0 +1,40 @@
+-- A window manager for Settings to talk to in a test: a mock of its
+-- `WmSettings` service that keeps what is applied and answers it back,
+-- as the real one does, about a computer the test describes.
+
+from "wmapi" import WmSettings, WmOptions, SystemInfo, MachineInfo, StorageReport
+
+export fn service(machine: MachineInfo = MachineInfo()) -> WmSettings
+  local wm: WmSettings = Mock.of(WmSettings)
+  local options = WmOptions()
+  Mock.on(wm, "options", fn() -> WmOptions
+    return options
+  end)
+  Mock.on(wm, "apply", fn(sent: any) -> nil
+    options = (sent as WmOptions)!
+  end)
+  Mock.stub(wm, "about", SystemInfo())
+  Mock.stub(wm, "storage", StorageReport())
+  Mock.stub(wm, "keys", {"mod": "super", "close": "super+q"})
+  Mock.stub(wm, "machine", machine)
+  Mock.stub(wm, "layouts", {"us\tEnglish (US)", "lt\tLithuanian", "broken"})
+  Mock.stub(wm, "zones", {"Europe/Riga\tRiga\tEurope", "UTC\tUTC\t"})
+  Mock.stub(wm, "appNames", {"Calculator", "Clock"})
+  Mock.stub(wm, "nowPlaying", {})
+  return wm
+end
+
+-- A laptop with sound, Wi-Fi and a battery, run by Saule Linux.
+export fn laptop() -> MachineInfo
+  local machine = MachineInfo()
+  machine.managed = true
+  machine.kept = true
+  machine.soundCard = true
+  machine.volume = 40
+  machine.radio = "on"
+  machine.battery = true
+  machine.charge = 80
+  machine.version = "26.39"
+  machine.name = "Laptop"
+  return machine
+end

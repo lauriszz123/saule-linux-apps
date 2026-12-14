@@ -1,0 +1,103 @@
+from "wmapi" import WmSettings, WmOptions, MachineInfo
+from model import SystemSettings
+from support.Service import service, laptop
+
+describe "The settings" do
+  test "are read from the window manager when it is reached" do
+    local wm = service(laptop())
+    local settings = SystemSettings(wm)
+    expect(settings.connected()).toBeTrue()
+    expect(settings.problem).toBe("")
+    expect(settings.machine.name).toBe("Laptop")
+    expect(settings.shortcut("close")).toEqual({"super", "q"})
+    expect(settings.shortcut("nothing")).toEqual({})
+  end
+
+  test "are sent whole, and kept as the window manager made them" do
+    local wm = service()
+    local settings = SystemSettings(wm)
+    settings.options.doNotDisturb = true
+    local kept = WmOptions()
+    kept.noticeSeconds = 10
+    Mock.on(wm, "options", fn() -> WmOptions
+      return kept
+    end)
+    settings.apply()
+    local sent = Mock.calls(wm, "apply")
+    expect(sent).toHaveLength(1)
+    expect((sent[1]![1] as WmOptions)!.doNotDisturb).toBeTrue()
+    expect(settings.options.noticeSeconds).toBe(10)
+  end
+
+  test "with no window manager, say why and change nothing" do
+    local wm = service()
+    Mock.on(wm, "options", fn() -> WmOptions
+      throw Error("no such service")
+    end)
+    local settings = SystemSettings(wm)
+    expect(settings.connected()).toBeFalse()
+    expect(settings.problem).toContain("no such service")
+    settings.apply()
+    settings.tell(fn(w: WmSettings) w.pressMedia("x", "play") end)
+    expect(Mock.calls(wm, "apply")).toHaveLength(0)
+    expect(Mock.calls(wm, "pressMedia")).toHaveLength(0)
+  end
+
+  test "are lost when the window manager goes, and reached again" do
+    local wm = service()
+    local settings = SystemSettings(wm)
+    Mock.on(wm, "machine", fn() -> MachineInfo
+      throw Error("gone")
+    end)
+    expect(settings.refreshMachine()).toBeTrue()
+    expect(settings.connected()).toBeFalse()
+    Mock.stub(wm, "machine", laptop())
+    settings.connect()
+    expect(settings.connected()).toBeTrue()
+    expect(settings.machine.name).toBe("Laptop")
+  end
+
+  test "say the computer changed only when what is shown did" do
+    local machine = laptop()
+    local wm = service(machine)
+    local settings = SystemSettings(wm)
+    local next = laptop()
+    next.charge = 79
+    Mock.stub(wm, "machine", next)
+    expect(settings.refreshMachine()).toBeFalse()
+    local louder = laptop()
+    louder.volume = 60
+    Mock.stub(wm, "machine", louder)
+    expect(settings.refreshMachine()).toBeTrue()
+    expect(settings.machine.volume).toBe(60)
+  end
+
+  test "ask for the computer again after telling it something" do
+    local wm = service()
+    local settings = SystemSettings(wm)
+    Mock.stub(wm, "machine", laptop())
+    settings.tell(fn(w: WmSettings) w.pressMedia("player", "pause") end)
+    expect(Mock.calls(wm, "pressMedia")).toEqual({{"player", "pause"}})
+    expect(settings.machine.name).toBe("Laptop")
+  end
+
+  test "let every key through while a shortcut is recorded, said once" do
+    local wm = service()
+    local settings = SystemSettings(wm)
+    settings.recordKeys(true)
+    settings.recordKeys(true)
+    settings.recordKeys(false)
+    expect(Mock.calls(wm, "recordKeys")).toEqual({{true}, {false}})
+  end
+
+  test "list the layouts and time zones, asked for once" do
+    local wm = service()
+    local settings = SystemSettings(wm)
+    expect(settings.layouts()).toEqual({{"us", "English (US)"}, {"lt", "Lithuanian"}})
+    expect(settings.layoutName("lt(us)")).toBe("Lithuanian")
+    expect(settings.layoutName("xx")).toBe("xx")
+    expect(Mock.calls(wm, "layouts")).toHaveLength(1)
+    expect(settings.zones()).toEqual({{"Europe/Riga", "Riga", "Europe"}, {"UTC", "UTC", ""}})
+    expect(settings.appNames()).toEqual({"Calculator", "Clock"})
+  end
+end

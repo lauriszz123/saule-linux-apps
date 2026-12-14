@@ -1,0 +1,47 @@
+from "wmapi" import MachineInfo
+from model import Pane
+from views import Sidebar
+from SettingsWindow import SettingsWindow
+from support.Service import laptop
+
+describe "The sidebar" do
+  test "lists only what the computer has" do
+    local bare = MachineInfo()
+    expect(Sidebar.has(Pane.Sound, bare)).toBeFalse()
+    expect(Sidebar.has(Pane.Wifi, bare)).toBeFalse()
+    expect(Sidebar.has(Pane.Battery, bare)).toBeFalse()
+    expect(Sidebar.has(Pane.Update, bare)).toBeFalse()
+    expect(Sidebar.has(Pane.Appearance, bare)).toBeTrue()
+    local machine = laptop()
+    expect(Sidebar.has(Pane.Sound, machine)).toBeTrue()
+    expect(Sidebar.has(Pane.Wifi, machine)).toBeTrue()
+    expect(Sidebar.has(Pane.Network, machine)).toBeTrue()
+    expect(Sidebar.has(Pane.Battery, machine)).toBeTrue()
+    expect(Sidebar.has(Pane.Update, machine)).toBeTrue()
+  end
+
+  test "leaves out a group with nothing in it" do
+    for group in Sidebar.shown(MachineInfo()) do
+      expect(#group > 0).toBeTrue()
+      for pane in group do
+        expect(Sidebar.has(pane, MachineInfo())).toBeTrue()
+      end
+    end
+  end
+
+  test "finds a pane by its name or what it is about" do
+    expect(Pane.Wifi.found("wi")).toBeTrue()
+    expect(Pane.Sound.found("micro")).toBeTrue()
+    expect(Pane.Appearance.found("DARK mode")).toBeTrue()
+    expect(Pane.Appearance.found("dark printer")).toBeFalse()
+  end
+
+  test "names a pane's place by its title or its first word" do
+    local panes = Sidebar.every()
+    expect(panes[SettingsWindow.place("Wallpaper")]).toBe(Pane.Wallpaper)
+    expect(panes[SettingsWindow.place("wi-fi")]).toBe(Pane.Wifi)
+    expect(panes[SettingsWindow.place("desktop")]).toBe(Pane.Windows)
+    expect(SettingsWindow.place("")).toBe(0)
+    expect(SettingsWindow.place("printers")).toBe(0)
+  end
+end
