@@ -1,5 +1,6 @@
--- The language, how dates are written, and the day a week starts on: in
--- the menu bar, on the lock screen, in the Calendar and wherever an app
+-- The language, how dates are written, the day a week starts on, and
+-- whether temperatures are in degrees Celsius or Fahrenheit: in the menu
+-- bar, on the lock screen, in the Calendar, Weather and wherever an app
 -- picks a date. A language written right to left lays apps out mirrored.
 
 from uikit import *
@@ -56,11 +57,24 @@ export class RegionPane extends View
         changed()
       end
     )
+    local temperature = Segmented(
+      {"celsius", "fahrenheit"},
+      {"°C", "°F"},
+      options.temperature,
+      fn(choice: string)
+        options.temperature = choice
+        changed()
+      end
+    )
     return Said.pane({
       PaneTitle("Language & Region"),
       Group("Language", {Row("Language", language)}),
       Said.note("Apps opened after the change use the new language. Arabic, Hebrew, Persian and Urdu are written right to left, and apps are laid out from the right."),
-      Group("Region", {Row("Date format", format), Row("First day of week", first)}),
+      Group("Region", {
+        Row("Date format", format),
+        Row("First day of week", first),
+        Row("Temperature", temperature),
+      }),
       Said.note("The menu bar shows the new format at once. Apps opened after the change use it."),
     })
   end
