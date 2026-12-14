@@ -146,7 +146,9 @@ export class AboutPane extends View
       show(name)
       show(said)
     end
-    local report = RowButton("Save to USB Drive", fn()
+    -- Saved to each USB drive plugged in, and sent over the internet
+    -- where the computer has the key to (saule-linux's system/src/send.rs).
+    local report = RowButton("Create Report", fn()
       settings.tell(fn(wm: WmSettings)
         wm.saveReport()
       end)
@@ -159,6 +161,7 @@ export class AboutPane extends View
       Group("Operating System", software),
       Group("System", hardware),
       Group("Support", {Row("System report", report)}),
+      Said.note("The report is saved to any connected USB drive, and sent for review when this computer is set up to send reports."),
     })
   end
 
