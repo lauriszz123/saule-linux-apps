@@ -1,5 +1,10 @@
 -- Software Update: which version of the system is running, and updating
--- it from a file.
+-- it, over the internet or from a file.
+--
+-- Over the internet first, as an iPhone or a Mac does it: the system
+-- looks for a newer release by itself, and the card at the top
+-- (`SystemUpdateCard`) says what it found, what is new in it ("Show
+-- More" for all of it) and downloads and installs it with "Update Now".
 --
 -- An update is one file, `saule-linux-<version>.update`, made where the
 -- system is built (saule-linux's `make update`). Put on a USB drive, or
@@ -21,7 +26,7 @@ from uikit import *
 from "wmapi" import MachineInfo, PackageUpdate, WmSettings
 from model import Pane, SystemSettings
 from theme import Style
-from views import ChoiceRow, Group, InstallProgress, PaneTitle, Row, RowButton, Said
+from views import ChoiceRow, Group, InstallProgress, PaneTitle, Row, RowButton, Said, SystemUpdateCard
 
 export class UpdatePane extends View
   settings: SystemSettings
@@ -314,30 +319,37 @@ export class UpdatePane extends View
     local machine = settings.machine
     local refresh = self.refresh
 
-    local items: table<View> = {
-      PaneTitle("Software Update"),
-      Group(UpdatePane.heading(machine), {Row("Saule Linux", Said(machine.version))}),
-    }
-
-    local installing = machine.updateState == "installing"
-    if installing then
-      Table.insert(
-        items,
-        Said.note("Installing update… Do not turn off the " .. UpdatePane.thing(machine) .. ".")
-      )
-    elseif machine.updateState == "done" then
-      local restart = RowButton("Restart…", fn()
+    local card = SystemUpdateCard(
+      machine,
+      onCheck: fn()
+        settings.tell(fn(wm: WmSettings)
+          wm.checkUpdate()
+        end)
+        refresh()
+      end,
+      onUpdate: fn()
+        settings.tell(fn(wm: WmSettings)
+          wm.downloadUpdate()
+        end)
+        refresh()
+      end,
+      onRestart: fn()
         settings.tell(fn(wm: WmSettings)
           wm.askRestart()
         end)
-      end)
-      Table.insert(
-        items,
-        Group("Installed", {
-          Row("Version " .. machine.updateDetail .. " will be used after a restart", restart),
-        })
-      )
-    elseif machine.updateState == "failed" then
+      end,
+      onShowMore: fn()
+        SystemUpdateCard.expanded = not SystemUpdateCard.expanded
+        refresh()
+      end
+    )
+    local items: table<View> = {
+      PaneTitle("Software Update"),
+      Group(UpdatePane.heading(machine), {card}),
+    }
+
+    local installing = machine.updateState == "installing"
+    if machine.updateState == "failed" then
       Table.insert(items, Said.note(machine.updateDetail, warning: true))
     end
 
@@ -374,11 +386,11 @@ export class UpdatePane extends View
     if #rows == 0 then
       Table.insert(rows, Row("No update files found", Said("")))
     end
-    Table.insert(items, Group("Updates", rows))
+    Table.insert(items, Group("Update Files", rows))
     Table.insert(
       items,
       Said.note(
-        "Updates are files ending in “.update”, on a USB drive or in Downloads. Documents and settings are preserved."
+        "Updates can also be installed from files ending in “.update”, on a USB drive or in Downloads. Documents and settings are preserved."
       )
     )
     for item in UpdatePane.programs(settings, refresh, self.openPane) do

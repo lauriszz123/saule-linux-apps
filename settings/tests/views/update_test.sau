@@ -1,0 +1,111 @@
+from uikit import *
+from "wmapi" import FakeWm, WmSettings, MachineInfo
+from model import SystemSettings
+from views import BackLink, SystemUpdateCard
+from SettingsWindow import SettingsWindow
+from support.Service import service, laptop
+
+-- Software Update over the internet: the card at the top of the pane in
+-- each of its stages, as the system says them.
+describe "Software Update" do
+  local fake: WmSettings? = nil
+  local machine: MachineInfo? = nil
+  local t: Tester? = nil
+
+  local open = fn() -> nil
+    local at = SettingsWindow.place("Software Update")
+    t = Tester(SettingsWindow(SystemSettings(fake!), first: at), width: 900, height: 700)
+  end
+
+  before do
+    SettingsWindow.wanted = 0
+    SystemUpdateCard.expanded = false
+    BackLink.within = false
+    FakeWm.install()
+    machine = laptop()
+    machine!.version = "2026.12.14.2146"
+    fake = service(machine!)
+    Mock.stub(fake!, "checkUpdate", nil)
+    Mock.stub(fake!, "downloadUpdate", nil)
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  local available = fn() -> nil
+    machine!.onlineState = "available"
+    machine!.latestVersion = "2026.12.15.0130"
+    machine!.latestSize = 151439804
+    machine!.latestNotes = "# Saule Linux 2026.12.15.0130\n\n## New\n\n- Software Update finds new versions by itself.\n- Glass blurs again.\n\n## Fixed\n\n- Scrolling sideways no longer scrolls down."
+  end
+
+  test "up to date: says so, and looks again when asked" do
+    machine!.onlineState = "current"
+    open()
+    expect(t!.has("Software Update", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("Saule Linux 2026.12.14.2146")).toBeTrue()
+    t!.tap("Check for Updates", AccessRole.Button)
+    expect(Mock.calls(fake!, "checkUpdate")).toHaveLength(1)
+  end
+
+  test "a newer version: its name, size and notes, and Update Now" do
+    available()
+    open()
+    expect(t!.has("Saule Linux 2026.12.15.0130")).toBeTrue()
+    expect(t!.has("Saule · 151.4 MB")).toBeTrue()
+    t!.tap("Update Now", AccessRole.Button)
+    expect(Mock.calls(fake!, "downloadUpdate")).toHaveLength(1)
+  end
+
+  test "Show More shows all of the notes, Show Less their beginning" do
+    available()
+    open()
+    expect(t!.has("Fixed")).toBeFalse()
+    t!.tap("Show More", AccessRole.Button)
+    expect(t!.has("Fixed")).toBeTrue()
+    expect(t!.has("• Scrolling sideways no longer scrolls down.")).toBeTrue()
+    t!.tap("Show Less", AccessRole.Button)
+    expect(t!.has("Show More", AccessRole.Button)).toBeTrue()
+  end
+
+  test "downloading: how far it is" do
+    available()
+    machine!.onlineState = "downloading"
+    machine!.downloaded = 45200000
+    machine!.downloadSize = 151439804
+    open()
+    expect(t!.has("Downloading… 45.2 MB of 151.4 MB")).toBeTrue()
+    expect(t!.has("Update Now", AccessRole.Button)).toBeFalse()
+  end
+
+  test "installed: Restart Now" do
+    available()
+    machine!.updateState = "done"
+    machine!.updateDetail = "2026.12.15.0130"
+    open()
+    expect(t!.has("Restart Now", AccessRole.Button)).toBeTrue()
+  end
+
+  test "failed: why, and Try Again" do
+    machine!.onlineState = "failed"
+    machine!.onlineDetail = "Unable to check for updates. Check the internet connection."
+    open()
+    expect(t!.has("Unable to check for updates. Check the internet connection.")).toBeTrue()
+    expect(t!.has("Try Again", AccessRole.Button)).toBeTrue()
+  end
+
+  test "the notes as plain lines" do
+    local lines = SystemUpdateCard.lines("# Title\n\n- One\n* Two\nThree")
+    expect(lines).toEqual({"• One", "• Two", "Three"})
+  end
+
+  test "looks as it did, with an update" do
+    available()
+    open()
+    t!.snapshot("software update available")
+    t!.tap("Show More", AccessRole.Button)
+    t!.snapshot("software update notes")
+  end
+end

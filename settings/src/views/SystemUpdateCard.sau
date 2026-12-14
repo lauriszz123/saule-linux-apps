@@ -1,0 +1,258 @@
+-- Software Update's system update, as an iPhone's or a Mac's: the
+-- system's icon, its name and version, the beginning of what is new in
+-- it and "Show More" for all of it, and the one button that moves it on ("Update
+-- Now", then how far the download is, then "Restart Now"); or, with none
+-- newer, that the system is up to date and when that was last looked at.
+--
+-- Drawn only from what the machine says (`MachineInfo.onlineState` and
+-- the rest, from saule-linux's system/src/update.rs), with no animation
+-- of its own: it moves when Settings asks again.
+
+from uikit import *
+from "wmapi" import MachineInfo, SystemLook
+from model import Pane
+from PaneIcon import PaneIcon
+
+export class SystemUpdateCard extends View
+  machine: MachineInfo
+  -- What the card's buttons do: look again, download and install,
+  -- restart, and show all of the notes or only their beginning.
+  onCheck: Action
+  onUpdate: Action
+  onRestart: Action
+  onShowMore: Action
+
+  -- Whether all of the notes are shown. Kept while Settings is open.
+  static expanded: boolean = false
+
+  fn init(machine: MachineInfo, onCheck: Action, onUpdate: Action, onRestart: Action, onShowMore: Action, key: string? = nil)
+    self.super(key)
+    self.machine = machine
+    self.onCheck = onCheck
+    self.onUpdate = onUpdate
+    self.onRestart = onRestart
+    self.onShowMore = onShowMore
+  end
+
+  -- How big a file is, as the Mac says it: "151.4 MB", "640 KB".
+  static fn size(bytes: integer) -> string
+    if bytes >= 1000000000 then
+      return String.format("%.2f GB", (bytes as float) / 1000000000.0)
+    elseif bytes >= 1000000 then
+      return String.format("%.1f MB", (bytes as float) / 1000000.0)
+    end
+    return String.format("%d KB", Math.max(1, Math.floor((bytes as float) / 1000.0)))
+  end
+
+  -- The notes as plain lines, without Markdown's marks: headings and
+  -- the version's own title left out, a list's dash made a bullet.
+  static fn lines(notes: string) -> table<string>
+    local out: table<string> = {}
+    for line in String.split(notes, "\n") do
+      local plain = String.trim(line)
+      if plain != "" and not String.starts(plain, "#") then
+        if String.starts(plain, "- ") or String.starts(plain, "* ") then
+          plain = "• " .. String.sub(plain, 3)
+        end
+        Table.insert(out, plain)
+      end
+    end
+    return out
+  end
+
+  -- A line of the notes, whole: a heading, a bullet or plain words; nil
+  -- for a blank line, and for the version's own title, which the card
+  -- already says.
+  static fn line(text: string) -> View?
+    local plain = String.trim(text)
+    if plain == "" or String.starts(plain, "# ") then
+      return nil
+    elseif String.starts(plain, "#") then
+      local words, _ = String.gsub(plain, "^#+", "")
+      return Text(String.trim(words)).role(TextRole.Headline).foregroundStyle(SystemLook.text)
+    elseif String.starts(plain, "- ") or String.starts(plain, "* ") then
+      plain = "• " .. String.sub(plain, 3)
+    end
+    return Text(plain).role(TextRole.Body).foregroundStyle(SystemLook.text)
+  end
+
+  -- All of the notes, one line under another.
+  static fn whole(notes: string) -> View
+    local lines: table<View> = {}
+    for text in String.split(notes, "\n") do
+      local view = SystemUpdateCard.line(text)
+      if view != nil then
+        Table.insert(lines, view!)
+      end
+    end
+    return VStack(alignment: StackAlignment.Leading, spacing: 6.0, children: lines)
+  end
+
+  -- Whether the notes have more than their beginning shows: more lines,
+  -- or headings of their own.
+  static fn fuller(notes: string) -> boolean
+    if #SystemUpdateCard.lines(notes) > 3 then
+      return true
+    end
+    for line in String.split(notes, "\n") do
+      if String.starts(String.trim(line), "##") then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- The beginning of the notes, a few lines of them.
+  static fn summary(notes: string, count: integer = 3) -> string
+    local lines = SystemUpdateCard.lines(notes)
+    local shown: table<string> = {}
+    for i = 1, Math.min(count, #lines) do
+      Table.insert(shown, lines[i])
+    end
+    return String.join("\n", shown)
+  end
+
+  -- What the card says under the name, and which button it has.
+  static fn stage(machine: MachineInfo) -> string
+    if machine.updateState == "installing" then
+      return "installing"
+    elseif machine.updateState == "done" then
+      return "restart"
+    elseif machine.onlineState == "downloading" then
+      return "downloading"
+    elseif machine.onlineState == "available" then
+      return "available"
+    elseif machine.onlineState == "checking" then
+      return "checking"
+    elseif machine.onlineState == "failed" then
+      return "failed"
+    end
+    return "current"
+  end
+
+  -- How far the download is: "45.2 MB of 151.4 MB".
+  static fn downloadSaid(machine: MachineInfo) -> string
+    local total = machine.downloadSize
+    if total <= 0 then
+      total = machine.latestSize
+    end
+    return SystemUpdateCard.size(machine.downloaded) .. " of " .. SystemUpdateCard.size(total)
+  end
+
+  static fn fraction(machine: MachineInfo) -> float
+    local total = machine.downloadSize
+    if total <= 0 then
+      total = machine.latestSize
+    end
+    if total <= 0 then
+      return 0.0
+    end
+    return Math.clamp((machine.downloaded as float) / (total as float), 0.0, 1.0)
+  end
+
+  -- "Today at 17:40", or the date.
+  static fn checkedAt(seconds: integer) -> string
+    local day = Os.date("%Y-%m-%d", seconds)
+    local time = Os.date("%H:%M", seconds)
+    if day == Os.date("%Y-%m-%d") then
+      return "Today at " .. time
+    end
+    return Os.date("%-d %B", seconds) .. " at " .. time
+  end
+
+  fn dim(words: string) -> View
+    return Text(words).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText)
+  end
+
+  -- The icon, the name and what is under the name.
+  fn heading(title: string, under: string) -> View
+    local column = VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
+      Text(title).role(TextRole.Headline).foregroundStyle(SystemLook.text).lineLimit(2)
+      show(self.dim(under))
+    end
+    return HStack(alignment: StackAlignment.Center, spacing: 12.0) do
+      PaneIcon(Pane.Update).frame(width: 44.0, height: 44.0)
+      column.expanded()
+    end
+  end
+
+  fn button(label: string, onPressed: Action, prominent: boolean = true) -> View
+    local style = ButtonStyle.Standard
+    if prominent then
+      style = ButtonStyle.Prominent
+    end
+    return Button(label: label, onPressed: onPressed, style: style).accessibility(role: AccessRole.Button, label: label)
+  end
+
+  fn body(context: BuildContext) -> View
+    local machine = self.machine
+    local stage = SystemUpdateCard.stage(machine)
+    local parts: table<View> = {}
+    local latest = "Saule Linux " .. machine.latestVersion
+
+    if stage == "current" or stage == "checking" or stage == "failed" then
+      local under = "Saule Linux is up to date"
+      if stage == "checking" then
+        under = "Checking for updates…"
+      elseif stage == "failed" then
+        under = machine.onlineDetail
+      elseif machine.updateChecked > 0 then
+        under = under .. "\nLast checked " .. SystemUpdateCard.checkedAt(machine.updateChecked)
+      end
+      Table.insert(parts, self.heading("Saule Linux " .. machine.version, under))
+      if stage != "checking" then
+        local words = "Check for Updates"
+        if stage == "failed" then
+          words = "Try Again"
+        end
+        Table.insert(parts, HStack() do
+          Spacer()
+          show(self.button(words, self.onCheck, prominent: false))
+        end)
+      end
+    else
+      Table.insert(parts, self.heading(latest, "Saule · " .. SystemUpdateCard.size(machine.latestSize)))
+      local summary = SystemUpdateCard.summary(machine.latestNotes)
+      if SystemUpdateCard.expanded then
+        Table.insert(parts, SystemUpdateCard.whole(machine.latestNotes))
+      elseif summary != "" then
+        Table.insert(parts, Text(summary).role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(4))
+      end
+      local words = "Show More"
+      if SystemUpdateCard.expanded then
+        words = "Show Less"
+      end
+      local more = Button(label: words, onPressed: self.onShowMore, style: ButtonStyle.Plain, padding: EdgeInsets.symmetric(horizontal: 0.0, vertical: 4.0))
+      -- Only when there is more than the beginning shows.
+      if SystemUpdateCard.fuller(machine.latestNotes) or SystemUpdateCard.expanded then
+        Table.insert(parts, HStack() do
+          show(more)
+          Spacer()
+        end)
+      end
+      if stage == "available" then
+        Table.insert(parts, HStack() do
+          Spacer()
+          show(self.button("Update Now", self.onUpdate))
+        end)
+      elseif stage == "downloading" then
+        Table.insert(parts, VStack(alignment: StackAlignment.Fill, spacing: 6.0) do
+          ProgressView(value: SystemUpdateCard.fraction(machine), height: 6.0)
+          show(self.dim("Downloading… " .. SystemUpdateCard.downloadSaid(machine)))
+        end)
+      elseif stage == "installing" then
+        Table.insert(parts, VStack(alignment: StackAlignment.Fill, spacing: 6.0) do
+          ProgressView(value: nil, height: 6.0)
+          show(self.dim("Installing… Do not turn off the device."))
+        end)
+      elseif stage == "restart" then
+        Table.insert(parts, HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+          show(self.dim("Installed. Restart to finish updating.").expanded())
+          show(self.button("Restart Now", self.onRestart))
+        end)
+      end
+    end
+    local column = VStack(alignment: StackAlignment.Fill, spacing: 12.0, children: parts)
+    return column.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 14.0))
+  end
+end
