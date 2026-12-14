@@ -1,0 +1,11 @@
+from shine import Window
+from "wmapi" import FakeWm
+from main import Main
+
+test "shows the window manager's screenshot toolbar, and no window" do
+  local wm = FakeWm.install()
+  Main.main()
+  expect(wm.screenshotToolsShown).toBe(1)
+  expect(Window.isOpen()).toBeFalse()
+  FakeWm.remove()
+end

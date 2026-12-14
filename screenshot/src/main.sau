@@ -10,7 +10,7 @@ as soon as it has asked.
 
 from "wmapi" import WmApp
 
-class Main
+export class Main
   static fn main()
     WmApp.screenshotTools()
   end
