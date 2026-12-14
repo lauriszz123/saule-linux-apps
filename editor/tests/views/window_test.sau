@@ -1,0 +1,191 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Settings, Tabs
+from views import EditorWindow
+from views.FindSheet import FindState
+from "fileskit" import PanelState
+from support.Files import home, write, read
+
+describe "The window" do
+  local wm: FakeWm? = nil
+  local docs = ""
+  local tabs: Tabs? = nil
+  local t: Tester? = nil
+
+  local open = fn() -> nil
+    -- The window's state is one for the app's whole run, as the menus'
+    -- actions hold it: each part made anew, not the whole.
+    local state = EditorWindow.state
+    state.panel = PanelState()
+    state.settings = Settings()
+    state.find = FindState()
+    state.asking = false
+    state.next = ""
+    state.settingsShown = false
+    state.findShown = false
+    t = Tester(EditorWindow(tabs!), width: 640, height: 460)
+  end
+
+  -- The last thing labelled `text`: the one in the sheet over the window.
+  local tapLast = fn(text: string, role: AccessRole) -> nil
+    local all = t!.findAll(text, role)
+    local frame = all[#all]!.frame
+    t!.tapAt(frame.x + frame.width / 2.0, frame.y + frame.height / 2.0)
+  end
+
+  before do
+    wm = FakeWm.install()
+    docs = home() .. "/Documents"
+    write(docs .. "/notes.txt", "apple\nbanana apple\n")
+    tabs = Tabs()
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "types into a new document, marked edited and not saved yet" do
+    open()
+    expect(t!.focused()!.semantics.label).toBe("Untitled")
+    t!.typeText("Hello")
+    expect(t!.find("Untitled", AccessRole.TextArea).semantics.value).toBe("Hello")
+    expect(t!.has("Untitled, edited", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("Not saved yet")).toBeTrue()
+  end
+
+  test "asks where to save a new document, then saves it there" do
+    open()
+    t!.typeText("Hello")
+    t!.press("ctrl+s")
+    t!.press("ctrl+a")
+    t!.typeText("hello.txt")
+    t!.press("return")
+    expect(read(docs .. "/hello.txt")).toBe("Hello")
+    expect(t!.has("hello.txt", AccessRole.Heading)).toBeTrue()
+  end
+
+  test "saves a file it opened straight to it" do
+    tabs!.open(docs .. "/notes.txt")
+    open()
+    t!.press("ctrl+end")
+    t!.typeText("cherry")
+    t!.tap("Save", AccessRole.Button)
+    expect(read(docs .. "/notes.txt")).toBe("apple\nbanana apple\ncherry")
+    expect(t!.has("Save As", AccessRole.TextField)).toBeFalse()
+  end
+
+  test "opens a file chosen in the panel, in the new document" do
+    open()
+    t!.press("ctrl+o")
+    t!.doubleTap("notes.txt", AccessRole.ListItem)
+    expect(t!.find("notes.txt", AccessRole.TextArea).semantics.value).toBe("apple\nbanana apple\n")
+    expect(tabs!.documents).toHaveLength(1)
+  end
+
+  test "opens new documents in tabs, and steps through them" do
+    tabs!.open(docs .. "/notes.txt")
+    open()
+    expect(t!.has(nil, AccessRole.TabList)).toBeFalse()
+    t!.press("ctrl+n")
+    expect(t!.find("Untitled", AccessRole.Tab).semantics.selected).toBe(true)
+    expect(wm!.item("View", "Show Next Tab").enabled).toBeTrue()
+    t!.press("ctrl+tab")
+    expect(t!.find("notes.txt", AccessRole.Tab).semantics.selected).toBe(true)
+    t!.tap("Untitled", AccessRole.Tab)
+    expect(t!.find("Untitled", AccessRole.Tab).semantics.selected).toBe(true)
+  end
+
+  test "asks before closing a tab with changes" do
+    tabs!.open(docs .. "/notes.txt")
+    open()
+    t!.press("ctrl+n")
+    t!.typeText("draft")
+    t!.press("ctrl+w")
+    expect(t!.has("Do you want to save the changes made to “Untitled”?")).toBeTrue()
+    t!.tap("Cancel", AccessRole.Button)
+    expect(tabs!.documents).toHaveLength(2)
+    t!.press("ctrl+w")
+    t!.tap("Don't Save", AccessRole.Button)
+    expect(tabs!.documents).toHaveLength(1)
+    expect(t!.has("notes.txt", AccessRole.Heading)).toBeTrue()
+  end
+
+  test "closing with changes asks of each tab in turn" do
+    tabs!.open(docs .. "/notes.txt")
+    tabs!.document().text = "changed"
+    tabs!.add().text = "new"
+    open()
+    EditorWindow.quitNext(tabs!)
+    t!.settle()
+    expect(t!.has("Do you want to save the changes made to “notes.txt”?")).toBeTrue()
+    tapLast("Save", AccessRole.Button)
+    expect(read(docs .. "/notes.txt")).toBe("changed")
+    expect(t!.has("Do you want to save the changes made to “Untitled”?")).toBeTrue()
+  end
+
+  test "makes the text larger and smaller, and keeps it so" do
+    open()
+    t!.tap("Larger", AccessRole.Button)
+    t!.press("ctrl+=")
+    expect(EditorWindow.state.settings.size).toBe(16.0)
+    t!.press("ctrl+-")
+    expect(Settings().size).toBe(15.0)
+  end
+
+  test "turns wrapping off from the View menu, ticked while on" do
+    open()
+    expect(wm!.item("View", "Wrap Lines").checked).toBe(true)
+    wm!.choose("View", "Wrap Lines")
+    t!.settle()
+    expect(EditorWindow.state.settings.wrap).toBeFalse()
+    expect(t!.find("Wrap", AccessRole.Button).semantics.selected ?? false).toBeFalse()
+    expect(wm!.item("View", "Wrap Lines").checked).toBe(false)
+  end
+
+  test "finds in every file in the folder, and opens what it found" do
+    tabs!.open(docs .. "/notes.txt")
+    open()
+    t!.press("ctrl+shift+f")
+    expect(t!.has("In Documents")).toBeTrue()
+    t!.typeText("banana")
+    t!.press("return")
+    expect(t!.has("1 found in 1 file.")).toBeTrue()
+    t!.tap("notes.txt, line 2", AccessRole.Button)
+    expect(t!.has("Find in Files", AccessRole.Heading)).toBeFalse()
+    expect(tabs!.document().anchor).toBe(6)
+    expect(tabs!.document().caret).toBe(12)
+  end
+
+  test "replaces in every file in the folder" do
+    write(docs .. "/other.txt", "an apple")
+    tabs!.open(docs .. "/notes.txt")
+    open()
+    t!.press("ctrl+shift+f")
+    t!.typeText("apple")
+    t!.tap("Replace", AccessRole.TextField)
+    t!.typeText("pear")
+    t!.tap("Replace All", AccessRole.Button)
+    expect(read(docs .. "/other.txt")).toBe("an apple")
+    tapLast("Replace All", AccessRole.Button)
+    expect(read(docs .. "/other.txt")).toBe("an pear")
+    expect(t!.has("Replaced 3 in 2 files.")).toBeTrue()
+    expect(tabs!.document().text).toBe("pear\nbanana pear\n")
+  end
+
+  test "says why a file could not be opened" do
+    write(docs .. "/b.bin", String.char(0))
+    open()
+    t!.press("ctrl+o")
+    t!.doubleTap("b.bin", AccessRole.ListItem)
+    expect(t!.has("“b.bin” is not a text file.")).toBeTrue()
+  end
+
+  test "looks as it did" do
+    tabs!.open(docs .. "/notes.txt")
+    open()
+    t!.press("ctrl+n")
+    t!.typeText("A new document")
+    t!.snapshot("tabs")
+  end
+end

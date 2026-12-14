@@ -1,0 +1,209 @@
+from model import Document, FindInFiles, Settings, Tabs
+from support.Files import home, write, read
+
+describe "A document" do
+  local docs = ""
+
+  before do
+    docs = home() .. "/Documents"
+  end
+
+  test "opens a text file, its lines ending in new-lines" do
+    write(docs .. "/a.txt", "one\r\ntwo\r\n")
+    local document = Document()
+    expect(document.open(docs .. "/a.txt")).toBeTrue()
+    expect(document.text).toBe("one\ntwo\n")
+    expect(document.title()).toBe("a.txt")
+    expect(document.edited()).toBeFalse()
+  end
+
+  test "named but not there yet, is a new document with that name" do
+    local document = Document()
+    expect(document.open(docs .. "/new.txt")).toBeTrue()
+    expect(document.text).toBe("")
+    expect(document.title()).toBe("new.txt")
+  end
+
+  test "does not open what is not text, or too large, and says why" do
+    write(docs .. "/b.bin", "a" .. String.char(0) .. "b")
+    local document = Document()
+    document.text = "kept"
+    expect(document.open(docs .. "/b.bin")).toBeFalse()
+    expect(document.problem).toBe("“b.bin” is not a text file.")
+    expect(document.text).toBe("kept")
+    write(docs .. "/big.txt", String.rep("x", Document.largest + 1))
+    expect(document.open(docs .. "/big.txt")).toBeFalse()
+    expect(document.problem).toBe("“big.txt” is too large to open.")
+  end
+
+  test "is saved, and then not edited" do
+    local document = Document()
+    document.text = "hello"
+    expect(document.edited()).toBeTrue()
+    expect(document.save()).toBeFalse()
+    expect(document.saveAs(docs .. "/hello.txt")).toBeTrue()
+    expect(read(docs .. "/hello.txt")).toBe("hello")
+    expect(document.edited()).toBeFalse()
+    expect(Os.exists(docs .. "/hello.txt.part")).toBeFalse()
+  end
+
+  test "says so when it cannot be saved there" do
+    local document = Document()
+    document.text = "x"
+    expect(document.saveAs("/proc/no/such/place/x.txt")).toBeFalse()
+    expect(document.problem).toBe("“x.txt” could not be saved in this location.")
+    expect(document.edited()).toBeTrue()
+  end
+
+  test "gives up what was typed" do
+    write(docs .. "/a.txt", "saved")
+    local document = Document()
+    document.open(docs .. "/a.txt")
+    document.text = "changed"
+    document.discard()
+    expect(document.text).toBe("saved")
+  end
+
+  test "kept as the window closes: to its file, or to Documents under a free name" do
+    write(docs .. "/a.txt", "old")
+    local named = Document()
+    named.open(docs .. "/a.txt")
+    named.text = "new"
+    named.keep()
+    expect(read(docs .. "/a.txt")).toBe("new")
+    write(docs .. "/Untitled.txt", "taken")
+    local fresh = Document()
+    fresh.text = "draft"
+    fresh.keep()
+    expect(fresh.path != docs .. "/Untitled.txt").toBeTrue()
+    expect(read(fresh.path)).toBe("draft")
+    expect(read(docs .. "/Untitled.txt")).toBe("taken")
+    local blank = Document()
+    blank.text = "  \n"
+    blank.keep()
+    expect(blank.path).toBe("")
+  end
+end
+
+describe "The tabs" do
+  local docs = ""
+
+  before do
+    docs = home() .. "/Documents"
+    write(docs .. "/a.txt", "a")
+    write(docs .. "/b.txt", "b")
+  end
+
+  test "open a file in the new document nothing was done with" do
+    local tabs = Tabs()
+    tabs.open(docs .. "/a.txt")
+    expect(tabs.documents).toHaveLength(1)
+    tabs.open(docs .. "/b.txt")
+    expect(tabs.documents).toHaveLength(2)
+    expect(tabs.shown).toBe(2)
+  end
+
+  test "show a file already open, not open it twice" do
+    local tabs = Tabs()
+    tabs.open(docs .. "/a.txt")
+    tabs.open(docs .. "/b.txt")
+    tabs.open(docs .. "/a.txt")
+    expect(tabs.documents).toHaveLength(2)
+    expect(tabs.shown).toBe(1)
+  end
+
+  test "say on the tab shown why a file could not be opened" do
+    write(docs .. "/c.bin", String.char(0))
+    local tabs = Tabs()
+    tabs.document().text = "typed"
+    expect(tabs.open(docs .. "/c.bin")).toBeFalse()
+    expect(tabs.documents).toHaveLength(1)
+    expect(tabs.document().problem).toBe("“c.bin” is not a text file.")
+  end
+
+  test "step round the ends, and close to the one before" do
+    local tabs = Tabs()
+    tabs.add()
+    tabs.add()
+    expect(tabs.shown).toBe(3)
+    tabs.step(1)
+    expect(tabs.shown).toBe(1)
+    tabs.step(-1)
+    expect(tabs.shown).toBe(3)
+    tabs.close(3)
+    expect(tabs.shown).toBe(2)
+    tabs.close(1)
+    expect(tabs.shown).toBe(1)
+    tabs.close(1)
+    expect(tabs.documents).toHaveLength(1)
+  end
+
+  test "know which have changes not saved" do
+    local tabs = Tabs()
+    tabs.document().text = "x"
+    tabs.add()
+    tabs.add().text = "y"
+    expect(tabs.edited()).toEqual({1, 3})
+  end
+end
+
+describe "The settings" do
+  before do
+    home()
+  end
+
+  test "are kept, and the size within bounds" do
+    local settings = Settings()
+    expect(settings.size).toBe(14.0)
+    settings.wrap = false
+    settings.resize(100.0)
+    expect(settings.size).toBe(Settings.largest)
+    local again = Settings()
+    expect(again.size).toBe(Settings.largest)
+    expect(again.wrap).toBeFalse()
+  end
+end
+
+describe "Find in Files" do
+  local docs = ""
+
+  before do
+    docs = home() .. "/Documents"
+    Os.mkdir(docs .. "/sub", true)
+    write(docs .. "/a.txt", "Apple pie\nno fruit\napple")
+    write(docs .. "/sub/b.txt", "an apple (a day)")
+    write(docs .. "/.hidden.txt", "apple")
+    write(docs .. "/c.bin", "apple" .. String.char(0))
+  end
+
+  test "finds in every text file under the folder, line by line" do
+    local found = FindInFiles.search(docs, "apple", false, {})
+    expect(found).toHaveLength(3)
+    expect(found[1]!.line).toBe(1)
+    expect(found[2]!.line).toBe(3)
+    expect(found[2]!.start).toBe(String.len("Apple pie\nno fruit\n"))
+    expect(found[3]!.text).toBe("an apple (a day)")
+    expect(FindInFiles.search(docs, "apple", true, {})).toHaveLength(2)
+    expect(FindInFiles.search(docs, "(a day)", true, {})).toHaveLength(1)
+  end
+
+  test "finds in an open document as it is in its tab" do
+    local open = Document()
+    open.open(docs .. "/a.txt")
+    open.text = "no fruit here"
+    expect(FindInFiles.search(docs, "apple", false, {open})).toHaveLength(1)
+  end
+
+  test "replaces on disk, and in an open document without saving it" do
+    local open = Document()
+    open.open(docs .. "/a.txt")
+    local count, files = FindInFiles.replaceAll(docs, "apple", "pear", false, {open})
+    expect(count).toBe(3)
+    expect(files).toBe(2)
+    expect(read(docs .. "/sub/b.txt")).toBe("an pear (a day)")
+    expect(open.text).toBe("pear pie\nno fruit\npear")
+    expect(open.edited()).toBeTrue()
+    expect(read(docs .. "/a.txt")).toBe("Apple pie\nno fruit\napple")
+    expect(read(docs .. "/.hidden.txt")).toBe("apple")
+  end
+end

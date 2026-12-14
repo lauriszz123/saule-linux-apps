@@ -87,6 +87,8 @@ describe "The file panel" do
     expect(t!.has("To Anna.txt", AccessRole.ListItem)).toBeTrue()
     t!.tap("Enclosing Folder", AccessRole.Button)
     expect(t!.has("Notes.txt", AccessRole.ListItem)).toBeTrue()
+    t!.tap("Home", AccessRole.Button)
+    expect(t!.has("Documents", AccessRole.ListItem)).toBeTrue()
   end
 
   test "saves under the name typed, and not one with a slash" do
@@ -129,6 +131,6 @@ describe "The file panel" do
 
   test "a folder that cannot be read shows the home" do
     state!.askOpen(home .. "/No such folder")
-    expect(state!.folder).toBe(Places.home())
+    expect(state!.folder).toBe(home)
   end
 end

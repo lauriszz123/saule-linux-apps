@@ -18,15 +18,10 @@ export class Place
 end
 
 export class Places
-  -- The home, read once: a program's environment does not change while it
-  -- runs, and the window asks for it every frame.
-  static local homeIs: string? = nil
-
+  -- The home, read each time: it is one look at the environment, and a
+  -- test gives each of its cases a home of its own (`Fake.home`).
   static fn home() -> string
-    if Places.homeIs == nil then
-      Places.homeIs = Os.getenv("HOME") ?? "/"
-    end
-    return Places.homeIs!
+    return Os.getenv("HOME") ?? "/"
   end
 
   -- Not a folder: the computer's disks, each to be opened, as a Mac's

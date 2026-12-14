@@ -1,0 +1,23 @@
+-- A home for a test, with a Documents folder and files written in it.
+
+export fn home() -> string
+  local home = Fake.home()
+  Os.mkdir(home .. "/Documents", true)
+  return home
+end
+
+export fn write(path: string, text: string) -> nil
+  local file = Io.open(path, IoMode.Write)!
+  file.write(text)
+  file.close()
+end
+
+export fn read(path: string) -> string
+  local file = Io.open(path, IoMode.Read)
+  if file == nil then
+    return ""
+  end
+  local text = file!.read("a") ?? ""
+  file!.close()
+  return text
+end
