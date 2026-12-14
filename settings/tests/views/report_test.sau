@@ -3,6 +3,7 @@ from "wmapi" import FakeWm, WmSettings, MachineInfo
 from model import SystemSettings
 from views import BackLink, ReportRow
 from SettingsWindow import SettingsWindow
+from panes import AboutPane
 from support.Service import service, laptop
 
 -- A tester for a window that keeps drawing: the spinner, while a report
@@ -47,6 +48,9 @@ describe "System report" do
   after do
     t!.close()
     FakeWm.remove()
+    AboutPane.clock = fn() -> integer
+      return Os.time()
+    end
   end
 
   test "pressed, makes one and says so, and is not pressed twice" do
@@ -78,6 +82,24 @@ describe "System report" do
     expect(said).toBeTrue()
     t!.tap("Create Report", AccessRole.Button)
     expect(Mock.calls(fake!, "saveReport")).toHaveLength(0)
+  end
+
+  test "when the wait runs out, the button comes back and the count goes" do
+    local now = Os.time()
+    AboutPane.clock = fn() -> integer
+      return now
+    end
+    done(58, "none", "1")
+    open()
+    expect(t!.has("Another report can be created in 2 s.")).toBeTrue()
+    now += 1
+    t!.wait(1.2)
+    expect(t!.has("Another report can be created in 1 s.")).toBeTrue()
+    now += 1
+    t!.wait(1.2)
+    expect(t!.has("Another report can be created in 1 s.")).toBeFalse()
+    t!.tap("Create Report", AccessRole.Button)
+    expect(Mock.calls(fake!, "saveReport")).toHaveLength(1)
   end
 
   test "a minute after, it can be pressed again" do

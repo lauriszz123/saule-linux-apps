@@ -21,6 +21,11 @@ export class AboutPane extends View
   -- How often the system is asked about again, in seconds.
   static every: float = 1.0
 
+  -- Now, in Unix seconds: `Os.time`, or a test's clock.
+  static clock: fn() -> integer = fn() -> integer
+    return Os.time()
+  end
+
   -- It has a tick to run: see `View.ticks`.
   fn ticks() -> boolean
     return true
@@ -45,9 +50,13 @@ export class AboutPane extends View
     local before = AboutPane.said(self.settings.info)
     self.settings.refreshInfo()
     local machine = self.settings.refreshMachine()
-    -- The report's wait counts down, a second at a time.
-    local counting = ReportRow.making(self.settings.machine, Os.time()) or ReportRow.left(self.settings.machine, Os.time()) > 0
-    if machine or counting or AboutPane.said(self.settings.info) != before then
+    -- The report's wait counts down, a second at a time; and once more
+    -- when it is over, for the button to come back and the count to go.
+    local now = AboutPane.clock()
+    local counting = ReportRow.making(self.settings.machine, now) or ReportRow.left(self.settings.machine, now) > 0
+    local counted = (bag.counting as boolean?) ?? false
+    bag.counting = counting
+    if machine or counting or counted or AboutPane.said(self.settings.info) != before then
       el.markNeedsBuild()
     end
   end
@@ -160,7 +169,7 @@ export class AboutPane extends View
       settings.tell(fn(wm: WmSettings)
         wm.saveReport()
       end)
-    end, Os.time())
+    end, AboutPane.clock())
     -- In a pane that scrolls, as the others are: on a netbook's screen
     -- the facts alone are taller than the window.
     return Said.pane({
