@@ -1,0 +1,159 @@
+from uikit import Date
+from model import CalendarEvent, Events, Draft, Showing
+
+describe "An event" do
+  test "says its time, or that it lasts all day" do
+    expect(CalendarEvent(Date(2026, 12, 1), 545, "Call").time()).toBe("09:05")
+    expect(CalendarEvent(Date(2026, 12, 1), -1, "Trip").time()).toBe("All-day")
+  end
+
+  test "reads a time and a date, and nothing else" do
+    expect(CalendarEvent.minutesOf("09:05")).toBe(545)
+    expect(CalendarEvent.minutesOf("24:00")).toBe(-1)
+    expect(CalendarEvent.minutesOf("9")).toBe(-1)
+    expect(CalendarEvent.minutesOf("-")).toBe(-1)
+    expect(CalendarEvent.dateOf("2028-02-29")?.toString()).toBe("2028-02-29")
+    expect(CalendarEvent.dateOf("2026-02-29")).toBeNil()
+    expect(CalendarEvent.dateOf("2026-13-01")).toBeNil()
+    expect(CalendarEvent.dateOf("yesterday")).toBeNil()
+  end
+
+  test "comes in a day all-day first, then by time, then by title" do
+    local day = Date(2026, 12, 1)
+    expect(CalendarEvent(day, -1, "Z").before(CalendarEvent(day, 0, "A"))).toBeTrue()
+    expect(CalendarEvent(day, 60, "b").before(CalendarEvent(day, 60, "C"))).toBeTrue()
+    expect(CalendarEvent(day, 120, "A").before(CalendarEvent(day, 60, "Z"))).toBeFalse()
+  end
+end
+
+describe "The events" do
+  local path = ""
+
+  before do
+    path = Fake.home() .. "/data/calendar.tsv"
+  end
+
+  test "are kept, and read back in the order of the day" do
+    local events = Events(path)
+    local day = Date(2026, 12, 24)
+    events.add(day, 18 * 60, "Dinner")
+    events.add(day, -1, "Christmas Eve")
+    events.add(day, 9 * 60, "Shop")
+    local again = Events(path)
+    local titles: table<string> = {}
+    for event in again.on(day) do
+      Table.insert(titles, event.title)
+    end
+    expect(titles).toEqual({"Christmas Eve", "Shop", "Dinner"})
+    expect(again.on(Date(2026, 12, 25))).toHaveLength(0)
+    expect(again.problem).toBe("")
+  end
+
+  test "keep a title on one line, without tabs, at most 120 long" do
+    expect(Events.tidy("  a\tb\nc  ")).toBe("a b c")
+    expect(String.len(Events.tidy(String.rep("x", 200)))).toBe(120)
+    local events = Events(path)
+    expect(events.add(Date(2026, 1, 1), -1, "   ")).toBeNil()
+    expect(events.all).toHaveLength(0)
+  end
+
+  test "are changed and removed, and kept so" do
+    local events = Events(path)
+    local event = events.add(Date(2026, 1, 1), 600, "Call")!
+    events.change(event, Date(2026, 1, 2), -1, "Call Anna")
+    expect(Events(path).on(Date(2026, 1, 2))[1]!.title).toBe("Call Anna")
+    events.remove(event)
+    expect(Events(path).all).toHaveLength(0)
+  end
+
+  test "skip a line they cannot read" do
+    Os.mkdir(String.sub(path, 1, String.len(path) - String.len("/calendar.tsv")), true)
+    local file = Io.open(path, IoMode.Write)!
+    file.write("2026-01-01\t-\tNew Year\nnonsense\n2026-02-30\t-\tNo such day\n2026-01-02\t25:00\tLate\n")
+    file.close()
+    local events = Events(path)
+    expect(events.all).toHaveLength(2)
+    expect(events.on(Date(2026, 1, 2))[1]!.allDay()).toBeTrue()
+  end
+
+  test "say so when they cannot be saved" do
+    local events = Events("/proc/no/such/place/calendar.tsv")
+    events.add(Date(2026, 1, 1), -1, "Lost")
+    expect(events.problem).toBe("Events could not be saved.")
+  end
+end
+
+describe "What is shown" do
+  before do
+    -- Saturday 12 December 2026, 09:00 in UTC.
+    Fake.clock(1797066000)
+  end
+
+  test "is today's month, today chosen" do
+    local showing = Showing()
+    expect(showing.month.toString()).toBe(Date.today().startOfMonth().toString())
+    expect(showing.day.equals(Date.today())).toBeTrue()
+  end
+
+  test "turns a month, to the same day or the month's last" do
+    local showing = Showing()
+    showing.choose(Date(2026, 1, 31))
+    showing.turn(1)
+    expect(showing.day.toString()).toBe("2026-02-28")
+    expect(showing.month.toString()).toBe("2026-02-01")
+    showing.turn(-1)
+    expect(showing.day.toString()).toBe("2026-01-28")
+  end
+
+  test "takes four to six weeks" do
+    local showing = Showing()
+    showing.choose(Date(2027, 2, 1))
+    local weeks = showing.weeks()
+    expect(weeks >= 4 and weeks <= 6).toBeTrue()
+    expect(showing.first().addDays(weeks * 7 - 1).isBefore(Date(2027, 2, 28))).toBeFalse()
+  end
+
+  test "finds the day under a point" do
+    local showing = Showing()
+    showing.width = 700.0
+    showing.height = 26.0 + 600.0
+    expect(showing.dayAt(10.0, 10.0)).toBeNil()
+    expect(showing.dayAt(5.0, 30.0)?.toString()).toBe(showing.first().toString())
+    expect(showing.dayAt(695.0, 30.0)?.toString()).toBe(showing.first().addDays(6).toString())
+  end
+
+  test "starts a new event at nine, or today at the next hour" do
+    local showing = Showing()
+    showing.choose(Date(2026, 12, 20))
+    showing.compose()
+    expect(showing.draft!.minutes).toBe(9 * 60)
+    showing.today()
+    showing.compose()
+    local hour = (Os.date("%H") as integer?) ?? 0
+    expect(showing.draft!.minutes).toBe(Math.min(hour + 1, 23) * 60)
+  end
+end
+
+describe "A draft" do
+  test "keeps its time while all-day, and goes round the clock" do
+    local draft = Draft(Date(2026, 1, 1), 23 * 60 + 30)
+    draft.shift(60)
+    expect(draft.minutes).toBe(30)
+    draft.shift(-60)
+    expect(draft.minutes).toBe(23 * 60 + 30)
+    draft.allDay = true
+    expect(draft.kept()).toBe(-1)
+    draft.allDay = false
+    expect(draft.kept()).toBe(23 * 60 + 30)
+  end
+
+  test "of an event, starts as it is" do
+    local event = CalendarEvent(Date(2026, 1, 1), -1, "Trip")
+    local draft = Draft(event.date, 540, event)
+    expect(draft.title).toBe("Trip")
+    expect(draft.allDay).toBeTrue()
+    expect(draft.minutes).toBe(540)
+    expect(draft.ready()).toBeTrue()
+    expect(Draft(event.date, 540).ready()).toBeFalse()
+  end
+end

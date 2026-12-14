@@ -1,0 +1,141 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Events, Showing
+from views import CalendarWindow
+
+describe "The window" do
+  local wm: FakeWm? = nil
+  local events: Events? = nil
+  local showing: Showing? = nil
+  local t: Tester? = nil
+
+  -- A click on `date` in the month shown.
+  local tapDay = fn(date: Date) -> nil
+    local grid = t!.find(nil, AccessRole.Table).frame
+    local first = showing!.first()
+    local index = date.epochDay() - first.epochDay()
+    local wide = grid.width / 7.0
+    local tall = (grid.height - Showing.head) / (showing!.weeks() as float)
+    local column = index % 7
+    if Locale.rightToLeft() then
+      column = 6 - column
+    end
+    t!.tapAt(grid.x + wide * (column as float) + wide / 2.0, grid.y + Showing.head + tall * ((index / 7) as float) + tall / 2.0)
+  end
+
+  before do
+    -- Saturday 12 December 2026, 09:00 in UTC.
+    Fake.clock(1797066000)
+    wm = FakeWm.install()
+    events = Events(Fake.home() .. "/calendar.tsv")
+    events!.add(Date.today(), 9 * 60, "Dentist")
+    events!.add(Date.today(), -1, "Holiday")
+    showing = Showing()
+    t = Tester(CalendarWindow(events!, showing!), width: 860, height: 580)
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "shows the month, and today's events, all-day first" do
+    local month = Date.monthName(Date.today().month) .. " " .. Date.today().year
+    expect(t!.has(month, AccessRole.Heading)).toBeTrue()
+    local list = t!.find("Events", AccessRole.List)
+    expect(list.children[1]!.semantics.label).toBe("Holiday")
+    expect(list.children[1]!.semantics.value).toBe("All-day")
+    expect(list.children[2]!.semantics.value).toBe("09:00")
+  end
+
+  test "chooses a day by a click and by its keys" do
+    local next = Date.today().addDays(1)
+    tapDay(next)
+    expect(showing!.day.equals(next)).toBeTrue()
+    expect(t!.has("Events", AccessRole.List)).toBeFalse()
+    t!.press("down")
+    expect(showing!.day.equals(next.addDays(7))).toBeTrue()
+    t!.press("t")
+    expect(showing!.day.equals(Date.today())).toBeTrue()
+  end
+
+  test "turns the months by its buttons and keys" do
+    local start = showing!.month
+    t!.tap("Next Month", AccessRole.Button)
+    expect(showing!.month.equals(start.addMonths(1))).toBeTrue()
+    t!.press("pageup")
+    t!.press("pageup")
+    expect(showing!.month.equals(start.addMonths(-1))).toBeTrue()
+    t!.tap("Today", AccessRole.Button)
+    expect(showing!.month.equals(start)).toBeTrue()
+  end
+
+  test "adds an event, written in the sheet" do
+    t!.press("ctrl+n")
+    expect(t!.has("New Event", AccessRole.Heading)).toBeTrue()
+    expect(t!.find("Add", AccessRole.Button).semantics.disabled).toBe(true)
+    t!.typeText("Call Anna")
+    t!.tap("An hour later", AccessRole.Button)
+    t!.tap("Add", AccessRole.Button)
+    expect(t!.has("New Event", AccessRole.Heading)).toBeFalse()
+    local added = events!.on(Date.today())
+    expect(added).toHaveLength(3)
+    expect(added[3]!.title).toBe("Call Anna")
+    expect(added[3]!.time()).toBe("11:00")
+    expect(t!.find("Call Anna", AccessRole.ListItem).semantics.selected).toBe(true)
+  end
+
+  test "adds an all-day event with Return in the title" do
+    t!.tap("Next Month", AccessRole.Button)
+    t!.tap("Previous Month", AccessRole.Button)
+    t!.press("ctrl+n")
+    t!.typeText("Trip")
+    t!.tap("All-day", AccessRole.Toggle)
+    t!.tap("Title", AccessRole.TextField)
+    t!.press("return")
+    expect(events!.on(Date.today())[1]!.title).toBe("Holiday")
+    expect(events!.on(Date.today())[2]!.title).toBe("Trip")
+  end
+
+  test "a sheet turned down adds nothing" do
+    t!.press("return")
+    t!.typeText("Nothing")
+    t!.tap("Cancel", AccessRole.Button)
+    expect(events!.all).toHaveLength(2)
+  end
+
+  test "changes an event opened twice" do
+    t!.doubleTap("Dentist", AccessRole.ListItem)
+    expect(t!.has("Edit Event", AccessRole.Heading)).toBeTrue()
+    t!.press("ctrl+a")
+    t!.typeText("Dentist, check-up")
+    t!.tap("Save", AccessRole.Button)
+    expect(t!.has("Dentist, check-up", AccessRole.ListItem)).toBeTrue()
+    expect(events!.all).toHaveLength(2)
+  end
+
+  test "deletes the event chosen with Delete, and Undo brings it back" do
+    t!.tap("Dentist", AccessRole.ListItem)
+    expect(wm!.item("Edit", "Delete Event").enabled).toBeTrue()
+    t!.press("delete")
+    expect(t!.has("Dentist", AccessRole.ListItem)).toBeFalse()
+    expect(t!.has("Deleted “Dentist”")).toBeTrue()
+    t!.tap("Undo", AccessRole.Button)
+    expect(t!.has("Dentist", AccessRole.ListItem)).toBeTrue()
+  end
+
+  test "says when events cannot be saved" do
+    t!.close()
+    events = Events("/proc/no/such/place/calendar.tsv")
+    t = Tester(CalendarWindow(events!, Showing()), width: 860, height: 580)
+    t!.press("ctrl+n")
+    t!.typeText("Lost")
+    t!.press("return")
+    expect(t!.has("Events could not be saved.")).toBeTrue()
+  end
+
+  test "looks as it did" do
+    t!.tap("Dentist", AccessRole.ListItem)
+    t!.snapshot("december")
+  end
+end
