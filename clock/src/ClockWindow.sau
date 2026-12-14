@@ -105,7 +105,8 @@ export class ClockWindow extends View
     end
 
     -- What moves is drawn again as it moves: a running stopwatch every
-    -- frame, the rest when the second changes.
+    -- frame, the clock when its second changes, and a running timer when
+    -- the time it shows does, which is not when the clock's second does.
     local tab = ClockWindow.tab
     if tab == "stopwatch" and ClockWindow.stopwatch.running then
       el.markNeedsBuild()
@@ -114,7 +115,14 @@ export class ClockWindow extends View
     local second = Os.date("%S")
     if second != (bag.second as string?) then
       bag.second = second
-      if tab == "clock" or ClockWindow.countdown.running then
+      if tab == "clock" then
+        el.markNeedsBuild()
+      end
+    end
+    if ClockWindow.countdown.running then
+      local left = Countdown.said(ClockWindow.countdown.remaining(now))
+      if left != (bag.left as string?) then
+        bag.left = left
         el.markNeedsBuild()
       end
     end

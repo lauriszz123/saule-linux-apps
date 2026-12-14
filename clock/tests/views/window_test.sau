@@ -1,0 +1,139 @@
+from uikit import *
+from "wmapi" import FakeWm
+from ClockWindow import ClockWindow
+from Stopwatch import Stopwatch
+from Countdown import Countdown
+
+describe "The window" do
+  local wm: FakeWm? = nil
+  local t: Tester? = nil
+
+  -- What the big figures say: the one text that reads like a time.
+  local shown = fn() -> string
+    for node in t!.findAll(nil, AccessRole.Text) do
+      local label = node.semantics.label ?? ""
+      if String.match(label, "^%d+:%d%d") != nil then
+        return label
+      end
+    end
+    return ""
+  end
+
+  before do
+    Fake.clock(1765700000)
+    ClockWindow.tab = "clock"
+    ClockWindow.stopwatch = Stopwatch()
+    ClockWindow.countdown = Countdown(300)
+    wm = FakeWm.install()
+    t = Tester(ClockWindow(), width: 380, height: 460)
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "shows the time and the day" do
+    expect(t!.has(Os.date("%H:%M:%S"))).toBeTrue()
+    expect(t!.has("Clock")).toBeTrue()
+    expect(wm!.item("View", "Clock").checked).toBe(true)
+  end
+
+  test "the stopwatch counts, takes laps, stops and resets" do
+    -- It redraws every frame while it runs.
+    t!.moving = true
+    t!.tap("Stopwatch")
+    expect(shown()).toBe("00:00.00")
+    expect(t!.find("Reset", AccessRole.Button).semantics.disabled).toBeTrue()
+    t!.tap("Start", AccessRole.Button)
+    t!.wait(1.5)
+    t!.tap("Lap", AccessRole.Button)
+    t!.wait(1.0)
+    t!.tap("Stop", AccessRole.Button)
+    -- Stopped, it holds still.
+    local stopped = shown()
+    expect(stopped).toMatch("^00:0[2-4]%.")
+    t!.wait(2.0)
+    expect(shown()).toBe(stopped)
+    local laps = t!.find("Laps", AccessRole.List)
+    expect(laps.children).toHaveLength(1)
+    expect(laps.children[1]!.semantics.label).toBe("Lap 1")
+    expect(laps.children[1]!.semantics.value ?? "").toMatch("^00:0[1-2]%.")
+    t!.tap("Reset", AccessRole.Button)
+    expect(shown()).toBe("00:00.00")
+    expect(t!.find("Laps", AccessRole.List).children).toHaveLength(0)
+  end
+
+  test "the stopwatch by its keys, and its menu following" do
+    -- It redraws every frame while it runs.
+    t!.moving = true
+    t!.press("ctrl+2")
+    expect(wm!.item("View", "Stopwatch").checked).toBe(true)
+    expect(wm!.item("Controls", "Start").enabled).toBeTrue()
+    t!.press("space")
+    t!.wait(1.0)
+    expect(wm!.item("Controls", "Stop").enabled).toBeTrue()
+    expect(wm!.item("Controls", "Lap").enabled).toBeTrue()
+    t!.typeText("l")
+    t!.press("space")
+    expect(t!.find("Laps", AccessRole.List).children).toHaveLength(1)
+    expect(wm!.item("Controls", "Reset").enabled).toBeTrue()
+    t!.typeText("r")
+    expect(shown()).toBe("00:00.00")
+  end
+
+  test "a menu item does what its keys do" do
+    wm!.choose("View", "Timer")
+    t!.settle()
+    expect(shown()).toBe("05:00")
+    wm!.choose("Controls", "Start")
+    -- Started on the next frame; a part of a second left reads as a whole one.
+    t!.wait(2.1)
+    expect(shown()).toBe("04:58")
+  end
+
+  test "the timer is set to a length, runs down, and says so once" do
+    t!.tap("Timer")
+    t!.tap("1 minute", AccessRole.Radio)
+    expect(t!.find("1 minute", AccessRole.Radio).semantics.checked).toBe(true)
+    expect(shown()).toBe("01:00")
+    t!.tap("A minute more", AccessRole.Button)
+    expect(shown()).toBe("02:00")
+    t!.tap("Start", AccessRole.Button)
+    t!.wait(30.0)
+    t!.tap("Pause", AccessRole.Button)
+    expect(shown()).toBe("01:30")
+    t!.tap("Resume", AccessRole.Button)
+    t!.wait(91.0)
+    expect(wm!.notices).toHaveLength(1)
+    expect(wm!.notices[1]!.title).toBe("Timer")
+    expect(wm!.notices[1]!.actions).toEqual({"Stop", "Repeat"})
+    expect(t!.has("The timer has finished.")).toBeTrue()
+    wm!.answer("Timer", "Stop")
+    t!.settle()
+    expect(shown()).toBe("02:00")
+    expect(wm!.notices).toHaveLength(1)
+  end
+
+  test "Repeat starts the timer again" do
+    ClockWindow.countdown = Countdown(10)
+    t!.tap("Timer")
+    t!.tap("Start", AccessRole.Button)
+    t!.wait(11.0)
+    wm!.answer("Timer", "Repeat")
+    t!.wait(3.0)
+    expect(shown()).toBe("00:07")
+  end
+
+  test "looks as it did" do
+    -- It redraws every frame while it runs.
+    t!.moving = true
+    t!.tap("Stopwatch")
+    t!.tap("Start", AccessRole.Button)
+    t!.wait(1.25)
+    t!.tap("Lap", AccessRole.Button)
+    t!.wait(2.0)
+    t!.tap("Stop", AccessRole.Button)
+    t!.snapshot("stopwatch")
+  end
+end

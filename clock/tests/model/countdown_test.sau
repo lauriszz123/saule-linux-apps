@@ -1,0 +1,59 @@
+from Countdown import Countdown
+
+describe "A timer" do
+  test "counts down while it runs, never below nothing" do
+    local c = Countdown(60)
+    c.start(100.0)
+    expect(c.remaining(110.0)).toBe(50.0)
+    expect(c.remaining(500.0)).toBe(0.0)
+  end
+
+  test "paused, keeps what was left" do
+    local c = Countdown(60)
+    c.start(0.0)
+    c.pause(20.0)
+    expect(c.remaining(1000.0)).toBe(40.0)
+    c.start(1000.0)
+    expect(c.remaining(1010.0)).toBe(30.0)
+  end
+
+  test "says it has run out once" do
+    local c = Countdown(10)
+    c.start(0.0)
+    expect(c.check(5.0)).toBeFalse()
+    expect(c.check(10.0)).toBeTrue()
+    expect(c.finished).toBeTrue()
+    expect(c.check(11.0)).toBeFalse()
+  end
+
+  test "has begun once started or run, and not after a reset" do
+    local c = Countdown(30)
+    expect(c.begun()).toBeFalse()
+    c.start(0.0)
+    expect(c.begun()).toBeTrue()
+    c.reset()
+    expect(c.begun()).toBeFalse()
+    expect(c.remaining(99.0)).toBe(30.0)
+  end
+
+  test "is set within nothing and a second short of a hundred hours" do
+    local c = Countdown()
+    c.set(-5)
+    expect(c.length).toBe(0)
+    c.set(400000)
+    expect(c.length).toBe(Countdown.longest)
+  end
+
+  test "set to nothing, cannot start" do
+    local c = Countdown(0)
+    c.start(0.0)
+    expect(c.running).toBeFalse()
+  end
+
+  test "says what is left, a part of a second as a whole one" do
+    expect(Countdown.said(300.0)).toBe("05:00")
+    expect(Countdown.said(0.2)).toBe("00:01")
+    expect(Countdown.said(0.0)).toBe("00:00")
+    expect(Countdown.said(3900.0)).toBe("1:05:00")
+  end
+end
