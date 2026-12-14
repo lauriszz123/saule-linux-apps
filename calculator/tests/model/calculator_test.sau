@@ -1,0 +1,166 @@
+from Calculator import Calculator
+
+-- Press each key in `keys`, separated by spaces, as the window does.
+fn keyed(keys: string) -> Calculator
+  local c = Calculator()
+  for key in String.split(keys, " ") do
+    match key
+      case "." then c.point()
+      case "=" then c.equals()
+      case "%" then c.percent()
+      case "±" then c.negate()
+      case "C" then c.clear()
+      case "back" then c.back()
+      case _ then
+        if String.len(key) == 1 and key >= "0" and key <= "9" then
+          c.digit(key)
+        else
+          c.operate(key)
+        end
+    end
+  end
+  return c
+end
+
+describe "Arithmetic" do
+  test "is done in the order it is pressed, as a pocket calculator does" do
+    expect(keyed("2 + 3 × 4 =").shown).toBe("20")
+  end
+
+  test "each operation" do
+    expect(keyed("9 − 1 2 =").shown).toBe("-3")
+    expect(keyed("6 × 7 =").shown).toBe("42")
+    expect(keyed("1 ÷ 4 =").shown).toBe("0.25")
+    expect(keyed("1 ÷ 3 =").shown).toBe("0.33333333")
+  end
+
+  test "equals again does the last operation again" do
+    expect(keyed("2 + 3 = = =").shown).toBe("11")
+  end
+
+  test "an operation changed before the second number replaces the first" do
+    expect(keyed("8 + × 2 =").shown).toBe("16")
+  end
+
+  test "the waiting operation is the one lit" do
+    local c = keyed("5 ×")
+    expect(c.operation).toBe("×")
+    c.digit("2")
+    c.equals()
+    expect(c.operation).toBe("")
+  end
+end
+
+describe "Entry" do
+  test "no more than nine digits" do
+    expect(keyed("1 2 3 4 5 6 7 8 9 0").shown).toBe("123456789")
+  end
+
+  test "one decimal point, a nought before it when typed first" do
+    expect(keyed(". 5 . 2").shown).toBe("0.52")
+  end
+
+  test "the sign changes, and nought has none" do
+    expect(keyed("7 ±").shown).toBe("-7")
+    expect(keyed("7 ± ±").shown).toBe("7")
+    expect(keyed("±").shown).toBe("0")
+  end
+
+  test "a digit taken back, down to nought" do
+    expect(keyed("1 2 back").shown).toBe("1")
+    expect(keyed("1 back back").shown).toBe("0")
+    expect(keyed("± 1 back").shown).toBe("0")
+  end
+
+  test "an answer is not taken back digit by digit" do
+    expect(keyed("1 2 + 3 = back").shown).toBe("15")
+  end
+end
+
+describe "Percent" do
+  test "is a hundredth" do
+    expect(keyed("5 0 %").shown).toBe("0.5")
+  end
+
+  test "after + or −, that much of the number before" do
+    expect(keyed("2 0 0 + 1 0 % =").shown).toBe("220")
+    expect(keyed("2 0 0 − 1 0 % =").shown).toBe("180")
+  end
+end
+
+describe "Clearing" do
+  test "C clears the entry and keeps the operation waiting" do
+    local c = keyed("5 + 3")
+    expect(c.entering()).toBeTrue()
+    c.clear()
+    expect(c.shown).toBe("0")
+    expect(c.operation).toBe("+")
+    c.digit("4")
+    c.equals()
+    expect(c.shown).toBe("9")
+  end
+
+  test "AC clears everything" do
+    local c = keyed("5 + 3 C C")
+    expect(c.operation).toBe("")
+    c.digit("4")
+    c.equals()
+    expect(c.shown).toBe("4")
+  end
+end
+
+describe "Errors" do
+  test "dividing by nought is an error, and nothing more is done with it" do
+    local c = keyed("5 ÷ 0 =")
+    expect(c.shown).toBe("Error")
+    expect(c.failed).toBeTrue()
+    c.operate("+")
+    c.equals()
+    expect(c.shown).toBe("Error")
+  end
+
+  test "a digit after an error starts again" do
+    expect(keyed("5 ÷ 0 = 7").shown).toBe("7")
+  end
+end
+
+describe "How a number is shown" do
+  test "whole numbers have no point, others no noughts after it" do
+    expect(Calculator.said(3.0)).toBe("3")
+    expect(Calculator.said(2.50)).toBe("2.5")
+    expect(Calculator.said(-0.0)).toBe("0")
+  end
+
+  test "very large and very small numbers with a power of ten" do
+    expect(Calculator.said(1234567890.0)).toBe("1.2346e+09")
+    expect(Calculator.said(0.00000001)).toBe("1.0000e-08")
+  end
+
+  test "places fit nine digits" do
+    expect(Calculator.said(12345.678912)).toBe("12345.6789")
+  end
+end
+
+describe "Paste" do
+  test "a number as copied from anywhere, thousands and all" do
+    local c = Calculator()
+    expect(c.paste(" 1,234.5 ")).toBeTrue()
+    expect(c.shown).toBe("1234.5")
+    expect(c.paste("−3")).toBeTrue()
+    expect(c.shown).toBe("-3")
+  end
+
+  test "anything else changes nothing" do
+    local c = keyed("4 2")
+    expect(c.paste("forty")).toBeFalse()
+    expect(c.paste("")).toBeFalse()
+    expect(c.shown).toBe("42")
+  end
+
+  test "is what an operation waiting takes as its second number" do
+    local c = keyed("1 0 +")
+    c.paste("5")
+    c.equals()
+    expect(c.shown).toBe("15")
+  end
+end

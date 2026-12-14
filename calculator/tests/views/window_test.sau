@@ -1,0 +1,111 @@
+from shine import Clipboard
+from uikit import *
+from "wmapi" import FakeWm
+from Calculator import Calculator
+from CalculatorView import CalculatorView
+
+describe "The window" do
+  local wm: FakeWm? = nil
+  local t: Tester? = nil
+
+  -- The number on the display: the one text that is no key's.
+  local shown = fn() -> string
+    for node in t!.findAll(nil, AccessRole.Text) do
+      local label = node.semantics.label ?? ""
+      if not t!.has(label, AccessRole.Button) or label == "Error" then
+        return label
+      end
+    end
+    -- A number that is also a key's label (a digit): the first text.
+    return t!.findAll(nil, AccessRole.Text)[1]!.semantics.label ?? ""
+  end
+
+  -- Tap each key named in `keys`, by what it is read as.
+  local tapAll = fn(keys: table<string>)
+    for key in keys do
+      t!.tap(key, AccessRole.Button)
+    end
+  end
+
+  before do
+    wm = FakeWm.install()
+    t = Tester(CalculatorView(Calculator()), width: 280, height: 420)
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "starts at nought, with every key there" do
+    expect(shown()).toBe("0")
+    for key in {"All Clear", "Negative", "Percent", "Divide", "Multiply", "Minus", "Plus", "Equals", "Decimal Point", "0", "9"} do
+      expect(t!.has(key, AccessRole.Button)).toBeTrue()
+    end
+  end
+
+  test "keys tapped work a sum out" do
+    tapAll({"1", "2", "Plus", "3", "0", "Equals"})
+    expect(shown()).toBe("42")
+  end
+
+  test "the operation waiting is shown as chosen" do
+    tapAll({"6", "Multiply"})
+    expect(t!.find("Multiply", AccessRole.Button).semantics.selected).toBe(true)
+    expect(t!.find("Plus", AccessRole.Button).semantics.selected).toBe(false)
+    tapAll({"7", "Equals"})
+    expect(shown()).toBe("42")
+    expect(t!.find("Multiply", AccessRole.Button).semantics.selected).toBe(false)
+  end
+
+  test "All Clear becomes Clear while a number is typed" do
+    t!.tap("5", AccessRole.Button)
+    expect(t!.has("Clear", AccessRole.Button)).toBeTrue()
+    expect(t!.has("All Clear", AccessRole.Button)).toBeFalse()
+    t!.tap("Clear", AccessRole.Button)
+    expect(shown()).toBe("0")
+    expect(t!.has("All Clear", AccessRole.Button)).toBeTrue()
+  end
+
+  test "the keyboard works it out too" do
+    t!.typeText("12*3")
+    t!.press("return")
+    expect(shown()).toBe("36")
+    t!.press("backspace")
+    expect(shown()).toBe("36")
+    t!.press("escape")
+    expect(shown()).toBe("0")
+  end
+
+  test "dividing by nought says Error" do
+    tapAll({"5", "Divide", "0", "Equals"})
+    expect(shown()).toBe("Error")
+  end
+
+  test "gives the bar its Edit menu" do
+    expect(wm!.item("Edit", "Copy").enabled).toBeTrue()
+    expect(wm!.item("Edit", "Paste").enabled).toBeTrue()
+    expect(wm!.item("Edit", "Clear").enabled).toBeTrue()
+  end
+
+  test "Edit › Clear clears" do
+    tapAll({"8", "Plus", "1"})
+    wm!.choose("Edit", "Clear")
+    t!.settle()
+    expect(shown()).toBe("0")
+  end
+
+  test "copies the number shown, and pastes one in its place" do
+    tapAll({"4", "2"})
+    t!.press("ctrl+c")
+    expect(Clipboard.get()).toBe("42")
+    Clipboard.set("1,234")
+    t!.press("ctrl+v")
+    expect(shown()).toBe("1234")
+  end
+
+  test "looks as it did" do
+    tapAll({"1", "2", "Plus", "3"})
+    t!.snapshot("sum")
+  end
+end
