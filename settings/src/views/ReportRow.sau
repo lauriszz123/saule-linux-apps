@@ -1,0 +1,133 @@
+-- About's system report: the button that makes one, and under it how the
+-- last went. While one is made, "Creating Report…" with a spinner; done,
+-- a tick and where it went (sent, saved to the USB drive, or both) and
+-- when; or what went wrong. For a minute after a report the button waits,
+-- and says for how long: one report a minute is plenty, and a second
+-- press does not make a second report that nobody meant.
+--
+-- Drawn from what the machine says (`MachineInfo.report…`, from
+-- saule-linux's system/src/report.rs); `AboutPane` asks again every
+-- second, so the wait counts down.
+
+from uikit import *
+from "wmapi" import MachineInfo, SystemLook
+from RowButton import RowButton
+
+export class ReportRow extends View
+  machine: MachineInfo
+  onCreate: Action
+  -- Now, in Unix seconds: given, for a test to say.
+  now: integer
+
+  -- How long the button waits after a report, in seconds.
+  static wait: integer = 60
+
+  -- When the button was last pressed (Unix seconds): a report is being
+  -- made from then, before the system has said so.
+  static pressed: integer = 0
+
+  fn init(machine: MachineInfo, onCreate: Action, now: integer, key: string? = nil)
+    self.super(key)
+    self.machine = machine
+    self.onCreate = onCreate
+    self.now = now
+  end
+
+  -- Whether a report is being made: the system says so, or the button
+  -- was pressed a moment ago and none has been done since.
+  static fn making(machine: MachineInfo, now: integer) -> boolean
+    if machine.reportMaking then
+      return true
+    end
+    return ReportRow.pressed > machine.reportAt and now - ReportRow.pressed < 10
+  end
+
+  -- How many seconds the button still waits; 0 when it does not.
+  static fn left(machine: MachineInfo, now: integer) -> integer
+    if machine.reportAt <= 0 then
+      return 0
+    end
+    return Math.max(0, ReportRow.wait - (now - machine.reportAt))
+  end
+
+  -- "Today at 23:41", or the date.
+  static fn madeAt(seconds: integer) -> string
+    return Locale.moment(seconds)
+  end
+
+  -- Whether the last report went somewhere: sent, or saved.
+  static fn fine(machine: MachineInfo) -> boolean
+    if String.starts(machine.reportSent, "failed ") then
+      return false
+    end
+    local saved = machine.reportName != "none" and machine.reportName != ""
+    return saved or machine.reportSent == tostring(machine.reports)
+  end
+
+  -- Where the last report went, or what went wrong.
+  static fn outcome(machine: MachineInfo) -> string
+    local sent = machine.reportSent == tostring(machine.reports)
+    local saved = machine.reportName != "none" and machine.reportName != ""
+    local at = ReportRow.madeAt(machine.reportAt)
+    if String.starts(machine.reportSent, "failed ") then
+      local why = String.sub(machine.reportSent, 8)
+      if saved then
+        return "Saved to the USB drive, but not sent. " .. why
+      end
+      return "Not sent. " .. why
+    elseif sent and saved then
+      return "Sent and saved to the USB drive · " .. at
+    elseif sent then
+      return "Sent · " .. at
+    elseif saved then
+      return "Saved to the USB drive · " .. at
+    end
+    return "Not saved. Connect a USB drive, or set up this computer to send reports."
+  end
+
+  fn line(icon: integer?, colour: Color, words: string) -> View
+    local text = Text(words).role(TextRole.Subheadline).foregroundStyle(colour)
+    local mark: View = Spinner(size: 14.0, color: SystemLook.dimText, delay: 0.0)
+    if icon != nil then
+      mark = Icon(icon!, size: 15.0, color: colour)
+    end
+    return HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      show(mark)
+      show(text.expanded())
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local machine = self.machine
+    local making = ReportRow.making(machine, self.now)
+    local left = ReportRow.left(machine, self.now)
+    local onCreate = self.onCreate
+    local now = self.now
+    local button = RowButton("Create Report", fn()
+      ReportRow.pressed = now
+      onCreate()
+    end, enabled: not making and left == 0)
+
+    local rows: table<View> = {
+      HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+        Text("System report").role(TextRole.Body).foregroundStyle(SystemLook.text).expanded()
+        show(button)
+      end,
+    }
+    if making then
+      Table.insert(rows, self.line(nil, SystemLook.dimText, "Creating Report…"))
+    elseif machine.reportAt > 0 then
+      local words = ReportRow.outcome(machine)
+      if ReportRow.fine(machine) then
+        Table.insert(rows, self.line(Icons.check, SystemLook.accent, words))
+      else
+        Table.insert(rows, self.line(Icons.warning, SystemLook.warning, words))
+      end
+      if left > 0 then
+        Table.insert(rows, Text("Another report can be created in " .. tostring(left) .. " s.").role(TextRole.Footnote).foregroundStyle(SystemLook.dimText))
+      end
+    end
+    local column = VStack(alignment: StackAlignment.Fill, spacing: 8.0, children: rows)
+    return column.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0))
+  end
+end

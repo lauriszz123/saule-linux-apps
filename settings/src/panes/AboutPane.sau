@@ -7,7 +7,7 @@ from uikit import *
 from "wmapi" import SystemInfo, WmSettings
 from model import SystemSettings
 from theme import Style
-from views import Group, PaneTitle, Row, RowButton, Said
+from views import Group, PaneTitle, ReportRow, Row, RowButton, Said
 from "wmapi" import SystemLook
 
 export class AboutPane extends View
@@ -30,6 +30,11 @@ export class AboutPane extends View
   -- it says changed: the open windows, the time up.
   fn tick(el: Element, dt: float) -> nil
     local bag: table = el.data.scratch
+    -- A report asked for: said at once, not a second later.
+    if ReportRow.pressed != ((bag.pressed as integer?) ?? 0) then
+      bag.pressed = ReportRow.pressed
+      el.markNeedsBuild()
+    end
     local waited = ((bag.waited as float?) ?? 0.0) + dt
     if waited < AboutPane.every then
       bag.waited = waited
@@ -39,7 +44,10 @@ export class AboutPane extends View
 
     local before = AboutPane.said(self.settings.info)
     self.settings.refreshInfo()
-    if AboutPane.said(self.settings.info) != before then
+    local machine = self.settings.refreshMachine()
+    -- The report's wait counts down, a second at a time.
+    local counting = ReportRow.making(self.settings.machine, Os.time()) or ReportRow.left(self.settings.machine, Os.time()) > 0
+    if machine or counting or AboutPane.said(self.settings.info) != before then
       el.markNeedsBuild()
     end
   end
@@ -148,11 +156,11 @@ export class AboutPane extends View
     end
     -- Saved to each USB drive plugged in, and sent over the internet
     -- where the computer has the key to (saule-linux's system/src/send.rs).
-    local report = RowButton("Create Report", fn()
+    local report = ReportRow(settings.machine, fn()
       settings.tell(fn(wm: WmSettings)
         wm.saveReport()
       end)
-    end)
+    end, Os.time())
     -- In a pane that scrolls, as the others are: on a netbook's screen
     -- the facts alone are taller than the window.
     return Said.pane({
@@ -160,7 +168,7 @@ export class AboutPane extends View
       title,
       Group("Operating System", software),
       Group("System", hardware),
-      Group("Support", {Row("System report", report)}),
+      Group("Support", {report}),
       Said.note("The report is saved to any connected USB drive, and sent for review when this computer is set up to send reports."),
     })
   end

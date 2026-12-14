@@ -163,12 +163,7 @@ export class UpdatePane extends View
   -- When it last looked, said as Settings says times: "Today at 17:40",
   -- or the date.
   static fn checkedAt(seconds: integer) -> string
-    local day = Os.date("%Y-%m-%d", seconds)
-    local time = Os.date("%H:%M", seconds)
-    if day == Os.date("%Y-%m-%d") then
-      return "Today at " .. time
-    end
-    return Os.date("%-d %B", seconds) .. " at " .. time
+    return Locale.moment(seconds)
   end
 
   -- Whether the update of `update` goes in with the next install:

@@ -9,11 +9,14 @@ from "wmapi" import SystemLook
 export class RowButton extends View
   label: string
   onPressed: Action
+  -- Off: shown dimmed, and does nothing when pressed.
+  enabled: boolean
 
-  fn init(label: string, onPressed: Action, key: string? = nil)
+  fn init(label: string, onPressed: Action, enabled: boolean = true, key: string? = nil)
     self.super(key ?? label)
     self.label = label
     self.onPressed = onPressed
+    self.enabled = enabled
   end
 
   fn body(context: BuildContext) -> View
@@ -21,6 +24,7 @@ export class RowButton extends View
       label: self.label,
       onPressed: self.onPressed,
       color: SystemLook.buttonOn,
+      enabled: self.enabled,
       textSize: 12.0,
       padding: EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0)
     )

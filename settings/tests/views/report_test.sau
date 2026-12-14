@@ -1,0 +1,111 @@
+from uikit import *
+from "wmapi" import FakeWm, WmSettings, MachineInfo
+from model import SystemSettings
+from views import BackLink, ReportRow
+from SettingsWindow import SettingsWindow
+from support.Service import service, laptop
+
+-- A tester for a window that keeps drawing: the spinner, while a report
+-- is made, turns without end.
+class MovingTester extends Tester
+  fn init(root: View, width: integer, height: integer)
+    self.moving = true
+    self.super(root, width, height)
+  end
+end
+
+-- About's system report: that pressing makes one, what it says while it
+-- does and once done, and the minute the button waits after.
+describe "System report" do
+  local fake: WmSettings? = nil
+  local machine: MachineInfo? = nil
+  local t: MovingTester? = nil
+
+  local open = fn() -> nil
+    local at = SettingsWindow.place("About")
+    t = MovingTester(SettingsWindow(SystemSettings(fake!), first: at), 900, 900)
+  end
+
+  -- What a report that was done `ago` seconds since says.
+  local done = fn(ago: integer, name: string, sent: string) -> nil
+    machine!.reports = 1
+    machine!.reportName = name
+    machine!.reportSent = sent
+    machine!.reportAt = Os.time() - ago
+  end
+
+  before do
+    SettingsWindow.wanted = 0
+    BackLink.within = false
+    ReportRow.pressed = 0
+    FakeWm.install()
+    machine = laptop()
+    fake = service(machine!)
+    Mock.stub(fake!, "saveReport", nil)
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "pressed, makes one and says so, and is not pressed twice" do
+    open()
+    t!.tap("Create Report", AccessRole.Button)
+    expect(Mock.calls(fake!, "saveReport")).toHaveLength(1)
+    expect(t!.has("Creating Report…")).toBeTrue()
+    t!.tap("Create Report", AccessRole.Button)
+    expect(Mock.calls(fake!, "saveReport")).toHaveLength(1)
+  end
+
+  test "being made, says so" do
+    machine!.reportMaking = true
+    open()
+    expect(t!.has("Creating Report…")).toBeTrue()
+  end
+
+  test "sent and saved: says both, and when" do
+    done(5, "saule-report-1.txt", "1")
+    open()
+    local at = Os.date("%H:%M", machine!.reportAt)
+    expect(t!.has("Sent and saved to the USB drive · Today at " .. at)).toBeTrue()
+  end
+
+  test "for a minute after, the button waits and says how long" do
+    done(18, "none", "1")
+    open()
+    local said = t!.has("Another report can be created in 42 s.") or t!.has("Another report can be created in 41 s.")
+    expect(said).toBeTrue()
+    t!.tap("Create Report", AccessRole.Button)
+    expect(Mock.calls(fake!, "saveReport")).toHaveLength(0)
+  end
+
+  test "a minute after, it can be pressed again" do
+    done(61, "none", "1")
+    open()
+    expect(t!.has("Another report can be created in 1 s.")).toBeFalse()
+    t!.tap("Create Report", AccessRole.Button)
+    expect(Mock.calls(fake!, "saveReport")).toHaveLength(1)
+  end
+
+  test "not sent: says why" do
+    done(70, "saule-report-1.txt", "failed Unable to send. Check the internet connection.")
+    open()
+    expect(t!.has("Saved to the USB drive, but not sent. Unable to send. Check the internet connection.")).toBeTrue()
+  end
+
+  test "neither saved nor sent: says what to do" do
+    done(70, "none", "off")
+    open()
+    expect(t!.has("Not saved. Connect a USB drive, or set up this computer to send reports.")).toBeTrue()
+  end
+
+  test "looks as it did, sent" do
+    done(18, "saule-report-1.txt", "1")
+    machine!.reportAt = 1765749660
+    ReportRow.wait = 0
+    open()
+    t!.snapshot("system report sent")
+    ReportRow.wait = 60
+  end
+end
