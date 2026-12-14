@@ -68,7 +68,13 @@ export class FindSheet extends View
       placeholder: "Find",
       autofocus: true,
       onChanged: fn(text: string)
+        -- Replace All is there only with something to find: drawn
+        -- again as the field empties or fills.
+        local was = state.wanted
         state.wanted = text
+        if (was == "") != (text == "") then
+          changed()
+        end
       end,
       onSubmitted: fn(text: string)
         state.wanted = text
@@ -109,7 +115,7 @@ export class FindSheet extends View
       if #state.found == 0 then
         note = "Not found."
       else
-        note = tostring(#state.found) .. " found in " .. tostring(count) .. " files."
+        note = tostring(#state.found) .. " found in " .. FindSheet.files(count) .. "."
       end
     end
 
@@ -162,7 +168,7 @@ export class FindSheet extends View
         local count, files = FindInFiles.replaceAll(folder, state.wanted, state.replacement, state.matchCase, tabs.documents)
         state.found = {}
         state.searched = false
-        state.said = "Replaced " .. tostring(count) .. " in " .. tostring(files) .. " files."
+        state.said = "Replaced " .. tostring(count) .. " in " .. FindSheet.files(files) .. "."
         changed()
       end
       local stop = fn()
@@ -195,5 +201,13 @@ export class FindSheet extends View
     return GestureArea(child: shown, onTap: fn()
       onOpen(hit)
     end).accessibility(role: AccessRole.Button, label: where .. ", line " .. tostring(hit.line), value: String.trim(hit.text))
+  end
+
+  -- "1 file", "2 files".
+  static fn files(count: integer) -> string
+    if count == 1 then
+      return "1 file"
+    end
+    return tostring(count) .. " files"
   end
 end
