@@ -1,0 +1,106 @@
+from uikit import *
+from "wmapi" import FakeWm, MachineInfo, WmSettings
+from Store import Store
+from StoreView import StoreView
+from support.Service import app, machine, service
+
+describe "The window" do
+  local wm: WmSettings? = nil
+  local t: Tester? = nil
+
+  local open = fn(file: string) -> nil
+    t = Tester(StoreView(Store(file, wm!)), width: 640, height: 600)
+  end
+
+  before do
+    FakeWm.install()
+    wm = service()
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "lists the apps on their shelves" do
+    open("")
+    expect(t!.has("Productivity")).toBeTrue()
+    expect(t!.find("GIMP", AccessRole.Text).semantics.value).toBe("Image editor")
+    expect(t!.find("Discover", AccessRole.Radio).semantics.checked).toBe(true)
+  end
+
+  test "finds an app, gets it, and opens it once it is installed" do
+    open("")
+    t!.tap("Search", AccessRole.TextField)
+    t!.typeText("gimp")
+    expect(t!.has("Inkscape", AccessRole.Text)).toBeFalse()
+    t!.tap("Get", AccessRole.Button)
+    expect(Mock.calls(wm!, "installApp")).toEqual({{"gimp"}})
+    expect(t!.has("Downloading…")).toBeTrue()
+    Mock.stub(wm!, "machine", machine({app("deb:gimp", "GIMP", "gimp.desktop")}))
+    t!.wait(1.1)
+    t!.tap("Open", AccessRole.Button)
+    expect(Mock.calls(wm!, "openApp")).toEqual({{"gimp.desktop"}})
+  end
+
+  test "says when nothing matches" do
+    open("")
+    t!.tap("Search", AccessRole.TextField)
+    t!.typeText("zzz")
+    expect(t!.has("No apps match “zzz”.")).toBeTrue()
+  end
+
+  test "lists the apps installed, to open or delete" do
+    open("")
+    t!.tap("Installed", AccessRole.Radio)
+    expect(t!.has("No apps installed yet. Apps from Discover, and .deb and AppImage files opened in Files, appear here.")).toBeTrue()
+    Mock.stub(wm!, "machine", machine({app("appimage:/x/Tool.AppImage", "Tool", "tool.desktop")}))
+    t!.wait(1.1)
+    expect(t!.find("Tool", AccessRole.Text).semantics.value).toBe("AppImage")
+    t!.tap("Delete", AccessRole.Button)
+    expect(Mock.calls(wm!, "removeApp")).toEqual({{"appimage:/x/Tool.AppImage"}})
+    expect(t!.has("Deleting…")).toBeTrue()
+  end
+
+  test "says when the system cannot be reached" do
+    open("")
+    Mock.on(wm!, "installApp", fn(package: any) -> nil
+      throw Error("gone")
+    end)
+    t!.tap("Search", AccessRole.TextField)
+    t!.typeText("vlc")
+    t!.tap("Get", AccessRole.Button)
+    expect(t!.has("App Store couldn't reach the system.")).toBeTrue()
+  end
+
+  test "opened with a file, asks for the password and installs it" do
+    local locked = machine()
+    locked.hasPassword = true
+    Mock.stub(wm!, "machine", locked)
+    open("/home/me/Downloads/Tool.AppImage")
+    expect(t!.has("Install “Tool.AppImage”?", AccessRole.Heading)).toBeTrue()
+    t!.tap("Password", AccessRole.TextField)
+    t!.typeText("secret")
+    t!.press("return")
+    expect(Mock.calls(wm!, "installAppFile")).toEqual({{"/home/me/Downloads/Tool.AppImage", "secret"}})
+    expect(t!.has("Installing “Tool.AppImage”", AccessRole.Heading)).toBeTrue()
+    Mock.stub(wm!, "machine", machine({app("appimage:/home/me/Downloads/Tool.AppImage", "Tool", "tool.desktop")}))
+    t!.wait(1.1)
+    expect(t!.has("“Tool.AppImage” is installed", AccessRole.Heading)).toBeTrue()
+    t!.tap("Open", AccessRole.Button)
+    expect(Mock.calls(wm!, "openApp")).toEqual({{"tool.desktop"}})
+    expect(t!.has("Discover", AccessRole.Radio)).toBeTrue()
+  end
+
+  test "opened with a file, can be turned down" do
+    open("/home/me/Downloads/tool.deb")
+    t!.tap("Cancel", AccessRole.Button)
+    expect(Mock.calls(wm!, "installAppFile")).toHaveLength(0)
+    expect(t!.has("Discover", AccessRole.Radio)).toBeTrue()
+  end
+
+  test "looks as it did" do
+    open("")
+    t!.snapshot("discover")
+  end
+end

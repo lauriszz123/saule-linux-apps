@@ -1,0 +1,24 @@
+-- The window manager's service, as App Store asks it, in a test: a mock
+-- that answers how a computer stands, with the apps given installed.
+
+from "wmapi" import InstalledApp, MachineInfo, WmSettings
+
+export fn app(id: string, name: string, entry: string) -> InstalledApp
+  local app = InstalledApp()
+  app.id = id
+  app.name = name
+  app.entry = entry
+  return app
+end
+
+export fn machine(apps: table<InstalledApp> = {}) -> MachineInfo
+  local machine = MachineInfo()
+  machine.installedApps = apps
+  return machine
+end
+
+export fn service(apps: table<InstalledApp> = {}) -> WmSettings
+  local wm: WmSettings = Mock.of(WmSettings)
+  Mock.stub(wm, "machine", machine(apps))
+  return wm
+end

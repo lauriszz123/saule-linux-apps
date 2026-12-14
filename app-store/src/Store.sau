@@ -33,11 +33,16 @@ export class Store
   local wm: WmSettings?
   local warned: boolean
 
-  fn init(file: string)
+  -- What is asked in place of the window manager's service: a test's
+  -- stand-in, or nil for the real one.
+  local given: WmSettings?
+
+  fn init(file: string, service: WmSettings? = nil)
     self.machine = MachineInfo()
     self.file = file
     self.wm = nil
     self.warned = false
+    self.given = service
     self.refresh()
   end
 
@@ -46,7 +51,7 @@ export class Store
   fn refresh() -> nil
     try
       if self.wm == nil then
-        self.wm = WmSettings.connect(WmService.name)
+        self.wm = self.given ?? WmSettings.connect(WmService.name)
       end
       self.machine = self.wm!.machine()
       self.warned = false
@@ -135,7 +140,7 @@ export class Store
     self.dirty = true
     try
       if self.wm == nil then
-        self.wm = WmSettings.connect(WmService.name)
+        self.wm = self.given ?? WmSettings.connect(WmService.name)
       end
       ask(self.wm!)
     catch e: Error

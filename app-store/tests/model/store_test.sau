@@ -1,0 +1,104 @@
+from "wmapi" import MachineInfo, WmSettings
+from Catalog import Catalog
+from Store import Store
+from StoreView import StoreView
+from support.Service import app, machine, service
+
+describe "The store" do
+  test "knows what is installed, by package" do
+    local store = Store("", service({app("deb:gimp", "GIMP", "gimp.desktop")}))
+    expect(store.installed("gimp")?.name).toBe("GIMP")
+    expect(store.installed("vlc")).toBeNil()
+    expect(store.busy()).toBeFalse()
+  end
+
+  test "asks for a package, and says it is being installed" do
+    local wm = service()
+    local store = Store("", wm)
+    store.install("vlc")
+    expect(Mock.calls(wm, "installApp")).toEqual({{"vlc"}})
+    expect(store.busy()).toBeTrue()
+    expect(store.working("deb:vlc")).toBeTrue()
+    expect(store.working("deb:gimp")).toBeFalse()
+  end
+
+  test "removes and opens an installed app" do
+    local gimp = app("deb:gimp", "GIMP", "gimp.desktop")
+    local wm = service({gimp})
+    local store = Store("", wm)
+    store.open(gimp)
+    expect(Mock.calls(wm, "openApp")).toEqual({{"gimp.desktop"}})
+    store.remove("deb:gimp")
+    expect(Mock.calls(wm, "removeApp")).toEqual({{"deb:gimp"}})
+    expect(store.machine.appsState).toBe("removing")
+  end
+
+  test "installs a file with the password typed, then forgets it" do
+    local wm = service()
+    local store = Store("/home/me/Downloads/Tool.AppImage", wm)
+    expect(store.fileName()).toBe("Tool.AppImage")
+    store.password = "secret"
+    store.installFile()
+    expect(Mock.calls(wm, "installAppFile")).toEqual({{"/home/me/Downloads/Tool.AppImage", "secret"}})
+    expect(store.password).toBe("")
+    expect(store.fileAsked).toBeTrue()
+  end
+
+  test "says so when the system cannot be reached" do
+    local wm = service()
+    local store = Store("", wm)
+    Mock.on(wm, "installApp", fn(package: any) -> nil
+      throw Error("gone")
+    end)
+    store.install("vlc")
+    expect(store.machine.appsState).toBe("failed")
+    expect(store.machine.appsDetail).toBe("App Store couldn't reach the system.")
+    expect(store.busy()).toBeFalse()
+  end
+
+  test "keeps what it knew when the system cannot be asked" do
+    local wm = service({app("deb:gimp", "GIMP", "gimp.desktop")})
+    local store = Store("", wm)
+    Mock.on(wm, "machine", fn() -> MachineInfo
+      throw Error("gone")
+    end)
+    store.refresh()
+    expect(store.installed("gimp")?.name).toBe("GIMP")
+  end
+
+  test "says what changed only when it did" do
+    local wm = service()
+    local store = Store("", wm)
+    local before = store.said()
+    store.refresh()
+    expect(store.said()).toBe(before)
+    Mock.stub(wm, "machine", machine({app("deb:vlc", "VLC", "vlc.desktop")}))
+    store.refresh()
+    expect(store.said() != before).toBeTrue()
+  end
+end
+
+describe "The catalog" do
+  test "has every offer on a shelf it shows, and each package once" do
+    local seen: table<string, boolean> = {}
+    for offer in Catalog.offers() do
+      expect(Catalog.shelves).toContain(offer.shelf)
+      expect(seen[offer.package] ?? false).toBeFalse()
+      seen[offer.package] = true
+    end
+  end
+
+  test "is searched by name, what it is, shelf and package" do
+    local gimp = Catalog.offers()[8]!
+    expect(gimp.package).toBe("gimp")
+    expect(StoreView.matches(gimp, "")).toBeTrue()
+    expect(StoreView.matches(gimp, "image ED")).toBeTrue()
+    expect(StoreView.matches(gimp, "photo")).toBeTrue()
+    expect(StoreView.matches(gimp, "chess")).toBeFalse()
+  end
+
+  test "says where an installed app came from" do
+    expect(StoreView.kind(app("appimage:/x/Tool.AppImage", "Tool", "t"))).toBe("AppImage")
+    expect(StoreView.kind(app("deb:vlc", "VLC", "v"))).toBe("Ubuntu package")
+  end
+end
