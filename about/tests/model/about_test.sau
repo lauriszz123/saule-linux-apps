@@ -1,0 +1,72 @@
+from "wmapi" import SystemInfo, WmSettings
+from AboutView import AboutView
+from SystemWatch import SystemWatch
+
+describe "What About says" do
+  test "names memory as it is fitted" do
+    local info = SystemInfo()
+    expect(AboutView.memory(info)).toBe("")
+    for pair in {{500000, "512 MB"}, {1000000, "1 GB"}, {1500000, "1.5 GB"}, {1300000, "1.25 GB"}, {8000000, "8 GB"}} do
+      info.memory = (pair[1] as integer)!
+      expect(AboutView.memory(info)).toBe((pair[2] as string)!)
+    end
+  end
+
+  test "names the processor as a Mac does" do
+    local info = SystemInfo()
+    info.processor = "Intel(R) Atom(TM) CPU N450 @ 1.66GHz"
+    info.cores = 2
+    expect(AboutView.processor(info)).toBe("Intel Atom N450 @ 1.66GHz, 2 threads")
+    info.cores = 1
+    expect(AboutView.processor(info)).toBe("Intel Atom N450 @ 1.66GHz")
+  end
+
+  test "is Saule Linux's, or the system it runs on in a window" do
+    local info = SystemInfo()
+    info.host = "saule"
+    info.saule = "26.39"
+    expect(AboutView.title(info)).toBe("Saule Linux")
+    expect(AboutView.version(info)).toBe("26.39")
+    expect(AboutView.facts(info)).toHaveLength(8)
+    info.host = "macos"
+    info.system = "macOS"
+    info.systemVersion = "26.2"
+    expect(AboutView.title(info)).toBe("macOS")
+    expect(AboutView.version(info)).toBe("26.2")
+    local facts = AboutView.facts(info)
+    expect(facts[#facts]).toEqual({"Saule", "26.39"})
+  end
+
+  test "copies every fact, a dash for what is not known" do
+    local info = SystemInfo()
+    info.host = "saule"
+    info.saule = "26.39"
+    info.screenWidth = 1024
+    info.screenHeight = 600
+    local lines = String.split(AboutView.copied(info), "\n")
+    expect(lines[1]).toBe("Saule Linux 26.39")
+    expect(lines).toContain("Display: 1024 × 600")
+    expect(lines).toContain("Kernel: —")
+  end
+end
+
+describe "The watch" do
+  test "asks the window manager, and keeps what it knew when it cannot" do
+    local wm: WmSettings = Mock.of(WmSettings)
+    local info = SystemInfo()
+    info.kernel = "6.18"
+    Mock.stub(wm, "about", info)
+    local watch = SystemWatch(wm)
+    expect(watch.info.kernel).toBe("6.18")
+    Mock.on(wm, "about", fn() -> SystemInfo
+      throw Error("gone")
+    end)
+    watch.refresh()
+    expect(watch.info.kernel).toBe("6.18")
+    local later = SystemInfo()
+    later.kernel = "6.19"
+    Mock.stub(wm, "about", later)
+    watch.refresh()
+    expect(watch.info.kernel).toBe("6.19")
+  end
+end

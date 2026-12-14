@@ -1,0 +1,83 @@
+from shine import Clipboard
+from uikit import *
+from "wmapi" import FakeWm, SystemInfo, WmSettings
+from AboutView import AboutView
+from SystemWatch import SystemWatch
+
+describe "The window" do
+  local wm: FakeWm? = nil
+  local service: WmSettings? = nil
+  local t: Tester? = nil
+
+  local netbook = fn() -> SystemInfo
+    local info = SystemInfo()
+    info.host = "saule"
+    info.saule = "26.39"
+    info.machine = "HP Mini 210-1001SA"
+    info.processor = "Intel(R) Atom(TM) CPU N450 @ 1.66GHz"
+    info.cores = 2
+    info.graphics = "Intel GMA 3150"
+    info.memory = 1000000
+    info.storage = "250.06 GB hard disk · 247.47 GB available"
+    info.kernel = "6.18.64-saule"
+    info.screenWidth = 1024
+    info.screenHeight = 600
+    info.wm = "0.1.0"
+    return info
+  end
+
+  before do
+    wm = FakeWm.install()
+    service = Mock.of(WmSettings)
+    Mock.stub(service!, "about", netbook())
+    t = Tester(AboutView(SystemWatch(service!)), width: 300, height: 400)
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "names the system and each fact" do
+    expect(t!.has("Saule Linux", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("Version 26.39")).toBeTrue()
+    expect(t!.find("Memory", AccessRole.Text).semantics.value).toBe("1 GB")
+    expect(t!.find("Processor", AccessRole.Text).semantics.value).toBe("Intel Atom N450 @ 1.66GHz, 2 threads")
+    expect(t!.find("Display", AccessRole.Text).semantics.value).toBe("1024 × 600")
+  end
+
+  test "follows the system, asked every second" do
+    local later = netbook()
+    later.storage = "250.06 GB hard disk · 200 GB available"
+    Mock.stub(service!, "about", later)
+    t!.wait(1.2)
+    expect(t!.find("Storage", AccessRole.Text).semantics.value).toBe("250.06 GB hard disk · 200 GB available")
+  end
+
+  test "shows dashes with no window manager" do
+    t!.close()
+    local gone: WmSettings = Mock.of(WmSettings)
+    Mock.on(gone, "about", fn() -> SystemInfo
+      throw Error("gone")
+    end)
+    t = Tester(AboutView(SystemWatch(gone)), width: 300, height: 400)
+    expect(t!.has("Version —")).toBeTrue()
+    expect(t!.find("Kernel", AccessRole.Text).semantics.value).toBe("—")
+  end
+
+  test "copies the facts with its key and from Edit" do
+    Clipboard.set("")
+    t!.press("ctrl+c")
+    expect(Clipboard.get()).toContain("Model: HP Mini 210-1001SA")
+    expect(t!.has("Copied this computer's details")).toBeTrue()
+    Clipboard.set("")
+    expect(wm!.item("Edit", "Copy").enabled).toBeTrue()
+    wm!.choose("Edit", "Copy")
+    t!.settle()
+    expect(Clipboard.get()).toContain("Kernel: 6.18.64-saule")
+  end
+
+  test "looks as it did" do
+    t!.snapshot("netbook")
+  end
+end

@@ -20,10 +20,15 @@ export class SystemWatch
   local wm: WmSettings?
   local warned: boolean
 
-  fn init()
+  -- What is asked in place of the window manager's service: a test's
+  -- stand-in, or nil for the real one.
+  local given: WmSettings?
+
+  fn init(service: WmSettings? = nil)
     self.info = SystemInfo()
     self.wm = nil
     self.warned = false
+    self.given = service
     self.refresh()
   end
 
@@ -32,7 +37,7 @@ export class SystemWatch
   fn refresh() -> nil
     try
       if self.wm == nil then
-        self.wm = WmSettings.connect(WmService.name)
+        self.wm = self.given ?? WmSettings.connect(WmService.name)
       end
       self.info = self.wm!.about()
       self.warned = false
