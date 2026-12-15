@@ -349,5 +349,11 @@ describe "The window" do
     t!.moving = true
     t!.wait(1.6)
     t!.snapshot("phone getting", tolerance: 8)
+    -- A tablet held upright: 800 pixels across at 1.5×.
+    Mock.stub(wm!, "machine", machine({}, {}))
+    openAt("", 533, 853)
+    t!.tap("Graphics & Design")
+    t!.wait(0.6)
+    t!.snapshot("tablet upright category", tolerance: 8)
   end
 end

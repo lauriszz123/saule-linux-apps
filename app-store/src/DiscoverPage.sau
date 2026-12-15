@@ -66,14 +66,17 @@ export class DiscoverPage
     return DiscoverPage.column(items)
   end
 
-  -- How many apps across a shelf: one on a phone, three on a wide page.
+  -- The narrowest an app's row is, with room for its name, what it is
+  -- and its button.
+  static rowWidth: float = 290.0
+
+  -- How many apps across a page `width` wide: as many rows of at least
+  -- `rowWidth` as fit, up to three. One on a phone and on a tablet held
+  -- upright.
   static fn columns(width: float) -> integer
-    if width < 520.0 then
-      return 1
-    elseif width < 820.0 then
-      return 2
-    end
-    return 3
+    local gap = 20.0
+    local fit = Math.floor((width - Style.padding * 2.0 + gap) / (DiscoverPage.rowWidth + gap))
+    return Math.clamp(fit, 1, 3)
   end
 
   static fn column(items: table<View>) -> View

@@ -3,6 +3,7 @@ from "wmapi" import FakeWm, WmSettings
 from Store import Store
 from StoreView import StoreView
 from Style import Style
+from DiscoverPage import DiscoverPage
 from support.Service import catalog, service
 
 -- The window on a computer, a tablet and a phone, upright and on its side.
@@ -35,5 +36,14 @@ describe "App Store on every device" do
       "Digital Painting, Creative",
       "The LibreOffice productivity",
     })).toEqual({})
+  end
+
+  test "as many apps across as have room for their names" do
+    -- A phone, a tablet held upright (800 pixels at 1.5×), on its side,
+    -- and a computer's window beside the sidebar.
+    expect(DiscoverPage.columns(390.0)).toBe(1)
+    expect(DiscoverPage.columns(533.0)).toBe(1)
+    expect(DiscoverPage.columns(853.0)).toBe(2)
+    expect(DiscoverPage.columns(1000.0)).toBe(3)
   end
 end
