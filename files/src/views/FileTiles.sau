@@ -65,7 +65,11 @@ export class FileTile extends View
       Spacer()
     end
     -- On a tablet a tap opens it; on a computer a double click does.
-    local opened: Action? = nil
+    local opened: Action = fn()
+      if Picks.released(browser, entry, Carry.dragged()) then
+        refresh()
+      end
+    end
     if Look.tablet then
       opened = fn()
         Picks.tapped(browser, entry)

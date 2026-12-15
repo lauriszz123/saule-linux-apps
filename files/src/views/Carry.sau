@@ -20,6 +20,11 @@ export class Carry
   static local y: float = -1.0
   static local started: boolean = false
 
+  -- Whether the press on a row or a tile was handed on as a drag.
+  static fn dragged() -> boolean
+    return Carry.started
+  end
+
   -- A press on a row or a tile: nothing dragged yet.
   static fn pressed() -> nil
     Carry.x = -1.0

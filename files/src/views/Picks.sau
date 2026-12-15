@@ -22,15 +22,40 @@ export class Picks
     return Keyboard.isDown("lshift") or Keyboard.isDown("rshift")
   end
 
+  -- The one pressed among several picked, with neither Ctrl nor Shift
+  -- held: they stay picked while it is held, to be dragged out together,
+  -- and a click with no drag picks it alone once it ends (`released`),
+  -- as a Mac's Finder does. "" with none.
+  static held: string = ""
+
   -- A press with a pointer on `entry`.
   static fn pressed(browser: Browser, entry: Entry) -> nil
+    Picks.held = ""
     if Picks.ctrl() then
       browser.toggle(entry.path)
     elseif Picks.shift() then
       browser.extendTo(entry.path)
+    elseif browser.isPicked(entry.path) and #browser.pickedPaths() > 1 then
+      browser.chosen = entry.path
+      browser.anchor = entry.path
+      Picks.held = entry.path
     else
       browser.choose(entry.path)
     end
+  end
+
+  -- The press on `entry` ended inside it, `dragged` or not. True when
+  -- that picked it alone: a click on one of several picked.
+  static fn released(browser: Browser, entry: Entry, dragged: boolean) -> boolean
+    if Picks.held != entry.path then
+      return false
+    end
+    Picks.held = ""
+    if dragged then
+      return false
+    end
+    browser.choose(entry.path)
+    return true
   end
 
   -- A tap on a tablet: in Select, picked or no longer; else opened.

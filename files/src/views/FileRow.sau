@@ -122,7 +122,11 @@ export class FileRow extends View
     -- On a tablet a tap opens it, as iPadOS Files does, or in Select
     -- picks it; on a computer a click chooses it and a double click
     -- opens it.
-    local opened: Action? = nil
+    local opened: Action = fn()
+      if Picks.released(browser, entry, Carry.dragged()) then
+        refresh()
+      end
+    end
     if Look.tablet then
       opened = fn()
         Picks.tapped(browser, entry)
