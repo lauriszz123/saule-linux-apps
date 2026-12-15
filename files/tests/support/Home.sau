@@ -1,5 +1,7 @@
 -- A home of its own for a test (`Fake.home`), with things in it.
 
+from "fileskit" import Room
+
 -- A file at `path` holding `size` bytes, last changed at `changed` (seconds
 -- since 1970; 0 leaves it now).
 export fn file(path: string, size: integer = 10, changed: integer = 0) -> string
@@ -30,6 +32,13 @@ export fn home() -> string
   file(docs .. "/Report.pdf", 500, 1700001000)
   file(docs .. "/photo.png", 200, 1700002000)
   file(docs .. "/.hidden")
+  -- The disk's room said the same on any computer: 51.2 GB.
+  local df = home .. "/df"
+  local said = Io.open(df, IoMode.Write)!
+  said.write("#!/bin/sh\necho 'Filesystem 1K-blocks Used Available Use% Mounted on'\necho '/dev/sda1 100000000 50000000 50000000 50% /'\n")
+  said.close()
+  Os.execute("chmod +x '" .. df .. "'")
+  Room.program = df
   return home
 end
 

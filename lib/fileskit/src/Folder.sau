@@ -179,6 +179,8 @@ end
 -- folder was opened. `ask` starts it and comes straight back; `take`
 -- has the answer once there is one.
 export class Room
+  -- What is asked: `df`, or a test's stand-in for it.
+  static program: string = "df"
   static local query: Process? = nil
   static local output: string = ""
 
@@ -190,7 +192,7 @@ export class Room
       running!.kill()
     end
     Room.output = ""
-    Room.query = Os.spawn("df", {"-k", path})
+    Room.query = Os.spawn(Room.program, {"-k", path})
   end
 
   -- The answer, in bytes (-1: it can't be told), once `df` has finished
