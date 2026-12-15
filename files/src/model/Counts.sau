@@ -1,0 +1,27 @@
+-- How many things a folder holds, as said under its icon on a tablet or
+-- a phone ("3 items"): the names in it not hidden. Counted once for each
+-- time it was changed, not at every drawing.
+
+from "fileskit" import Entry
+
+export class Counts
+  static local kept: table<string, integer> = {}
+  static local keptAt: table<string, integer> = {}
+
+  static fn of(entry: Entry) -> integer
+    local at: integer? = Counts.keptAt[entry.path]
+    if at != nil and at == entry.modified then
+      local count: integer? = Counts.kept[entry.path]
+      return count ?? 0
+    end
+    local count = 0
+    for name in Os.list(entry.path) do
+      if not String.starts(name, ".") then
+        count += 1
+      end
+    end
+    Counts.kept[entry.path] = count
+    Counts.keptAt[entry.path] = entry.modified
+    return count
+  end
+end

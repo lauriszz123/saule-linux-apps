@@ -53,13 +53,16 @@ export class PickBar extends View
       away = "Move to Trash"
     end
     local row = HStack(alignment: StackAlignment.Center, spacing: 4.0) do
-      word(all, SystemLook.accent, #browser.entries > 0, fn()
-        if every then
-          browser.choose("")
-        else
-          browser.pickAll()
-        end
-      end)
+      -- On a tablet or a phone Select All is at the top (`TouchBar`).
+      if not Look.tablet then
+        word(all, SystemLook.accent, #browser.entries > 0, fn()
+          if every then
+            browser.choose("")
+          else
+            browser.pickAll()
+          end
+        end)
+      end
       Spacer().expanded()
       word("Duplicate", SystemLook.accent, any and not browser.inTrash(), fn()
         browser.duplicate()

@@ -1,0 +1,237 @@
+-- The top of the folder on a tablet or a phone, as iPadOS Files has it:
+-- a slim bar of plain glyphs, the folder's name large under it, and the
+-- search across the width.
+--
+--   ▯  ‹  ›                                   Select   ⋯
+--   Documents
+--   [ Search                                           ]
+--
+-- In Select the title says how many are picked, Select All is where
+-- the way back was, and Done ends it. A phone has no forward: its back
+-- goes up, to the folder this one is in or from a place to Browse.
+
+from uikit import *
+from "fileskit" import Folder, Places
+from model import Browser
+from Look import Look
+from Menus import Menus
+from Sidebar import Sidebar
+from FilesBar import FilesBar
+from ToolGlyph import ToolGlyph
+from "wmapi" import SystemLook
+
+export class TouchBar extends View
+  browser: Browser
+  refresh: Action
+
+  -- How wide a glyph's square is, and the room a finger needs round it.
+  static glyph: float = 26.0
+  static reach: float = 44.0
+  -- The room either side, as iPadOS has its bars.
+  static inset: float = 16.0
+
+  fn init(browser: Browser, refresh: Action, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.refresh = refresh
+  end
+
+  -- How tall it all is: the bar, the title and the search.
+  static fn height() -> float
+    return Look.barHeight + TouchBar.titleHeight() + TouchBar.searchHeight() + 10.0
+  end
+
+  static fn titleHeight() -> float
+    return TextRole.Title1.size() * 1.5
+  end
+
+  static fn searchHeight() -> float
+    return Math.max(TextRole.Body.size() + 18.0, 36.0)
+  end
+
+  -- A glyph to press: in the link colour, faint when there is nothing
+  -- for it to do.
+  static fn glyphButton(kind: string, label: string, enabled: boolean, action: Action) -> View
+    local ink = SystemLook.link
+    if not enabled then
+      ink = SystemLook.faintText
+    end
+    local s = TouchBar.glyph
+    local drawn = ToolGlyph(kind, ink).frame(width: s, height: s)
+    local reach = Align(alignment: Alignment.center(), child: drawn).frame(width: TouchBar.reach, height: TouchBar.reach)
+    local pressed = GestureArea(child: reach, onTap: fn()
+      if enabled then
+        action()
+      end
+    end)
+    return Accessible(Semantics(role: AccessRole.Button, label: label, disabled: not enabled), pressed)
+  end
+
+  -- Back on a phone, as an iPhone's: the chevron and where it goes.
+  static fn backTo(label: string, action: Action) -> View
+    local s = TouchBar.glyph
+    local ink = SystemLook.link
+    local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
+      ToolGlyph("back", ink).frame(width: s, height: s)
+      Text(label).font(TextRole.Body.size()).foregroundStyle(ink).lineLimit(1)
+    end
+    local reach = Align(alignment: Alignment.centerLeft(), child: row, fit: true).frame(minHeight: TouchBar.reach)
+    local pressed = GestureArea(child: reach, onTap: action)
+    return Accessible(Semantics(role: AccessRole.Button, label: label), pressed)
+  end
+
+  -- A word to press, in the link colour (`ink` for another), as iPadOS
+  -- has Select and Done.
+  static fn word(label: string, action: Action, enabled: boolean = true, bold: boolean = false, ink: Color? = nil) -> View
+    local shown = ink ?? SystemLook.link
+    if not enabled then
+      shown = SystemLook.faintText
+    end
+    local text = Text(label).font(TextRole.Body.size()).foregroundStyle(shown).lineLimit(1)
+    if bold then
+      text = text.bold()
+    end
+    local reach = Align(alignment: Alignment.center(), child: text, fit: true).padding(insets: EdgeInsets.symmetric(horizontal: 8.0)).frame(minHeight: TouchBar.reach)
+    local pressed = GestureArea(child: reach, onTap: fn()
+      if enabled then
+        action()
+      end
+    end)
+    return Accessible(Semantics(role: AccessRole.Button, label: label, disabled: not enabled), pressed)
+  end
+
+  -- What the title says: the folder's name, or in Select how many.
+  static fn title(browser: Browser) -> string
+    if not browser.selecting then
+      return Look.placeTitle(browser.folder)
+    end
+    local count = #browser.pickedPaths()
+    if count == 0 then
+      return "Select Items"
+    elseif count == 1 then
+      return "1 Item"
+    end
+    return tostring(count) .. " Items"
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local refresh = self.refresh
+    local bar = self.bar(context)
+    local name = TouchBar.title(browser)
+    local big = Text(name).font(TextRole.Title1.size()).bold().foregroundStyle(SystemLook.text).lineLimit(1)
+    local heading = big.accessibility(role: AccessRole.Heading, label: name, level: 1)
+    local titled = Align(alignment: Alignment.centerLeft(), child: heading).frame(height: TouchBar.titleHeight())
+    local search = SearchField(
+      browser.query,
+      fn(text: string)
+        browser.search(text)
+        refresh()
+      end,
+      node: FilesBar.node,
+      width: 10000.0,
+      key: "search:" .. browser.folder
+    ).frame(height: TouchBar.searchHeight())
+    local inset = EdgeInsets.symmetric(horizontal: TouchBar.inset)
+    return VStack(alignment: StackAlignment.Fill) do
+      show(bar)
+      titled.padding(insets: inset)
+      search.padding(insets: inset)
+      Spacer().frame(height: 10.0)
+    end.background(SystemLook.window)
+  end
+
+  -- The bar's glyphs and words.
+  local fn bar(context: BuildContext) -> View
+    local browser = self.browser
+    local refresh = self.refresh
+    local parts: table<View> = {}
+    if browser.selecting then
+      local every = #browser.entries > 0 and #browser.pickedPaths() == #browser.entries
+      local all = "Select All"
+      if every then
+        all = "Deselect All"
+      end
+      Table.insert(parts, TouchBar.word(all, fn()
+        if every then
+          browser.choose("")
+        else
+          browser.pickAll()
+        end
+        refresh()
+      end, enabled: #browser.entries > 0))
+    else
+      -- The sidebar's, where it comes over the folder.
+      if Sidebar.overlay then
+        Table.insert(parts, TouchBar.glyphButton("sidebar", "Sidebar", true, fn()
+          Sidebar.toggle()
+        end))
+      end
+      if Sidebar.phone() then
+        local goal = "Browse"
+        if not Sidebar.isPlace(browser.folder) then
+          goal = Look.placeTitle(Folder.parent(browser.folder))
+        end
+        Table.insert(parts, TouchBar.backTo(goal, fn()
+          if Sidebar.isPlace(browser.folder) then
+            Sidebar.browsing = true
+          else
+            browser.up()
+          end
+          refresh()
+        end))
+      else
+        Table.insert(parts, TouchBar.glyphButton("back", "Back", browser.canGoBack(), fn()
+          browser.back()
+          refresh()
+        end))
+        Table.insert(parts, TouchBar.glyphButton("forward", "Forward", browser.canGoForward(), fn()
+          browser.forward()
+          refresh()
+        end))
+      end
+    end
+    Table.insert(parts, Spacer())
+    if browser.inTrash() and not browser.selecting then
+      Table.insert(parts, TouchBar.word("Empty", fn()
+        browser.asking = "empty"
+        refresh()
+      end, enabled: #browser.entries > 0, ink: SystemLook.danger))
+    end
+    if browser.selecting then
+      Table.insert(parts, TouchBar.word("Done", fn()
+        browser.setSelecting(false)
+        refresh()
+      end, bold: true))
+    else
+      Table.insert(parts, TouchBar.word("Select", fn()
+        browser.setSelecting(true)
+        refresh()
+      end, enabled: #browser.entries > 0))
+      Table.insert(parts, TouchBar.glyphButton("more", "More", true, fn()
+        local origin = absoluteOf(context.element())
+        showMenu(
+          context,
+          origin.dx + context.element().size.width - 236.0,
+          origin.dy + Look.barHeight,
+          items: Menus.forFolderByTouch(browser, refresh),
+          width: 220.0
+        )
+      end))
+    end
+    -- The window's strip (`Toolbar`): no title of its own over the
+    -- large one, no line under it, on the folder's ground.
+    return Toolbar(
+      height: Look.barHeight,
+      background: SystemLook.window,
+      spacing: 0.0,
+      inset: TouchBar.inset - 12.0,
+      rule: false,
+      windowTitle: false
+    ) do
+      for part in parts do
+        show(part)
+      end
+    end
+  end
+end

@@ -52,22 +52,36 @@ export class PlaceList extends View
     -- In a narrow window: the icons alone, with nothing over them.
     local compact = self.browser.compact
     local rows: table<View> = {}
-    if not compact then
-      Table.insert(rows, PlaceList.heading("Favourites"))
+    local favourites = fn()
+      if not compact then
+        Table.insert(rows, PlaceList.heading("Favourites"))
+      end
+      for place in Places.favourites() do
+        Table.insert(rows, self.row(place))
+      end
     end
-    for place in Places.favourites() do
-      Table.insert(rows, self.row(place))
+    local locations = fn()
+      if not compact then
+        Table.insert(rows, PlaceList.heading("Locations"))
+      end
+      for place in Places.locations() do
+        Table.insert(rows, self.row(place))
+      end
+      -- What is plugged in, each with the way to let go of it.
+      for drive in Drives.list() do
+        Table.insert(rows, self.drive(drive))
+      end
     end
-    Table.insert(rows, Spacer().frame(height: 10.0))
-    if not compact then
-      Table.insert(rows, PlaceList.heading("Locations"))
-    end
-    for place in Places.locations() do
-      Table.insert(rows, self.row(place))
-    end
-    -- What is plugged in, each with the way to let go of it.
-    for drive in Drives.list() do
-      Table.insert(rows, self.drive(drive))
+    -- A Mac's Finder has the favourites first; iPadOS Files the
+    -- locations.
+    if Look.tablet then
+      locations()
+      Table.insert(rows, Spacer().frame(height: 18.0))
+      favourites()
+    else
+      favourites()
+      Table.insert(rows, Spacer().frame(height: 10.0))
+      locations()
     end
 
     local fill = StackAlignment.Fill
@@ -95,6 +109,11 @@ export class PlaceList extends View
   end
 
   static fn heading(title: string) -> View
+    -- On a tablet or a phone, large and bold, as iPadOS Files has them.
+    if Look.tablet then
+      local big = Text(title).font(TextRole.Title3.size()).bold().foregroundStyle(SystemLook.text)
+      return big.padding(insets: EdgeInsets.only(left: 6.0, top: 4.0, bottom: 6.0)).accessibility(role: AccessRole.Heading, label: title, level: 2)
+    end
     local text = Text(title).font(Look.smallSize).foregroundStyle(SystemLook.dimText)
     return text.padding(insets: EdgeInsets.only(left: 6.0, bottom: 3.0)).accessibility(role: AccessRole.Heading, label: title, level: 2)
   end
@@ -164,8 +183,12 @@ export class PlaceList extends View
       Sidebar.chosen()
       refresh()
     end
+    local title = place.title
+    if place.path == Places.computer() then
+      title = Look.placeTitle(place.path)
+    end
     return SourceRow(
-      place.title,
+      title,
       go,
       glyph: FileIcon(place.kind, PlaceList.tint(fill != nil)),
       selected: fill != nil,

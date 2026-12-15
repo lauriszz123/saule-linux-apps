@@ -44,13 +44,18 @@ export class FileList extends View
     local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0)
     local scroll = LazyList(
       #entries,
-      Look.rowHeight,
+      FileRow.tall(),
       row,
       stamp: said,
       reveal: browser.chosenAt(),
       padding: inset,
       key: "list:" .. browser.folder
     )
+    -- On a tablet or a phone the rows say their date and size under
+    -- the name: no columns, so no headings; the order is in the menu.
+    if Look.tablet then
+      return scroll
+    end
     return VStack(alignment: fill) do
       self.headings()
       scroll.expanded()
@@ -76,9 +81,6 @@ export class FileList extends View
       end
       if columns >= 3 then
         self.heading("Kind", SortBy.Kind).frame(width: Look.wide(Look.kindWidth))
-      end
-      if Look.tablet then
-        Spacer().frame(width: Look.rowIcon - 4.0)
       end
     end
     local inset = EdgeInsets.symmetric(horizontal: 16.0)

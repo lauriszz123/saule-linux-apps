@@ -32,6 +32,7 @@ from PickBar import PickBar
 from Sidebar import Sidebar
 from PlaceList import PlaceList
 from FilesBar import FilesBar
+from TouchBar import TouchBar
 from FileList import FileList
 from FileTiles import FileTiles
 from ComputerView import ComputerView
@@ -72,6 +73,15 @@ export class FilesWindow extends View
     return Look.sidebar(browser.compact)
   end
 
+  -- How tall the top of the folder is: the bar, or on a tablet or a
+  -- phone the bar with the large title and the search under it.
+  static fn topHeight() -> float
+    if Look.tablet then
+      return TouchBar.height()
+    end
+    return Look.barHeight
+  end
+
   -- A pinch under way: how far it has gone, and when it last moved.
   static pinch: float = 1.0
   static pinchAt: float = -10.0
@@ -102,7 +112,7 @@ export class FilesWindow extends View
     -- The window's title, worked out again only when the folder changed.
     if browser.folder != (bag.titled as string?) then
       bag.titled = browser.folder
-      local title = Places.title(browser.folder)
+      local title = Look.placeTitle(browser.folder)
       if title != (bag.title as string?) then
         bag.title = title
         TitleStrip.setTitle(title)
@@ -277,15 +287,20 @@ export class FilesWindow extends View
         showMenu(
           context,
           origin.dx + FilesWindow.besideSidebar(browser) + x,
-          origin.dy + Look.barHeight + 1.0 + y,
+          origin.dy + FilesWindow.topHeight() + 1.0 + y,
           items: Menus.forFolder(browser, refresh),
           width: 200.0
         )
       end
     )
 
+    -- On a tablet or a phone, iPadOS Files' top: the name large.
+    local top: View = FilesBar(browser, refresh)
+    if Look.tablet then
+      top = TouchBar(browser, refresh)
+    end
     local folder = VStack(alignment: StackAlignment.Fill) do
-      FilesBar(browser, refresh)
+      show(top)
       space.expanded()
       -- Bars under the rows: they fade out over them as they scroll.
       if browser.selecting then
@@ -295,7 +310,7 @@ export class FilesWindow extends View
       end
       -- On a tablet nothing is kept under the line along its foot.
       if Look.tablet then
-        Spacer().frame(height: DeviceForm.homeBar).background(SystemLook.bar)
+        Spacer().frame(height: DeviceForm.homeBar).background(PathBar.ground())
       end
     end
     local window: View = HStack(alignment: StackAlignment.Fill) do

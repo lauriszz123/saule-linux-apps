@@ -2,7 +2,8 @@
 -- sidebar a little darker than the folder beside it.
 
 from uikit import Color, TextStyle, ThemeData, Sizes, TextRole, Space, Touch
-from "wmapi" import SystemLook
+from "fileskit" import Places
+from "wmapi" import SystemLook, DeviceForm
 
 export class Look
 
@@ -124,6 +125,18 @@ export class Look
     Look.tileWidth = Look.tileWidth * icon / Look.tileIcon
     Look.tileIcon = icon
     return true
+  end
+
+  -- A place's name: Computer is This Tablet on a tablet and This
+  -- Phone on a phone, as iPadOS Files says On My iPad.
+  static fn placeTitle(path: string) -> string
+    if Look.tablet and path == Places.computer() then
+      if DeviceForm.phone() then
+        return "This Phone"
+      end
+      return "This Tablet"
+    end
+    return Places.title(path)
   end
 
   static fn theme() -> ThemeData

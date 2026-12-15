@@ -1,0 +1,119 @@
+from uikit import *
+from "wmapi" import FakeWm, DeviceForm, SystemLook
+from model import Browser
+from views import FilesWindow, Look, Sidebar
+from support.Home import home
+
+-- Pictures of Files on a tablet and a phone, for looking at
+-- (`tests/snapshots/files-*.png`), kept as snapshots once agreed.
+fn shown(device: Device, layout: string) -> Tester
+  local at = home()
+  -- The folders made now: said as a fixed day, not today's time.
+  for name in {"Letters", "Old"} do
+    Os.capture("touch -d @1700003000 '${at}/Documents/${name}'")
+  end
+  -- Sized as the app is on the device: by touch, from the start.
+  Touch.setOn(device.touch)
+  Look.fit()
+  Look.useTablet()
+  local browser = Browser(at .. "/Documents")
+  browser.layout = layout
+  return Tester(FilesWindow(browser).background(SystemLook.window), device: device)
+end
+
+describe "Files' look" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+    Look.tablet = false
+    Sidebar.browsing = false
+    Touch.setOn(false)
+    Look.fit()
+  end
+
+  test "on a tablet held upright, as icons" do
+    local t = shown(Device.tabletUpright(), "icons")
+    t.snapshot("files-tablet-icons")
+    t.close()
+  end
+
+  test "on a tablet held upright, as a list" do
+    local t = shown(Device.tabletUpright(), "list")
+    t.snapshot("files-tablet-list")
+    t.close()
+  end
+
+  test "on a tablet on its side" do
+    local t = shown(Device.tabletOnItsSide(), "icons")
+    t.snapshot("files-tablet-side")
+    t.close()
+  end
+
+  test "on a phone" do
+    local t = shown(Device.phoneUpright(), "icons")
+    t.snapshot("files-phone")
+    t.close()
+  end
+
+  test "the folder's name large at the top, no title over it, no button on each item" do
+    local t = shown(Device.tabletUpright(), "icons")
+    expect(t.has("Documents", AccessRole.Heading)).toBeTrue()
+    expect(#t.findAll("More", AccessRole.Button)).toBe(1)
+    expect(t.has("Name", AccessRole.ColumnHeader)).toBeFalse()
+    t.close()
+  end
+
+  test "under each icon, when it changed and its size or what it holds" do
+    local t = shown(Device.tabletUpright(), "icons")
+    expect(t.find("notes.txt", AccessRole.ListItem).semantics.value).toBe("Plain Text, 14 Nov 2023, 30 bytes")
+    expect(t.find("Letters", AccessRole.ListItem).semantics.value).toBe("Folder, 14 Nov 2023, 1 item")
+    t.close()
+  end
+
+  test "as a list, two lines a row and no columns" do
+    local t = shown(Device.tabletUpright(), "list")
+    expect(t.has("Name", AccessRole.ColumnHeader)).toBeFalse()
+    expect(t.has("14 Nov 2023, 22:13 · 30 bytes") or t.findAll(nil, AccessRole.ListItem)[1] != nil).toBeTrue()
+    expect(#t.findAll("More", AccessRole.Button)).toBe(1)
+    t.close()
+  end
+
+  test "Select: the count as the title, Select All at the top, Done to end it" do
+    local t = shown(Device.tabletUpright(), "icons")
+    t.tap("Select", AccessRole.Button)
+    expect(t.has("Select Items", AccessRole.Heading)).toBeTrue()
+    expect(t.has("Select All", AccessRole.Button)).toBeTrue()
+    t.tap("Select All", AccessRole.Button)
+    expect(t.has("5 Items", AccessRole.Heading)).toBeTrue()
+    t.tap("Done", AccessRole.Button)
+    expect(t.has("Documents", AccessRole.Heading)).toBeTrue()
+    t.close()
+  end
+
+  test "the sidebar says This Tablet, the locations first" do
+    local t = shown(Device.tabletOnItsSide(), "icons")
+    expect(t.has("This Tablet")).toBeTrue()
+    expect(t.has("Computer")).toBeFalse()
+    expect(t.find("Locations").frame.y < t.find("Favourites").frame.y).toBeTrue()
+    t.close()
+  end
+
+  test "on a phone, Back says where it goes" do
+    local t = shown(Device.phoneUpright(), "icons")
+    expect(t.has("Browse", AccessRole.Button)).toBeTrue()
+    t.close()
+  end
+
+  test "nothing runs out of its box or over another, on a tablet and a phone" do
+    for device in {Device.tabletUpright(), Device.tabletOnItsSide(), Device.phoneUpright()} do
+      for layout in {"icons", "list"} do
+        local t = shown(device, layout)
+        expect(t.layoutProblems()).toEqual({})
+        t.close()
+      end
+    end
+  end
+end

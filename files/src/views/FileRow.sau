@@ -4,13 +4,12 @@
 
 from uikit import *
 from "fileskit" import Entry, FileIcon, Said
-from model import Browser
+from model import Browser, Counts
 from Look import Look
 from Menus import Menus
 from Picks import Picks
 from Carry import Carry
 from NameField import NameField
-from ToolGlyph import ToolGlyph
 from "wmapi" import SystemLook
 
 export class FileRow extends View
@@ -33,6 +32,14 @@ export class FileRow extends View
     self.refresh = refresh
   end
 
+  -- How tall a row is: two lines on a tablet or a phone.
+  static fn tall() -> float
+    if Look.tablet then
+      return Math.max(Look.rowHeight, TextRole.Body.size() + TextRole.Footnote.size() + 26.0)
+    end
+    return Look.rowHeight
+  end
+
   fn body(context: BuildContext) -> View
     local browser = self.browser
     local entry = self.entry
@@ -46,7 +53,7 @@ export class FileRow extends View
       fill = SystemLook.accent.withAlpha(0.22)
     elseif chosen then
       fill = SystemLook.chosen
-    elseif self.striped then
+    elseif self.striped and not Look.tablet then
       fill = SystemLook.stripe
     end
     local dim = SystemLook.dimText
@@ -70,8 +77,7 @@ export class FileRow extends View
     local date = Text(Said.date(entry.modified)).font(Look.detailSize)
     local sized = Text(size).font(Look.detailSize).foregroundStyle(dim)
     local kinded = Text(entry.kind()).font(Look.detailSize).foregroundStyle(dim)
-    -- On a tablet: what can be done with it, from its own button (a
-    -- computer's right click).
+    -- Its menu: a computer's right click, a finger held on it.
     local menu = fn(x: float, y: float)
       local origin = absoluteOf(context.element())
       local items = Picks.menu(browser, entry, refresh)
@@ -82,17 +88,6 @@ export class FileRow extends View
         items: items
       )
     end
-    local glyph = Look.rowIcon - 4.0
-    local dots = SystemLook.link
-    if chosen then
-      dots = SystemLook.text
-    end
-    local more = GestureArea(
-      child: ToolGlyph("more", dots).frame(width: glyph, height: glyph),
-      onTapAt: fn(x: float, y: float)
-        menu(context.element().size.width - 200.0, Look.rowHeight * 0.8)
-      end
-    )
     local right = Alignment.centerRight()
     local columns = Look.columns(browser.width)
     local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
@@ -110,13 +105,29 @@ export class FileRow extends View
       if columns >= 3 then
         kinded.lineLimit(1).frame(width: Look.wide(Look.kindWidth))
       end
-      if Look.tablet and not browser.selecting then
-        show(more)
+    end
+    -- On a tablet or a phone, as iPadOS Files' list: the name, and under
+    -- it when it was changed and its size (a folder's, what it holds).
+    if Look.tablet then
+      local holds = size
+      if entry.folder then
+        holds = Said.items(Counts.of(entry))
+      end
+      local detail = Text(Said.date(entry.modified) .. " · " .. holds).font(TextRole.Footnote.size()).foregroundStyle(dim).lineLimit(1)
+      row = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
+        if browser.selecting then
+          Picks.mark(browser, entry, Look.rowIcon - 6.0)
+        end
+        FileIcon(kind).frame(width: Look.rowIcon, height: Look.rowIcon)
+        VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
+          show(name)
+          show(detail)
+        end.expanded()
       end
     end
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
     local shown = row.padding(insets: inset).frame(
-      height: Look.rowHeight
+      height: FileRow.tall()
     ).background(fill, SystemLook.corner(5.0))
 
     -- On a tablet a tap opens it, as iPadOS Files does, or in Select

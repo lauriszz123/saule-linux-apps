@@ -86,7 +86,17 @@ export class PathBar extends View
     )
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
     return row.padding(insets: inset).frame(height: Look.footHeight).background(
-      SystemLook.bar
+      PathBar.ground()
     )
+  end
+
+  -- What it is drawn on: a bar on a computer; on a tablet or a phone
+  -- the folder's own ground, the count said under the files as iPadOS
+  -- Files has it.
+  static fn ground() -> Color
+    if Look.tablet then
+      return SystemLook.window
+    end
+    return SystemLook.bar
   end
 end

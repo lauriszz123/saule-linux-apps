@@ -3,6 +3,7 @@
 --
 --   "sidebar"  a window with a pane down its left, as iPadOS has it
 --   "more"     three dots in a circle: what can be done with one item
+--   "back"     a chevron pointing back, "forward" one pointing on
 
 import shine
 from uikit import *
@@ -44,6 +45,18 @@ export class ToolGlyph extends View
         Graphics.circle("fill", cx - r * 0.45, cy, dot)
         Graphics.circle("fill", cx, cy, dot)
         Graphics.circle("fill", cx + r * 0.45, cy, dot)
+      case "back" then
+        local cx = left + s / 2.0
+        local cy = top + s / 2.0
+        Graphics.setLineWidth(Math.max(s * 0.1, 1.75))
+        Graphics.line(cx + s * 0.12, cy - s * 0.3, cx - s * 0.18, cy)
+        Graphics.line(cx - s * 0.18, cy, cx + s * 0.12, cy + s * 0.3)
+      case "forward" then
+        local cx = left + s / 2.0
+        local cy = top + s / 2.0
+        Graphics.setLineWidth(Math.max(s * 0.1, 1.75))
+        Graphics.line(cx - s * 0.12, cy - s * 0.3, cx + s * 0.18, cy)
+        Graphics.line(cx + s * 0.18, cy, cx - s * 0.12, cy + s * 0.3)
       -- Select on a tablet: a ring, filled and ticked when picked, as
       -- iPadOS Files has it.
       case "unpicked" then

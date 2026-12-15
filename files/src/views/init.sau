@@ -5,6 +5,7 @@ export from Sidebar import *
 export from ToolGlyph import *
 export from PlaceList import *
 export from FilesBar import *
+export from TouchBar import *
 export from Menus import *
 export from Picks import *
 export from Carry import *

@@ -81,6 +81,26 @@ export class Said
     return Os.date("%d", at) .. " " .. month .. " " .. Os.date("%Y", at) .. ", " .. time
   end
 
+  -- The day alone, for under an icon: "Today", "Yesterday",
+  -- "24 Nov 2026".
+  static fn day(seconds: integer) -> string
+    if seconds <= 0 then
+      return "—"
+    end
+    local ahead = Said.ahead()
+    local at = seconds + ahead
+    local day = Math.floor(at / 86400)
+    local today = Math.floor((Os.time() + ahead) / 86400)
+    if day == today then
+      return "Today"
+    end
+    if day == today - 1 then
+      return "Yesterday"
+    end
+    local month = Said.months[(Os.date("%m", at) as integer?) ?? 0] ?? ""
+    return Os.date("%d", at) .. " " .. month .. " " .. Os.date("%Y", at)
+  end
+
   -- "1 item", "12 items".
   static fn items(count: integer) -> string
     if count == 1 then
