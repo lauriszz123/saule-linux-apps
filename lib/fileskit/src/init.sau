@@ -19,3 +19,4 @@ export from FileOps import *
 export from Archive import *
 export from FileIcon import *
 export from FilePanel import *
+export from Tags import *

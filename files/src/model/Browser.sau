@@ -8,9 +8,10 @@
 -- once.
 
 import shine
-from "fileskit" import Archive, Capacity, Entry, FileOps, Folder, Places, Room, SortBy, Way
+from "fileskit" import Archive, Capacity, Entry, FileOps, Folder, Places, Room, SortBy, Tags
 from Apps import Apps
 from Carry import Carry
+from Listing import Listing
 from Picking import Picking
 from Search import Search
 
@@ -155,17 +156,8 @@ export class Browser extends Picking
   fn reload() -> boolean
     self.stamp = self.changedAt()
     self.looks = 0
-    local all: table<Entry>? = nil
-    -- Computer: its disks, as folders to open, the system's first.
-    if self.atComputer() then
-      local disks: table<Entry> = {}
-      for place in Way.disks() do
-        Table.insert(disks, Entry(place.title, place.path, true, 0, 0))
-      end
-      all = disks
-    else
-      all = Folder.list(self.folder, self.hidden, false)
-    end
+    Tags.forget()
+    local all = Listing.of(self.folder, self.hidden)
     self.readable = all != nil
     local wanted = String.lower(String.trim(self.query))
     local shown: table<Entry> = {}
@@ -244,9 +236,14 @@ export class Browser extends Picking
     return self.folder == Places.computer()
   end
 
+  -- Showing the files carrying a tag, from wherever they are.
+  fn atTag() -> boolean
+    return Tags.shownBy(self.folder) != nil
+  end
+
   -- Whether something new can be made or put here.
   fn canMake() -> boolean
-    return not self.inTrash() and not self.atComputer()
+    return not self.inTrash() and not self.atComputer() and not self.atTag()
   end
 
   fn inTrash() -> boolean
@@ -301,7 +298,7 @@ export class Browser extends Picking
   fn up() -> nil
     local here = self.folder
     local parent = Folder.parent(here)
-    if parent != here then
+    if parent != here and not self.atTag() then
       self.go(parent)
       self.choose(here)
     end

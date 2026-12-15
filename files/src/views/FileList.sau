@@ -6,6 +6,7 @@ from uikit import *
 from "fileskit" import SortBy
 from model import Browser
 from Look import Look
+from TagViews import TagDots
 from Picks import Picks
 from FileRow import FileRow
 from "wmapi" import SystemLook
@@ -38,7 +39,7 @@ export class FileList extends View
       if browser.renaming == entry.path then
         state = state .. "|" .. browser.typed .. "|" .. tostring(browser.fresh)
       end
-      return entry.path .. "|" .. entry.size .. "|" .. entry.modified .. state
+      return entry.path .. "|" .. entry.size .. "|" .. entry.modified .. TagDots.said(entry.path) .. state
     end
     local fill = StackAlignment.Fill
     local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0)

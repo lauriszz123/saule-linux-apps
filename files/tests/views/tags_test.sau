@@ -1,0 +1,152 @@
+from uikit import *
+from "wmapi" import FakeWm, SystemLook
+from "fileskit" import Tags
+from model import Browser
+from views import FilesWindow, Look, Sidebar
+from support.Home import home
+
+-- Colour tags on a tablet and a phone, as iPadOS and an iPhone's Files
+-- have them: put on from an item's menu, kept with the file, shown as
+-- dots, and each tag a place of its own.
+class Tagged
+  static docs: string = ""
+end
+
+fn opened(device: Device, layout: string = "icons", tagging: (fn(string) -> nil)? = nil) -> Tester
+  local at = home()
+  Tagged.docs = at .. "/Documents"
+  if tagging != nil then
+    tagging!(Tagged.docs)
+  end
+  Touch.setOn(device.touch)
+  Look.fit()
+  Look.useTablet()
+  local browser = Browser(Tagged.docs)
+  browser.layout = layout
+  return Tester(FilesWindow(browser).background(SystemLook.window), device: device)
+end
+
+-- `name`'s menu, by a finger held on it, and `item` in it.
+fn fromMenu(t: Tester, name: string, item: string) -> nil
+  t.longPress(name, AccessRole.ListItem)
+  t.tap(item, AccessRole.MenuItem)
+end
+
+describe "Colour tags in Files" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+    Look.tablet = false
+    Sidebar.browsing = false
+    Sidebar.tab = "browse"
+    Touch.setOn(false)
+    Look.fit()
+  end
+
+  test "an item's menu has Tags…, and a tag put on is kept with the file and said" do
+    local t = opened(Device.tabletUpright())
+    fromMenu(t, "notes.txt", "Tags…")
+    expect(t.has("Tags", AccessRole.Heading)).toBeTrue()
+    expect(t.find("Red", AccessRole.Checkbox).semantics.checked).toBe(false)
+    t.tap("Red", AccessRole.Checkbox)
+    expect(t.find("Red", AccessRole.Checkbox).semantics.checked).toBe(true)
+    t.tap("Done", AccessRole.Button)
+    expect(Os.getAttribute(Tagged.docs .. "/notes.txt", "user.xdg.tags")).toBe("Red")
+    expect(t.find("notes.txt", AccessRole.ListItem).semantics.value).toBe("Plain Text, 14 Nov 2023, 30 bytes, Red")
+    t.close()
+  end
+
+  test "taken off again from the same sheet" do
+    local t = opened(Device.tabletUpright(), "list")
+    Os.setAttribute(Tagged.docs .. "/notes.txt", "user.xdg.tags", "Blue")
+    fromMenu(t, "notes.txt", "Tags…")
+    expect(t.find("Blue", AccessRole.Checkbox).semantics.checked).toBe(true)
+    t.tap("Blue", AccessRole.Checkbox)
+    t.tap("Done", AccessRole.Button)
+    expect(Os.getAttribute(Tagged.docs .. "/notes.txt", "user.xdg.tags")).toBeNil()
+    t.close()
+  end
+
+  test "another program's own tag names are kept beside them" do
+    local path = home() .. "/Documents/notes.txt"
+    Os.setAttribute(path, "user.xdg.tags", "work")
+    expect(Tags.set(path, Tags.named("green")!, true)).toBeTrue()
+    expect(Os.getAttribute(path, "user.xdg.tags")).toBe("work,Green")
+    expect(#Tags.of(path)).toBe(1)
+  end
+
+  test "on a tablet, the sidebar's Tags: a tag shows what carries it, from any folder" do
+    Device.tabletOnItsSide()
+    local t = opened(Device.tabletOnItsSide())
+    Tags.set(Tagged.docs .. "/photo.png", Tags.named("Red")!, true)
+    Tags.set(Tagged.docs .. "/Letters/to Ann.txt", Tags.named("Red")!, true)
+    Tags.set(Tagged.docs .. "/Report.pdf", Tags.named("Blue")!, true)
+    expect(t.has("Tags", AccessRole.Heading)).toBeTrue()
+    t.tap("Red")
+    expect(t.has("Red", AccessRole.Heading)).toBeTrue()
+    expect(t.has("photo.png", AccessRole.ListItem)).toBeTrue()
+    expect(t.has("to Ann.txt", AccessRole.ListItem)).toBeTrue()
+    expect(t.has("Report.pdf", AccessRole.ListItem)).toBeFalse()
+    -- Nothing new is made in a tag.
+    t.close()
+  end
+
+  test "a file untagged since, or gone, is not shown under its tag" do
+    local t = opened(Device.tabletOnItsSide())
+    Tags.set(Tagged.docs .. "/photo.png", Tags.named("Red")!, true)
+    Tags.set(Tagged.docs .. "/notes.txt", Tags.named("Red")!, true)
+    Os.setAttribute(Tagged.docs .. "/photo.png", "user.xdg.tags", nil)
+    Os.remove(Tagged.docs .. "/notes.txt")
+    t.tap("Red")
+    expect(t.has("photo.png", AccessRole.ListItem)).toBeFalse()
+    expect(t.has("notes.txt", AccessRole.ListItem)).toBeFalse()
+    expect(t.has("No Items")).toBeTrue()
+    t.close()
+  end
+
+  test "on a phone, the tab bar has Browse and Tags; a tag pushed from Tags goes back to Tags" do
+    local t = opened(Device.phoneUpright())
+    Tags.set(Tagged.docs .. "/photo.png", Tags.named("Orange")!, true)
+    expect(t.has("Browse", AccessRole.Tab)).toBeTrue()
+    t.tap("Tags", AccessRole.Tab)
+    t.settle()
+    expect(t.has("Tags", AccessRole.Heading)).toBeTrue()
+    t.tap("Orange")
+    t.settle()
+    expect(t.has("Orange", AccessRole.Heading)).toBeTrue()
+    expect(t.has("photo.png", AccessRole.ListItem)).toBeTrue()
+    t.tap("Tags", AccessRole.Button)
+    t.settle()
+    expect(t.has("Orange", AccessRole.Heading)).toBeFalse()
+    expect(t.has("Tags", AccessRole.Heading)).toBeTrue()
+    t.tap("Browse", AccessRole.Tab)
+    t.settle()
+    expect(t.has("Browse", AccessRole.Heading)).toBeTrue()
+    t.close()
+  end
+
+  test "pictures: tagged icons, the sheet, a phone's Tags" do
+    local tagging = fn(docs: string)
+      Tags.set(docs .. "/photo.png", Tags.named("Red")!, true)
+      Tags.set(docs .. "/photo.png", Tags.named("Blue")!, true)
+      Tags.set(docs .. "/Letters", Tags.named("Green")!, true)
+    end
+    local icons = opened(Device.tabletUpright(), tagging: tagging)
+    expect(icons.find("photo.png", AccessRole.ListItem).semantics.value).toBe("PNG Image, 14 Nov 2023, 200 bytes, Red, Blue")
+    icons.snapshot("files-tablet-tagged")
+    fromMenu(icons, "photo.png", "Tags…")
+    icons.snapshot("files-tablet-tags-sheet")
+    icons.close()
+    local list = opened(Device.tabletOnItsSide(), "list", tagging: tagging)
+    list.snapshot("files-tablet-side-tags")
+    list.close()
+    local phone = opened(Device.phoneUpright())
+    phone.tap("Tags", AccessRole.Tab)
+    phone.settle()
+    phone.snapshot("files-phone-tags")
+    phone.close()
+  end
+end

@@ -2,6 +2,7 @@
 -- lists them: their own, and the computer's.
 
 from Folder import Folder
+from Tags import Tags
 
 export class Place
   title: string
@@ -92,6 +93,10 @@ export class Places
     end
     if path == Places.trash() then
       return "Trash"
+    end
+    local tag = Tags.shownBy(path)
+    if tag != nil then
+      return tag!.name
     end
     return Folder.nameOf(path)
   end

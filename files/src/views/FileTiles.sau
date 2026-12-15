@@ -5,6 +5,7 @@ from uikit import *
 from "fileskit" import Entry, FileIcon, Said
 from model import Browser, Counts
 from Look import Look
+from TagViews import TagDots
 from Menus import Menus
 from Picks import Picks
 from Carry import Carry
@@ -61,10 +62,19 @@ export class FileTile extends View
       if entry.folder then
         size = Said.items(Counts.of(entry))
       end
-      said = said .. ", " .. Said.day(entry.modified) .. ", " .. size
+      said = said .. ", " .. Said.day(entry.modified) .. ", " .. size .. TagDots.said(entry.path)
       local small = TextRole.Caption1.size()
+      -- Its tags' dots before when it was changed.
+      local dots = TagDots.of(entry.path, 9.0)
       about = VStack(alignment: StackAlignment.Center, spacing: 0.0) do
-        Text(Said.day(entry.modified)).font(small).foregroundStyle(SystemLook.dimText).lineLimit(1)
+        HStack(alignment: StackAlignment.Center, spacing: 4.0) do
+          Spacer()
+          if dots != nil then
+            show(dots!)
+          end
+          Text(Said.day(entry.modified)).font(small).foregroundStyle(SystemLook.dimText).lineLimit(1)
+          Spacer()
+        end
         Text(size).font(small).foregroundStyle(SystemLook.dimText).lineLimit(1)
       end
     end
@@ -182,7 +192,8 @@ export class FileTiles extends View
       if browser.renaming == entry.path then
         state = state .. "|" .. browser.typed .. "|" .. tostring(browser.fresh)
       end
-      return entry.path .. "|" .. tostring(entry.folder) .. state
+      -- On a tablet or a phone, its date, size and tags are under it.
+      return entry.path .. "|" .. tostring(entry.folder) .. "|" .. entry.size .. "|" .. entry.modified .. TagDots.said(entry.path) .. state
     end
     return LazyGrid(
       #entries,

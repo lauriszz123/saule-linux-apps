@@ -1,0 +1,217 @@
+-- Colour tags, as a Mac's Finder and iPadOS Files have them: seven
+-- colours a file or a folder can carry.
+--
+-- They are kept with the file itself, in Linux's standard
+-- `user.xdg.tags` attribute (a comma between names, as GNOME's and KDE's
+-- file managers keep theirs), so they stay with it when it is renamed or
+-- moved on its disk. A disk that keeps no attributes (a FAT USB drive)
+-- takes no tags.
+--
+-- Which files carry a tag is known from a list of what was tagged here
+-- (`listed`, under the person's home), each checked against the file
+-- itself when the tag's files are shown: a file untagged or gone since
+-- is left out.
+--
+-- A tag's files are shown as a place of their own, "tag:red" (`place`).
+
+from uikit import Color
+from Entry import Entry
+from Folder import Folder
+
+export class Tag
+  -- Its name, as said and as kept ("Red").
+  name: string
+  colour: Color
+
+  fn init(name: string, colour: Color)
+    self.name = name
+    self.colour = colour
+  end
+end
+
+export class Tags
+  -- The attribute they are kept in.
+  static attribute: string = "user.xdg.tags"
+
+  -- The seven, in a Mac's order.
+  static all: table<Tag> = {
+    Tag("Red", Color.rgb(255, 69, 58)),
+    Tag("Orange", Color.rgb(255, 159, 10)),
+    Tag("Yellow", Color.rgb(255, 214, 10)),
+    Tag("Green", Color.rgb(48, 209, 88)),
+    Tag("Blue", Color.rgb(10, 132, 255)),
+    Tag("Purple", Color.rgb(191, 90, 242)),
+    Tag("Grey", Color.rgb(152, 152, 157)),
+  }
+
+  -- The tag called `name`, whatever its capitals.
+  static fn named(name: string) -> Tag?
+    local wanted = String.lower(String.trim(name))
+    for tag in Tags.all do
+      if String.lower(tag.name) == wanted then
+        return tag
+      end
+    end
+    return nil
+  end
+
+  -- The tags `path` carries, in the seven's order: only those of the
+  -- seven (another program's own names are kept, not shown).
+  static fn of(path: string) -> table<Tag>
+    local kept = Tags.names(path)
+    local found: table<Tag> = {}
+    for tag in Tags.all do
+      for name in kept do
+        if String.lower(name) == String.lower(tag.name) then
+          Table.insert(found, tag)
+          break
+        end
+      end
+    end
+    return found
+  end
+
+  -- What `path` carries, read from the disk once until `forget`: a
+  -- folder's items are drawn again and again.
+  static seen: table<string, table<Tag>> = {}
+
+  static fn shown(path: string) -> table<Tag>
+    local known: table<Tag>? = Tags.seen[path]
+    if known != nil then
+      return known!
+    end
+    local read = Tags.of(path)
+    Tags.seen[path] = read
+    return read
+  end
+
+  -- What was read, forgotten: read again when next shown.
+  static fn forget() -> nil
+    Tags.seen = {}
+  end
+
+  -- Whether `path` carries `tag`.
+  static fn has(path: string, tag: Tag) -> boolean
+    for name in Tags.names(path) do
+      if String.lower(name) == String.lower(tag.name) then
+        return true
+      end
+    end
+    return false
+  end
+
+  -- Every name in its attribute, as kept.
+  static fn names(path: string) -> table<string>
+    local said: string? = Os.getAttribute(path, Tags.attribute)
+    local names: table<string> = {}
+    if said == nil then
+      return names
+    end
+    for part in String.split(said!, ",") do
+      local name = String.trim(part)
+      if name != "" then
+        Table.insert(names, name)
+      end
+    end
+    return names
+  end
+
+  -- `tag` put on `path`, or taken off it (`on` false). False where its
+  -- disk keeps no tags.
+  static fn set(path: string, tag: Tag, on: boolean) -> boolean
+    local kept: table<string> = {}
+    for name in Tags.names(path) do
+      if String.lower(name) != String.lower(tag.name) then
+        Table.insert(kept, name)
+      end
+    end
+    if on then
+      Table.insert(kept, tag.name)
+    end
+    local value: string? = nil
+    if #kept > 0 then
+      value = String.join(",", kept)
+    end
+    if not Os.setAttribute(path, Tags.attribute, value) then
+      return false
+    end
+    Table.removeKey(Tags.seen, path)
+    if on then
+      Tags.note(path)
+    end
+    return true
+  end
+
+  -- The list of what was tagged here.
+  static fn listed() -> string
+    local home = Os.getenv("HOME") ?? "/"
+    return home .. "/.local/share/saule/tagged"
+  end
+
+  -- `path` noted in the list, once; what is gone from the disk since
+  -- left out.
+  static local fn note(path: string) -> nil
+    local kept: table<string> = {}
+    for known in Tags.known() do
+      if known == path then
+        return
+      end
+      if Os.exists(known) then
+        Table.insert(kept, known)
+      end
+    end
+    Table.insert(kept, path)
+    local file = Tags.listed()
+    Os.mkdir(Folder.parent(file), true)
+    local out = Io.open(file, IoMode.Write)
+    if out != nil then
+      out!.write(String.join("\n", kept) .. "\n")
+      out!.close()
+    end
+  end
+
+  -- Every path in the list.
+  static fn known() -> table<string>
+    local paths: table<string> = {}
+    local file = Io.open(Tags.listed(), IoMode.Read)
+    if file == nil then
+      return paths
+    end
+    local text: string = file!.read("a") ?? ""
+    file!.close()
+    for line in String.split(text, "\n") do
+      if line != "" then
+        Table.insert(paths, line)
+      end
+    end
+    return paths
+  end
+
+  -- The place showing a tag's files.
+  static fn place(tag: Tag) -> string
+    return "tag:" .. String.lower(tag.name)
+  end
+
+  -- The tag a place shows, if it is a tag's.
+  static fn shownBy(place: string) -> Tag?
+    if not String.starts(place, "tag:") then
+      return nil
+    end
+    return Tags.named(String.sub(place, 5))
+  end
+
+  -- The files carrying `tag`, as a folder's are: what is in the list
+  -- and still there, still carrying it.
+  static fn entries(tag: Tag, hidden: boolean) -> table<Entry>
+    local found: table<Entry> = {}
+    for path in Tags.known() do
+      if Os.exists(path) and Tags.has(path, tag) then
+        local entry = Folder.read(Folder.nameOf(path), path)
+        if entry != nil and (hidden or not entry!.hidden()) then
+          Table.insert(found, entry!)
+        end
+      end
+    end
+    return found
+  end
+end

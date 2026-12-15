@@ -6,6 +6,7 @@ from uikit import *
 from "fileskit" import Entry, FileIcon, Said
 from model import Browser, Counts
 from Look import Look
+from TagViews import TagDots
 from Menus import Menus
 from Picks import Picks
 from Carry import Carry
@@ -123,6 +124,11 @@ export class FileRow extends View
           show(name)
           show(detail)
         end.expanded()
+        -- Its tags' dots.
+        local dots = TagDots.of(entry.path, 11.0)
+        if dots != nil then
+          show(dots!)
+        end
       end
     end
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
@@ -182,6 +188,7 @@ export class FileRow extends View
     if not entry.folder then
       about = about .. ", " .. size
     end
+    about = about .. TagDots.said(entry.path)
     return row.accessibility(role: AccessRole.ListItem, label: entry.name, value: about, selected: chosen)
   end
 end

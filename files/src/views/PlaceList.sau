@@ -5,10 +5,11 @@
 
 from shine import Clipboard
 from uikit import *
-from "fileskit" import Drive, Drives, FileIcon, Place, Places, Way
+from "fileskit" import Drive, Drives, FileIcon, Place, Places, Tags, Way
 from model import Browser
 from Look import Look
 from Sidebar import Sidebar
+from TagViews import TagRows
 from "wmapi" import SystemLook
 
 export class PlaceList extends View
@@ -23,7 +24,7 @@ export class PlaceList extends View
 
   -- The path of the place to light for `folder`.
   static fn lit(folder: string) -> string
-    if folder == Places.computer() then
+    if folder == Places.computer() or Tags.shownBy(folder) != nil then
       return folder
     end
     local best = ""
@@ -78,6 +79,18 @@ export class PlaceList extends View
       locations()
       Table.insert(rows, Spacer().frame(height: 18.0))
       favourites()
+      -- A phone has its tags under a tab of their own.
+      if not Sidebar.phone() then
+        Table.insert(rows, Spacer().frame(height: 18.0))
+        Table.insert(rows, PlaceList.heading("Tags"))
+        for tag in Tags.all do
+          Table.insert(rows, TagRows.row(self.browser, tag, fn()
+            self.browser.go(Tags.place(tag))
+            Sidebar.chosen()
+            self.refresh()
+          end))
+        end
+      end
     else
       favourites()
       Table.insert(rows, Spacer().frame(height: 10.0))

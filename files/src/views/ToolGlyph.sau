@@ -4,6 +4,7 @@
 --   "sidebar"  a window with a pane down its left, as iPadOS has it
 --   "more"     three dots in a circle: what can be done with one item
 --   "back"     a chevron pointing back, "forward" one pointing on
+--   "browse"   a folder, "tag" a tag: a phone's tabs
 
 import shine
 from uikit import *
@@ -70,6 +71,25 @@ export class ToolGlyph extends View
         Graphics.setLineWidth(Math.max(s * 0.1, 1.5))
         Graphics.line(cx - s * 0.2, cy + s * 0.01, cx - s * 0.05, cy + s * 0.16)
         Graphics.line(cx - s * 0.05, cy + s * 0.16, cx + s * 0.22, cy - s * 0.15)
+      case "browse" then
+        local at = fn(px: float, py: float) -> table<float>
+          return {left + s * px, top + s * py}
+        end
+        local points: table<float> = {}
+        for p in {at(0.08, 0.8), at(0.08, 0.2), at(0.38, 0.2), at(0.46, 0.3), at(0.92, 0.3), at(0.92, 0.8)} do
+          Table.insert(points, p[1]!)
+          Table.insert(points, p[2]!)
+        end
+        Graphics.polygon("line", points)
+      case "tag" then
+        Graphics.polygon("line", {
+          left + s * 0.08, top + s * 0.5,
+          left + s * 0.34, top + s * 0.22,
+          left + s * 0.92, top + s * 0.22,
+          left + s * 0.92, top + s * 0.78,
+          left + s * 0.34, top + s * 0.78,
+        })
+        Graphics.circle("fill", left + s * 0.34, top + s * 0.5, s * 0.06)
       case _ then
         return
     end

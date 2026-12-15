@@ -5,7 +5,7 @@
 -- over it (`browsing`), as an iPhone's Files has Browse.
 
 from uikit import *
-from "fileskit" import Drives, Places
+from "fileskit" import Drives, Places, Tags
 from "wmapi" import DeviceForm
 
 export class Sidebar
@@ -35,6 +35,17 @@ export class Sidebar
   -- `NavigationStack`), not the folder.
   static browsing: boolean = false
 
+  -- On a phone, the tab shown: "browse" or "tags".
+  static tab: string = "browse"
+
+  -- What a phone's Back goes to from a place: the tab's screen.
+  static fn root() -> string
+    if Sidebar.tab == "tags" then
+      return "Tags"
+    end
+    return "Browse"
+  end
+
   static fn phone() -> boolean
     return DeviceForm.phone()
   end
@@ -51,6 +62,9 @@ export class Sidebar
   -- Whether `folder` is one of the places (or a drive) itself: on a
   -- phone, Back from it goes to the places.
   static fn isPlace(folder: string) -> boolean
+    if Tags.shownBy(folder) != nil then
+      return true
+    end
     for place in Places.favourites() do
       if place.path == folder then
         return true

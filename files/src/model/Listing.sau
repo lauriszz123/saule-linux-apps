@@ -1,0 +1,22 @@
+-- What a place lists: what a folder holds, Computer's disks, or the
+-- files carrying a tag, from wherever they are.
+
+from "fileskit" import Entry, Folder, Places, Tags, Way
+
+export class Listing
+  -- Nil where it cannot be read.
+  static fn of(place: string, hidden: boolean) -> table<Entry>?
+    if place == Places.computer() then
+      local disks: table<Entry> = {}
+      for disk in Way.disks() do
+        Table.insert(disks, Entry(disk.title, disk.path, true, 0, 0))
+      end
+      return disks
+    end
+    local tag = Tags.shownBy(place)
+    if tag != nil then
+      return Tags.entries(tag!, hidden)
+    end
+    return Folder.list(place, hidden, false)
+  end
+end

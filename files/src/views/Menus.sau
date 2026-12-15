@@ -49,6 +49,11 @@ export class Menus
     Table.insert(items, MenuItem("Cut" .. many, done(fn()
       browser.copy(true)
     end)))
+    if Look.tablet then
+      Table.insert(items, MenuItem("Tags…", done(fn()
+        browser.asking = "tags"
+      end)))
+    end
     if Look.tablet and not browser.selecting then
       Table.insert(items, MenuItem("Select", done(fn()
         local path = entry.path

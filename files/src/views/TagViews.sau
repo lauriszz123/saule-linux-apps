@@ -1,0 +1,161 @@
+-- Colour tags on a tablet or a phone, as iPadOS Files has them: the
+-- dots an item carries, the sheet that tags what is picked, and a tag's
+-- row in the sidebar.
+
+import shine
+from uikit import *
+from "fileskit" import Tag, Tags
+from model import Browser
+from Look import Look
+from "wmapi" import SystemLook
+
+-- One tag's dot: its colour, ringed in what is behind it, so that dots
+-- side by side read apart where they overlap.
+export class TagDot extends View
+  colour: Color
+  ring: boolean
+
+  fn init(colour: Color, ring: boolean = true, key: string? = nil)
+    self.super(key)
+    self.colour = colour
+    self.ring = ring
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local s = Math.min(el.size.width, el.size.height)
+    local cx = x + el.size.width / 2.0
+    local cy = y + el.size.height / 2.0
+    if self.ring then
+      SystemLook.window.apply()
+      Graphics.circle("fill", cx, cy, s / 2.0)
+    end
+    self.colour.apply()
+    local inner = s / 2.0
+    if self.ring then
+      inner = inner - Math.max(s * 0.12, 1.0)
+    end
+    Graphics.circle("fill", cx, cy, inner)
+  end
+end
+
+export class TagDots
+  -- The dots for what `path` carries, `size` across each and a little
+  -- over one another; nil where it carries none.
+  static fn of(path: string, size: float) -> View?
+    local tags = Tags.shown(path)
+    if #tags == 0 then
+      return nil
+    end
+    local dots: table<View> = {}
+    for tag in tags do
+      Table.insert(dots, TagDot(tag.colour).frame(width: size, height: size))
+    end
+    return HStack(alignment: StackAlignment.Center, spacing: -size * 0.3, children: dots).accessibilityHidden()
+  end
+
+  -- What `path` carries, said: ", Red, Blue", or "".
+  static fn said(path: string) -> string
+    local said = ""
+    for tag in Tags.shown(path) do
+      said = said .. ", " .. tag.name
+    end
+    return said
+  end
+end
+
+-- Tags, as a sheet: each colour, ticked where everything picked carries
+-- it; a tap puts it on all of them, or takes it off.
+export class TagSheet extends View
+  browser: Browser
+  refresh: Action
+
+  fn init(browser: Browser, refresh: Action, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.refresh = refresh
+  end
+
+  -- Whether every one of `paths` carries `tag`.
+  static fn all(paths: table<string>, tag: Tag) -> boolean
+    if #paths == 0 then
+      return false
+    end
+    for path in paths do
+      if not Tags.has(path, tag) then
+        return false
+      end
+    end
+    return true
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local refresh = self.refresh
+    local close = fn()
+      browser.asking = ""
+      refresh()
+    end
+    local paths = browser.pickedPaths()
+    local rows: table<View> = {}
+    for tag in Tags.all do
+      local on = TagSheet.all(paths, tag)
+      local flip = fn()
+        for path in paths do
+          if not Tags.set(path, tag, not on) then
+            browser.notice = "Tags can't be added to items on this disk."
+          end
+        end
+        browser.reload()
+        refresh()
+      end
+      local tick: View = Spacer().frame(width: 18.0)
+      if on then
+        tick = Text("✓").font(TextRole.Body.size()).bold().foregroundStyle(SystemLook.link)
+      end
+      local row = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
+        TagDot(tag.colour, ring: false).frame(width: 14.0, height: 14.0)
+        Text(tag.name).font(TextRole.Body.size()).foregroundStyle(SystemLook.text).expanded()
+        show(tick)
+      end
+      local pressed = GestureArea(
+        child: row.padding(insets: EdgeInsets.symmetric(horizontal: 6.0)).frame(height: 44.0),
+        onTap: flip
+      )
+      Table.insert(rows, pressed.accessibility(role: AccessRole.Checkbox, label: tag.name, checked: on))
+    end
+    local title = Text("Tags").font(TextRole.Headline.size()).bold().foregroundStyle(SystemLook.text)
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
+      title.centered().padding(insets: EdgeInsets.only(bottom: 8.0)).accessibility(role: AccessRole.Heading, label: "Tags", level: 1)
+      VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: rows)
+      Spacer().frame(height: 10.0)
+      HStack(alignment: StackAlignment.Center) do
+        Spacer()
+        Button("Done", close, style: ButtonStyle.Prominent)
+      end
+    end
+    return Sheet(column, close, width: 320.0, holdKeys: true, cancelOutside: true)
+  end
+end
+
+export class TagRows
+  -- A tag in the sidebar or on a phone's Tags: its dot and its name; it
+  -- shows what carries it.
+  static fn row(browser: Browser, tag: Tag, go: Action) -> View
+    local place = Tags.place(tag)
+    return SourceRow(
+      tag.name,
+      go,
+      glyph: TagDot(tag.colour, ring: false).padding(Look.placeIcon * 0.2),
+      selected: browser.folder == place,
+      compact: browser.compact,
+      size: Look.placeSize,
+      glyphSize: Look.placeIcon,
+      pad: Look.placePad,
+      key: place
+    )
+  end
+end

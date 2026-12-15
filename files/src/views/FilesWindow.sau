@@ -31,6 +31,8 @@ from Look import Look
 from PickBar import PickBar
 from Sidebar import Sidebar
 from PlaceList import PlaceList
+from Phone import Phone
+from TagViews import TagSheet
 from FilesBar import FilesBar
 from TouchBar import TouchBar
 from FileList import FileList
@@ -308,8 +310,9 @@ export class FilesWindow extends View
       else
         BarArea(PathBar(browser, FilesWindow.notice, refresh))
       end
-      -- On a tablet nothing is kept under the line along its foot.
-      if Look.tablet then
+      -- On a tablet nothing is kept under the line along its foot; on a
+      -- phone, the tab bar is there.
+      if Look.tablet and not Sidebar.phone() then
         Spacer().frame(height: DeviceForm.homeBar).background(PathBar.ground())
       end
     end
@@ -322,11 +325,7 @@ export class FilesWindow extends View
     end
     -- On a phone, the places, and the folder pushed over them.
     if Sidebar.phone() then
-      local shown: View? = nil
-      if not Sidebar.browsing then
-        shown = folder
-      end
-      window = NavigationStack(root: FilesWindow.browse(browser, refresh), top: shown, key: "stack")
+      window = Phone.screen(browser, refresh, folder)
     end
 
     local layers: table<View> = {window}
@@ -346,21 +345,6 @@ export class FilesWindow extends View
     local all = ZStack(children: layers)
     local listening = KeyboardListener(onKeyDown: keys, child: all)
     return Theme(data: Look.theme(), child: listening)
-  end
-
-  -- A phone's places, as a screen: Browse over them, as an iPhone's
-  -- Files has it.
-  static fn browse(browser: Browser, refresh: Action) -> View
-    local title = Text("Browse").font(TextRole.Headline.size()).bold().foregroundStyle(SystemLook.text)
-    return VStack(alignment: StackAlignment.Fill) do
-      Toolbar(height: Look.barHeight, inset: 14.0, windowTitle: false) do
-        Spacer()
-        title.accessibility(role: AccessRole.Heading, label: "Browse", level: 1)
-        Spacer()
-      end
-      PlaceList(browser, refresh, key: "places").expanded()
-      Spacer().frame(height: DeviceForm.homeBar).background(SystemLook.bar)
-    end.background(SystemLook.sidebar)
   end
 
   -- The folder with the sidebar over it, slid in from the left as far
@@ -403,6 +387,9 @@ export class FilesWindow extends View
     local no = fn()
       browser.asking = ""
       refresh()
+    end
+    if browser.asking == "tags" then
+      return TagSheet(browser, refresh)
     end
     if browser.asking == "empty" then
       return Alert(

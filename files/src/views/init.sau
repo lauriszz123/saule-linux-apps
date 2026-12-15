@@ -3,7 +3,9 @@
 export from Look import *
 export from Sidebar import *
 export from ToolGlyph import *
+export from TagViews import *
 export from PlaceList import *
+export from Phone import *
 export from FilesBar import *
 export from TouchBar import *
 export from Menus import *

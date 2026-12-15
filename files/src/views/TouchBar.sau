@@ -168,7 +168,7 @@ export class TouchBar extends View
         end))
       end
       if Sidebar.phone() then
-        local goal = "Browse"
+        local goal = Sidebar.root()
         if not Sidebar.isPlace(browser.folder) then
           goal = Look.placeTitle(Folder.parent(browser.folder))
         end

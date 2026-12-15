@@ -1,0 +1,104 @@
+-- A phone's Files, as an iPhone's has it: a tab bar along the foot with
+-- Browse (the places) and Tags (the colours), and the folder pushed over
+-- the tab's own screen (uikit's `NavigationStack`), back by its button
+-- or a swipe from the left edge.
+
+from uikit import *
+from "fileskit" import Tags
+from model import Browser
+from Look import Look
+from PlaceList import PlaceList
+from Sidebar import Sidebar
+from TagViews import TagRows
+from ToolGlyph import ToolGlyph
+from "wmapi" import DeviceForm, SystemLook
+
+export class Phone
+  -- The tab bar's height, above the home bar.
+  static const barHeight: float = 49.0
+
+  -- The tab shown, with the folder over it where one is open.
+  static fn screen(browser: Browser, refresh: Action, folder: View) -> View
+    local shown: View? = nil
+    if not Sidebar.browsing then
+      shown = folder
+    end
+    local root = Phone.browse(browser, refresh)
+    if Sidebar.tab == "tags" then
+      root = Phone.tags(browser, refresh)
+    end
+    local back = fn()
+      Sidebar.browsing = true
+      refresh()
+    end
+    local stack = NavigationStack(root: root, top: shown, onBack: back, background: SystemLook.window, key: "stack")
+    return VStack(alignment: StackAlignment.Fill) do
+      stack.expanded()
+      show(Phone.tabBar(refresh))
+    end
+  end
+
+  -- A tab's screen: its title over what it lists.
+  local static fn titled(title: string, list: View) -> View
+    local said = Text(title).font(TextRole.Headline.size()).bold().foregroundStyle(SystemLook.text)
+    return VStack(alignment: StackAlignment.Fill) do
+      Toolbar(height: Look.barHeight, inset: 14.0, windowTitle: false) do
+        Spacer()
+        said.accessibility(role: AccessRole.Heading, label: title, level: 1)
+        Spacer()
+      end
+      list.expanded()
+    end.background(SystemLook.sidebar)
+  end
+
+  -- Browse: the places.
+  static fn browse(browser: Browser, refresh: Action) -> View
+    return Phone.titled("Browse", PlaceList(browser, refresh, key: "places"))
+  end
+
+  -- Tags: the seven colours, each showing what carries it.
+  static fn tags(browser: Browser, refresh: Action) -> View
+    local rows: table<View> = {}
+    for tag in Tags.all do
+      Table.insert(rows, TagRows.row(browser, tag, fn()
+        browser.go(Tags.place(tag))
+        Sidebar.chosen()
+        refresh()
+      end))
+    end
+    local list = VStack(alignment: StackAlignment.Fill, spacing: 1.0, children: rows)
+    local inset = EdgeInsets.symmetric(horizontal: 8.0, vertical: 10.0)
+    local scroll = ScrollView(child: list.padding(insets: inset).accessibility(role: AccessRole.List, label: "Tags"))
+    return Phone.titled("Tags", scroll)
+  end
+
+  -- Browse and Tags along the foot: the one shown in the link colour. A
+  -- tap on either shows its screen, the folder over it gone back from.
+  static fn tabBar(refresh: Action) -> View
+    local tab = fn(name: string, title: string, glyph: string) -> View
+      local on = Sidebar.tab == name
+      local ink = SystemLook.dimText
+      if on then
+        ink = SystemLook.link
+      end
+      local face = VStack(alignment: StackAlignment.Center, spacing: 2.0) do
+        ToolGlyph(glyph, ink).frame(width: 26.0, height: 26.0)
+        Text(title).font(10.0).foregroundStyle(ink).lineLimit(1)
+      end
+      local pressed = GestureArea(child: face.frame(height: Phone.barHeight).centered(), onTap: fn()
+        Sidebar.tab = name
+        Sidebar.browsing = true
+        refresh()
+      end)
+      return pressed.accessibility(role: AccessRole.Tab, label: title, selected: on).expanded()
+    end
+    return VStack(alignment: StackAlignment.Fill) do
+      Spacer().frame(height: 1.0).background(SystemLook.hairline)
+      HStack(alignment: StackAlignment.Center) do
+        show(tab("browse", "Browse", "browse"))
+        show(tab("tags", "Tags", "tag"))
+      end.accessibility(role: AccessRole.TabList, label: "Tabs")
+      Spacer().frame(height: DeviceForm.homeBar)
+    end.background(SystemLook.bar)
+  end
+end
