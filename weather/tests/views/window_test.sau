@@ -78,40 +78,56 @@ describe "The 10-day forecast" do
   test "has each day's icon in one column, level with its name" do
     local off: table<string> = {}
     local lefts: table<float> = {}
+    local chances = 0
     for row in t!.findAll(nil, AccessRole.Group) do
       local label = row.semantics.label ?? ""
       if String.contains(label, ", low ") then
+        local name = String.split(label, ",")[1] ?? ""
         local icon: AccessNode? = nil
         local chance: AccessNode? = nil
+        local named: AccessNode? = nil
         for child in row.children do
+          local said = child.semantics.label ?? ""
           if child.semantics.role == AccessRole.Image then
             icon = child
-          elseif String.ends(child.semantics.label ?? "", "%") then
+          elseif String.ends(said, "%") then
             chance = child
+          elseif said == name then
+            named = child
           end
         end
-        if icon != nil then
+        if icon == nil or named == nil then
+          Table.insert(off, "${label}: no icon or name")
+        else
           local f = icon!.frame
           Table.insert(lefts, f.x + f.width / 2.0)
-          -- The icon, and the chance of rain under it where there is one,
-          -- in the middle of the row.
-          local top = f.y
-          local bottom = f.y + f.height
-          if chance != nil then
-            bottom = chance!.frame.y + chance!.frame.height
+          -- The icon itself level with the day's name.
+          local level = (f.y + f.height / 2.0) - (named!.frame.y + named!.frame.height / 2.0)
+          if Math.abs(level) > 1.0 then
+            Table.insert(off, "${label}: icon ${level} from the name's middle")
           end
-          local middle = row.frame.y + row.frame.height / 2.0
-          local shown = (top + bottom) / 2.0
-          if Math.abs(shown - middle) > 1.0 then
-            Table.insert(off, "${label}: ${shown - middle} from the middle")
+          -- The chance right under the icon, in its column, in the row.
+          if chance != nil then
+            local c = chance!.frame
+            if Math.abs(c.y - (f.y + f.height)) > 1.0 or Math.abs((c.x + c.width / 2.0) - (f.x + f.width / 2.0)) > 1.0 then
+              Table.insert(off, "${label}: chance not under the icon")
+            end
+            if c.y + c.height > row.frame.y + row.frame.height + 0.5 then
+              Table.insert(off, "${label}: chance out of its row")
+            end
+            chances += 1
           end
         end
       end
     end
-    expect(#lefts).toBeGreaterThan(2)
-    for x in lefts do
-      expect(x).toBe(lefts[1])
+    expect(#lefts > 2).toBeTrue()
+    for left in lefts do
+      if Math.abs(left - lefts[1]!) > 0.5 then
+        Table.insert(off, "icons not in one column: ${left} and ${lefts[1]!}")
+      end
     end
+    -- The fixture has a day with a chance of rain shown.
+    expect(chances > 0).toBeTrue()
     expect(off).toEqual({})
   end
 end

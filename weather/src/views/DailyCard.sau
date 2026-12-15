@@ -50,6 +50,9 @@ export class DailyCard extends View
     return (Math.ceil(widest) as float) + 2.0
   end
 
+  -- A day's row: tall enough for the icon with the chance under it.
+  static rowHeight: float = 52.0
+
   static fn nameStyle() -> TextStyle
     return WeatherLook.text(17.0, 500)
   end
@@ -59,25 +62,29 @@ export class DailyCard extends View
     if today then
       name = "Today"
     end
+    -- The chance of rain under the icon, and as much room over it: the
+    -- icon level with the name either way.
     local chance: View = Frame(height: 0.0)
+    local over: View = Frame(height: 0.0)
     if day.rainChance >= 30 and day.sky.wet() then
-      chance = Text("${day.rainChance}%", style: WeatherLook.text(10.0, 700, WeatherLook.rainBlue))
+      local style = WeatherLook.text(10.0, 700, WeatherLook.rainBlue)
+      chance = Text("${day.rainChance}%", style: style)
+      over = Frame(height: style.measure("0%").height)
     end
     local bar = Canvas(painter: fn(x: float, y: float, width: float, height: float)
       DailyCard.range(day, coldest, warmest, now, x, y, width, height)
     end, height: 6.0)
     return HStack(alignment: StackAlignment.Center, spacing: 10.0) do
       Text(name, style: DailyCard.nameStyle()).frame(width: named)
-      -- As tall as the icon and the chance under it, in the middle of the
-      -- row: the icon level with the name where there is no chance.
       VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 0.0) do
+        show(over)
         WeatherIcon(day.sky, false, 24.0)
         show(chance)
       end.frame(width: 34.0)
       Text(Units.degrees(day.low), style: WeatherLook.text(17.0, 500, WeatherLook.dim)).frame(width: 44.0).aligned(Alignment.centerRight())
       bar.expanded()
       Text(Units.degrees(day.high), style: WeatherLook.text(17.0, 500)).frame(width: 44.0).aligned(Alignment.centerRight())
-    end.frame(height: 44.0).accessibility(
+    end.frame(height: DailyCard.rowHeight).accessibility(
       role: AccessRole.Group,
       label: "${name}, ${day.sky.said(false)}, low ${Units.degrees(day.low)}, high ${Units.degrees(day.high)}"
     )
