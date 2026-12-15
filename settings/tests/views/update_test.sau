@@ -3,6 +3,7 @@ from "wmapi" import FakeWm, WmSettings, MachineInfo
 from model import SystemSettings
 from views import BackLink, SystemUpdateCard
 from SettingsWindow import SettingsWindow
+from theme import Style
 from support.Service import service, laptop
 
 -- Software Update over the internet: the card at the top of the pane in
@@ -94,6 +95,51 @@ describe "Software Update" do
     open()
     expect(t!.has("Unable to check for updates. Check the internet connection.")).toBeTrue()
     expect(t!.has("Try Again", AccessRole.Button)).toBeTrue()
+  end
+
+  -- Notes as a release can have them: a few lines and no headings, each
+  -- line long enough to wrap.
+  local long = fn() -> nil
+    available()
+    machine!.latestNotes = "- On a tablet or phone, the pointer stays hidden from the start until a mouse or touchpad is used.\n- A finger no longer highlights rows and buttons it moves over. Only the item it pressed reacts. A mouse still highlights.\n- Progress bars that switch to \"in progress\" continue from where they were, and the moving bar wraps around without jumping."
+  end
+
+  test "the notes' beginning is never cut short, on every device" do
+    long()
+    local problems = Tester.everywhere(fn() -> View
+      Style.follow()
+      return SettingsWindow(SystemSettings(fake!), first: SettingsWindow.place("Software Update"))
+    end)
+    Device.computer().use()
+    Style.follow()
+    expect(problems).toEqual({})
+  end
+
+  test "Show More only where there is more than the beginning" do
+    long()
+    expect(SystemUpdateCard.fuller(machine!.latestNotes)).toBeFalse()
+    available()
+    expect(SystemUpdateCard.fuller(machine!.latestNotes)).toBeTrue()
+  end
+
+  test "Show More right under the notes, on every device" do
+    available()
+    local far: table<string> = {}
+    local problems = Tester.everywhere(fn() -> View
+      Style.follow()
+      return SettingsWindow(SystemSettings(fake!), first: SettingsWindow.place("Software Update"))
+    end, visit: fn(on: Tester) -> nil
+      local notes = on.find(SystemUpdateCard.summary(machine!.latestNotes))
+      local more = on.find("Show More", AccessRole.Button)
+      local gap = more.frame.y - (notes.frame.y + notes.frame.height)
+      if gap < 0.0 or gap > 6.0 or more.frame.x != notes.frame.x then
+        Table.insert(far, String.format("%.0f below, %.0f across", gap, more.frame.x - notes.frame.x))
+      end
+    end)
+    Device.computer().use()
+    Style.follow()
+    expect(far).toEqual({})
+    expect(problems).toEqual({})
   end
 
   test "the notes as plain lines" do

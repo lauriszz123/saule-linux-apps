@@ -179,6 +179,19 @@ export class SystemUpdateCard extends View
     return Button(label: label, onPressed: onPressed, style: style).accessibility(role: AccessRole.Button, label: label)
   end
 
+  -- Show More, or Show Less with all of the notes shown.
+  fn more() -> View
+    local words = "Show More"
+    if SystemUpdateCard.expanded then
+      words = "Show Less"
+    end
+    local room = EdgeInsets.only(top: 2.0, right: 12.0, bottom: Touch.pick(2.0, 12.0))
+    return GestureArea(
+      child: Text(words).role(TextRole.Body).foregroundStyle(SystemLook.link).padding(insets: room),
+      onTap: self.onShowMore
+    ).accessibility(role: AccessRole.Button, label: words)
+  end
+
   fn body(context: BuildContext) -> View
     local machine = self.machine
     local stage = SystemUpdateCard.stage(machine)
@@ -207,23 +220,24 @@ export class SystemUpdateCard extends View
       end
     else
       Table.insert(parts, self.heading(latest, "Saule · " .. SystemUpdateCard.size(machine.latestSize)))
+      -- The notes, and right under their last line Show More, as an
+      -- iPhone's "more": a link's words, with the room a finger needs
+      -- below them rather than above.
+      local notes: table<View> = {}
       local summary = SystemUpdateCard.summary(machine.latestNotes)
       if SystemUpdateCard.expanded then
-        Table.insert(parts, SystemUpdateCard.whole(machine.latestNotes))
+        Table.insert(notes, SystemUpdateCard.whole(machine.latestNotes))
       elseif summary != "" then
-        Table.insert(parts, Text(summary).role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(4))
+        -- Whole, wrapped as long as it is: cut short with "…", it would
+        -- hide words with no Show More where there are no more lines.
+        Table.insert(notes, Text(summary).role(TextRole.Body).foregroundStyle(SystemLook.text))
       end
-      local words = "Show More"
-      if SystemUpdateCard.expanded then
-        words = "Show Less"
-      end
-      local more = Button(label: words, onPressed: self.onShowMore, style: ButtonStyle.Plain, padding: EdgeInsets.symmetric(horizontal: 0.0, vertical: 4.0))
       -- Only when there is more than the beginning shows.
       if SystemUpdateCard.fuller(machine.latestNotes) or SystemUpdateCard.expanded then
-        Table.insert(parts, HStack() do
-          show(more)
-          Spacer()
-        end)
+        Table.insert(notes, self.more())
+      end
+      if #notes > 0 then
+        Table.insert(parts, VStack(alignment: StackAlignment.Leading, spacing: 2.0, children: notes))
       end
       if stage == "available" then
         Table.insert(parts, HStack() do
