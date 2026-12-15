@@ -1,0 +1,525 @@
+import shine
+from "wmapi" import FakeWm
+from "fileskit" import Archive, Entry, Places, SortBy
+from model import Browser
+from support.Home import home, file, names
+
+-- What the browser lists, by name.
+fn listed(b: Browser) -> table<string>
+  local out: table<string> = {}
+  for entry in b.entries do
+    Table.insert(out, entry.name)
+  end
+  return out
+end
+
+-- The window manager's stand-in, for what was opened.
+class Shown
+  static wm: FakeWm? = nil
+end
+
+fn opened(path: string) -> Browser
+  return Browser(path)
+end
+
+describe "A folder" do
+  test "lists folders and files by name, capitals or not, hidden ones left out" do
+    local b = opened(home() .. "/Documents")
+    expect(b.readable).toBe(true)
+    expect(listed(b)).toEqual({"Letters", "notes.txt", "Old", "photo.png", "Report.pdf"})
+  end
+
+  test "shows hidden ones when asked" do
+    local b = opened(home() .. "/Documents")
+    b.toggleHidden()
+    expect(listed(b)[1]).toBe(".hidden")
+    b.toggleHidden()
+    expect(#b.entries).toBe(5)
+  end
+
+  test "that is not there cannot be read" do
+    local b = opened(Fake.home() .. "/nowhere")
+    expect(b.readable).toBe(false)
+    expect(#b.entries).toBe(0)
+  end
+
+  test "is ordered by size, date or kind, and again the other way" do
+    local b = opened(home() .. "/Documents")
+    b.sort(SortBy.Size)
+    expect(b.ascending).toBe(false)
+    expect(listed(b)[1]).toBe("Report.pdf")
+    b.sort(SortBy.Size)
+    expect(b.ascending).toBe(true)
+    b.sortTo(SortBy.Modified)
+    expect(b.ascending).toBe(false)
+    local files: table<string> = {}
+    for name in listed(b) do
+      if String.contains(name, ".") then
+        Table.insert(files, name)
+      end
+    end
+    expect(files).toEqual({"photo.png", "Report.pdf", "notes.txt"})
+    b.sortTo(SortBy.Name)
+    expect(b.ascending).toBe(true)
+  end
+
+  test "shows what another program put in it at the next look" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    expect(b.look()).toBe(false)
+    file(h .. "/Documents/new.txt")
+    expect(b.look()).toBe(true)
+    expect(listed(b)).toContain("new.txt")
+  end
+end
+
+describe "Going about" do
+  test "into a folder, back and forward" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    expect(b.canGoBack()).toBe(false)
+    b.open(b.entry(h .. "/Documents/Letters")!)
+    expect(b.folder).toBe(h .. "/Documents/Letters")
+    expect(listed(b)).toEqual({"to Ann.txt"})
+    b.back()
+    expect(b.folder).toBe(h .. "/Documents")
+    expect(b.canGoForward()).toBe(true)
+    b.forward()
+    expect(b.folder).toBe(h .. "/Documents/Letters")
+    -- Somewhere new forgets the way forward.
+    b.back()
+    b.go(h .. "/Documents/Old")
+    expect(b.canGoForward()).toBe(false)
+  end
+
+  test "up has the folder it came from chosen" do
+    local h = home()
+    local b = opened(h .. "/Documents/Old")
+    b.up()
+    expect(b.folder).toBe(h .. "/Documents")
+    expect(b.chosen).toBe(h .. "/Documents/Old")
+    b.go("/")
+    b.up()
+    expect(b.folder).toBe("/")
+  end
+
+  test "Computer lists the disks, and nothing is made there" do
+    local b = opened(Places.computer())
+    expect(b.atComputer()).toBe(true)
+    expect(#b.entries > 0).toBe(true)
+    expect(b.canMake()).toBe(false)
+    b.newFolder()
+    b.newFile()
+    expect(b.renaming).toBe("")
+  end
+end
+
+describe "A search" do
+  test "finds names in this folder and those under it, the nearest first" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.search("LETTERS")
+    expect(names(b.pickedPaths())).toEqual({})
+    local paths: table<string> = {}
+    for entry in b.entries do
+      Table.insert(paths, entry.path)
+    end
+    expect(paths).toEqual({h .. "/Documents/Letters", h .. "/Documents/Old/Letters"})
+    b.search("1999")
+    expect(listed(b)).toEqual({"1999.txt"})
+  end
+
+  test "is let go of in another folder" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.search("ann")
+    b.go(h)
+    expect(b.query).toBe("")
+  end
+end
+
+describe "Making and naming" do
+  test "a new folder is named as typed" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.newFolder()
+    expect(b.renaming).toBe(h .. "/Documents/untitled folder")
+    expect(b.fresh).toBe(true)
+    expect(b.typed).toBe("")
+    b.typed = "Taxes"
+    b.finishRenaming()
+    expect(Os.exists(h .. "/Documents/Taxes")).toBe(true)
+    expect(b.chosen).toBe(h .. "/Documents/Taxes")
+  end
+
+  test "a new folder left unnamed keeps its name, and the next is numbered" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.newFolder()
+    b.finishRenaming()
+    expect(Os.exists(h .. "/Documents/untitled folder")).toBe(true)
+    b.newFolder()
+    expect(b.renaming).toBe(h .. "/Documents/untitled folder 2")
+  end
+
+  test "a new file named without an extension is a text file" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.newFile()
+    expect(b.renaming).toBe(h .. "/Documents/untitled.txt")
+    b.typed = "todo"
+    b.finishRenaming()
+    expect(Os.exists(h .. "/Documents/todo.txt")).toBe(true)
+    b.newFile()
+    b.typed = "script.sh"
+    b.finishRenaming()
+    expect(Os.exists(h .. "/Documents/script.sh")).toBe(true)
+  end
+
+  test "renaming keeps an extension changed as typed" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/notes.txt")
+    b.startRenaming()
+    expect(b.typed).toBe("notes.txt")
+    b.typed = "notes"
+    b.finishRenaming()
+    expect(Os.exists(h .. "/Documents/notes")).toBe(true)
+    expect(b.notice).toBe("")
+  end
+
+  test "a name taken, empty or with a slash is refused" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    for typed in {"Report.pdf", "  ", "a/b"} do
+      b.choose(h .. "/Documents/notes.txt")
+      b.startRenaming()
+      b.typed = typed
+      b.finishRenaming()
+      expect(b.said() != "").toBe(true)
+      expect(Os.exists(h .. "/Documents/notes.txt")).toBe(true)
+    end
+  end
+
+  test "renaming called off changes nothing" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/notes.txt")
+    b.startRenaming()
+    b.typed = "other"
+    b.cancelRenaming()
+    b.finishRenaming()
+    expect(Os.exists(h .. "/Documents/notes.txt")).toBe(true)
+  end
+end
+
+describe "Copy, cut and paste" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "a copy pasted is a copy, said and picked" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/notes.txt")
+    b.copy(false)
+    expect(Clipboard.get()).toBe(h .. "/Documents/notes.txt")
+    b.go(h .. "/Documents/Letters")
+    expect(b.canPaste()).toBe(true)
+    b.paste()
+    expect(Os.exists(h .. "/Documents/Letters/notes.txt")).toBe(true)
+    expect(Os.exists(h .. "/Documents/notes.txt")).toBe(true)
+    expect(b.toast).toBe("Copied “notes.txt”")
+    -- Pasted again, it takes a name of its own.
+    b.paste()
+    expect(Os.exists(h .. "/Documents/Letters/notes 2.txt")).toBe(true)
+  end
+
+  test "a cut pasted is moved, and once only" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/notes.txt")
+    b.toggle(h .. "/Documents/photo.png")
+    b.copy(true)
+    b.go(h .. "/Documents/Old")
+    b.paste()
+    expect(Os.exists(h .. "/Documents/Old/notes.txt")).toBe(true)
+    expect(Os.exists(h .. "/Documents/Old/photo.png")).toBe(true)
+    expect(Os.exists(h .. "/Documents/notes.txt")).toBe(false)
+    expect(b.toast).toBe("Moved 2 items")
+    expect(#b.carried).toBe(0)
+  end
+
+  test "Undo takes back a move" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/notes.txt")
+    b.copy(true)
+    b.go(h .. "/Documents/Old")
+    b.paste()
+    b.undo()
+    expect(Os.exists(h .. "/Documents/notes.txt")).toBe(true)
+    expect(Os.exists(h .. "/Documents/Old/notes.txt")).toBe(false)
+  end
+
+  test "paths copied in another window are pasted here" do
+    local h = home()
+    local b = opened(h .. "/Documents/Old")
+    Clipboard.set(h .. "/Documents/Report.pdf\n" .. h .. "/Documents/photo.png\n")
+    expect(names(b.toPaste())).toEqual({"Report.pdf", "photo.png"})
+    b.paste()
+    expect(Os.exists(h .. "/Documents/Old/Report.pdf")).toBe(true)
+    -- Text that is not paths is nothing to paste.
+    Clipboard.set("hello there")
+    expect(b.canPaste()).toBe(false)
+  end
+
+  test "what was copied and is gone says so" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/notes.txt")
+    b.copy(false)
+    Os.remove(h .. "/Documents/notes.txt")
+    b.go(h .. "/Documents/Old")
+    b.paste()
+    expect(b.said()).toBe("The copied items no longer exist.")
+  end
+
+  test "a duplicate is beside it, and Undo throws it away" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/notes.txt")
+    b.duplicate()
+    expect(Os.exists(h .. "/Documents/notes copy.txt")).toBe(true)
+    expect(b.toast).toBe("Duplicated “notes copy.txt”")
+    b.duplicate()
+    expect(Os.exists(h .. "/Documents/notes copy 2.txt")).toBe(true)
+    b.undo()
+    expect(Os.exists(h .. "/Documents/notes copy 2.txt")).toBe(false)
+    expect(Os.exists(h .. "/Documents/.Trash")).toBe(false)
+    expect(Os.exists(h .. "/.Trash/notes copy 2.txt")).toBe(true)
+  end
+end
+
+describe "The Trash" do
+  test "what is thrown away goes there, the next one chosen, and Undo has it back" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/notes.txt")
+    b.trash()
+    expect(Os.exists(h .. "/.Trash/notes.txt")).toBe(true)
+    expect(Os.exists(h .. "/Documents/notes.txt")).toBe(false)
+    expect(b.toast).toBe("Moved “notes.txt” to the Trash")
+    expect(b.chosen).toBe(h .. "/Documents/Old")
+    b.undo()
+    expect(Os.exists(h .. "/Documents/notes.txt")).toBe(true)
+  end
+
+  test "the last one thrown away chooses the one before" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/Report.pdf")
+    b.trash()
+    expect(b.chosen).toBe(h .. "/Documents/photo.png")
+  end
+
+  test "one of the same name thrown away again keeps both" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/notes.txt")
+    b.trash()
+    file(h .. "/Documents/notes.txt")
+    b.reload()
+    b.choose(h .. "/Documents/notes.txt")
+    b.trash()
+    expect(Os.exists(h .. "/.Trash/notes 2.txt")).toBe(true)
+  end
+
+  test "in the Trash, removing asks first, and is for good" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/notes.txt")
+    b.trash()
+    b.go(Places.trash())
+    expect(b.inTrash()).toBe(true)
+    expect(b.canMake()).toBe(false)
+    b.choose(h .. "/.Trash/notes.txt")
+    b.trash()
+    expect(b.asking).toBe("remove")
+    expect(Os.exists(h .. "/.Trash/notes.txt")).toBe(true)
+    b.confirmed()
+    expect(Os.exists(h .. "/.Trash/notes.txt")).toBe(false)
+    expect(b.asking).toBe("")
+  end
+
+  test "emptied, it is empty and still there" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.pickAll()
+    b.trash()
+    expect(#b.entries).toBe(0)
+    b.go(Places.trash())
+    expect(#b.entries).toBe(5)
+    b.asking = "empty"
+    b.confirmed()
+    expect(#b.entries).toBe(0)
+    expect(Os.exists(h .. "/.Trash")).toBe(true)
+  end
+
+  test "nothing is pasted into it" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/notes.txt")
+    b.copy(false)
+    b.go(Places.trash())
+    expect(b.canPaste()).toBe(false)
+  end
+end
+
+describe "Picking" do
+  test "the arrow keys move from the one chosen, and stop at the ends" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.chooseBy(1)
+    expect(b.chosen).toBe(h .. "/Documents/Letters")
+    b.chooseBy(-1)
+    expect(b.chosen).toBe(h .. "/Documents/Letters")
+    b.choose("")
+    b.chooseBy(-1)
+    expect(b.chosen).toBe(h .. "/Documents/Report.pdf")
+  end
+
+  test "Shift picks a run, Ctrl one more or one less" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/notes.txt")
+    b.chooseBy(1, true)
+    b.chooseBy(1, true)
+    expect(names(b.pickedPaths())).toEqual({"notes.txt", "Old", "photo.png"})
+    b.extendTo(h .. "/Documents/Letters")
+    expect(names(b.pickedPaths())).toEqual({"Letters", "notes.txt"})
+    b.toggle(h .. "/Documents/Report.pdf")
+    expect(names(b.pickedPaths())).toEqual({"Letters", "notes.txt", "Report.pdf"})
+    b.toggle(h .. "/Documents/Report.pdf")
+    expect(b.chosen).toBe(h .. "/Documents/notes.txt")
+  end
+
+  test "Select All, and what is gone is no longer picked" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.pickAll()
+    expect(#b.pickedPaths()).toBe(5)
+    Os.remove(h .. "/Documents/photo.png")
+    b.reload()
+    expect(#b.pickedPaths()).toBe(4)
+  end
+
+  test "letters typed choose by the name's start" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.chooseStarting("re")
+    expect(b.chosen).toBe(h .. "/Documents/Report.pdf")
+    b.chooseStarting("zz")
+    expect(b.chosen).toBe(h .. "/Documents/Report.pdf")
+  end
+
+  test "Select on a tablet starts with nothing picked" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/notes.txt")
+    b.setSelecting(true)
+    expect(b.selecting).toBe(true)
+    expect(#b.pickedPaths()).toBe(0)
+  end
+end
+
+describe "Opening" do
+  before do
+    Shown.wm = FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "text opens in the editor, a picture in Preview, a package in the App Store" do
+    local h = home()
+    file(h .. "/Documents/tool.deb")
+    local b = opened(h .. "/Documents")
+    b.open(b.entry(h .. "/Documents/notes.txt")!)
+    b.open(b.entry(h .. "/Documents/photo.png")!)
+    b.open(b.entry(h .. "/Documents/tool.deb")!)
+    local wm = Shown.wm!
+    local apps: table<string> = {}
+    for launch in wm.launched do
+      Table.insert(apps, launch.name .. " " .. launch.arguments[1])
+    end
+    expect(apps).toEqual({
+      "editor " .. h .. "/Documents/notes.txt",
+      "preview " .. h .. "/Documents/photo.png",
+      "app-store " .. h .. "/Documents/tool.deb",
+    })
+    expect(b.notice).toBe("")
+  end
+
+  test "with no window manager it says the app could not be opened" do
+    FakeWm.remove()
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.open(b.entry(h .. "/Documents/notes.txt")!)
+    expect(b.said()).toBe("Editor could not be opened.")
+  end
+
+  test "a terminal opens in the folder chosen" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    b.choose(h .. "/Documents/Old")
+    b.openTerminal()
+    local launched = Shown.wm!.launched
+    expect(launched[1].name).toBe("terminal")
+    expect(launched[1].arguments[1]).toBe(h .. "/Documents/Old")
+  end
+
+  test "what nothing opens says so" do
+    local h = home()
+    file(h .. "/Documents/libthing.so")
+    local b = opened(h .. "/Documents")
+    b.open(b.entry(h .. "/Documents/libthing.so")!)
+    expect(b.said()).toBe("No app is available to open “libthing.so”.")
+    expect(#Shown.wm!.launched).toBe(0)
+  end
+
+  test "an archive is unpacked beside itself, what it held chosen" do
+    local h = home()
+    local docs = h .. "/Documents"
+    Os.capture("cd '${docs}' && tar -czf Letters.tar.gz Letters")
+    local b = opened(docs)
+    b.choose(docs .. "/Letters.tar.gz")
+    b.openChosen()
+    expect(b.notice).toBe("")
+    local began = Os.clock()
+    while not b.unpacked() and Os.clock() - began < 5.0 do
+      Os.sleep(0.02)
+    end
+    -- One folder inside: beside the archive, under a name of its own.
+    expect(b.chosen).toBe(docs .. "/Letters 2")
+    expect(Os.exists(docs .. "/Letters 2/to Ann.txt")).toBe(true)
+  end
+
+  test "an archive that is not one says so" do
+    local h = home()
+    file(h .. "/Documents/broken.tar.gz")
+    local b = opened(h .. "/Documents")
+    b.open(b.entry(h .. "/Documents/broken.tar.gz")!)
+    local began = Os.clock()
+    while not b.unpacked() and Os.clock() - began < 5.0 do
+      Os.sleep(0.02)
+    end
+    expect(b.said()).toBe("“broken.tar.gz” could not be opened.")
+    expect(Archive.unpacking()).toBe("")
+  end
+end

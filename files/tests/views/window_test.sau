@@ -1,0 +1,233 @@
+from uikit import *
+from "wmapi" import FakeWm, DeviceForm
+from "fileskit" import Places
+from model import Browser
+from views import FilesWindow, Look
+from support.Home import home, file
+
+-- The window, the browser it shows and the window manager's stand-in,
+-- for each test to look at.
+class Shown
+  static browser: Browser? = nil
+  static wm: FakeWm? = nil
+  static home: string = ""
+end
+
+fn opened(folder: string = "Documents", device: Device? = nil) -> Tester
+  Shown.home = home()
+  Look.fit()
+  if device != nil and device!.touch then
+    Look.useTablet()
+  end
+  Shown.browser = Browser(Shown.home .. "/" .. folder)
+  return Tester(FilesWindow(Shown.browser!), width: 1280, height: 800, device: device)
+end
+
+fn here(name: string) -> string
+  return Shown.home .. "/Documents/" .. name
+end
+
+describe "Files' window" do
+  before do
+    Shown.wm = FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+    Look.tablet = false
+  end
+
+  test "lists the folder, and the sidebar has the usual places" do
+    local t = opened()
+    for name in {"Letters", "notes.txt", "Old", "photo.png", "Report.pdf"} do
+      expect(t.has(name, AccessRole.ListItem)).toBe(true)
+    end
+    expect(t.has(".hidden", AccessRole.ListItem)).toBe(false)
+    for place in {"Home", "Documents", "Downloads", "Desktop", "Computer", "Trash"} do
+      expect(t.has(place)).toBe(true)
+    end
+    t.close()
+  end
+
+  test "a folder opened by a double click, and Back" do
+    local t = opened()
+    t.doubleTap("Letters", AccessRole.ListItem)
+    expect(Shown.browser!.folder).toBe(here("Letters"))
+    expect(t.has("to Ann.txt", AccessRole.ListItem)).toBe(true)
+    t.tap("Back", AccessRole.Button)
+    expect(Shown.browser!.folder).toBe(Shown.home .. "/Documents")
+    t.close()
+  end
+
+  test "a place in the sidebar is gone to" do
+    local t = opened()
+    t.tap("Downloads", AccessRole.ListItem)
+    expect(Shown.browser!.folder).toBe(Shown.home .. "/Downloads")
+    t.close()
+  end
+
+  test "a file opened by a double click opens in its app" do
+    local t = opened()
+    t.doubleTap("notes.txt", AccessRole.ListItem)
+    expect(#Shown.wm!.launched).toBe(1)
+    expect(Shown.wm!.launched[1].name).toBe("editor")
+    t.close()
+  end
+
+  test "the arrow keys choose, and Return names it" do
+    local t = opened()
+    t.press("down")
+    expect(Shown.browser!.chosen).toBe(here("Letters"))
+    t.press("down")
+    t.press("return")
+    expect(Shown.browser!.renaming).toBe(here("notes.txt"))
+    t.press("ctrl+a")
+    t.typeText("plans.txt")
+    t.press("return")
+    expect(Os.exists(here("plans.txt"))).toBe(true)
+    expect(Shown.browser!.chosen).toBe(here("plans.txt"))
+    t.close()
+  end
+
+  test "a new folder is named as it is typed" do
+    local t = opened()
+    t.press("ctrl+shift+n")
+    t.typeText("Taxes")
+    t.press("return")
+    expect(Os.exists(here("Taxes"))).toBe(true)
+    expect(t.has("Taxes", AccessRole.ListItem)).toBe(true)
+    t.close()
+  end
+
+  test "a right click has the file's menu" do
+    local t = opened()
+    t.tap("notes.txt", AccessRole.ListItem, button: 2)
+    t.tap("Duplicate", AccessRole.MenuItem)
+    expect(Os.exists(here("notes copy.txt"))).toBe(true)
+    t.close()
+  end
+
+  test "copied with the keys and pasted in another folder" do
+    local t = opened()
+    t.tap("notes.txt", AccessRole.ListItem)
+    t.press("ctrl+c")
+    t.doubleTap("Old", AccessRole.ListItem)
+    t.press("ctrl+v")
+    expect(Os.exists(here("Old/notes.txt"))).toBe(true)
+    expect(t.has("notes.txt", AccessRole.ListItem)).toBe(true)
+    t.close()
+  end
+
+  test "thrown away with Delete, and Undo at the foot has it back" do
+    local t = opened()
+    t.tap("photo.png", AccessRole.ListItem)
+    t.press("delete")
+    expect(Os.exists(here("photo.png"))).toBe(false)
+    expect(t.has("photo.png", AccessRole.ListItem)).toBe(false)
+    t.tap("Undo", AccessRole.Button)
+    expect(Os.exists(here("photo.png"))).toBe(true)
+    t.close()
+  end
+
+  test "the Trash is emptied after asking" do
+    local t = opened()
+    t.tap("photo.png", AccessRole.ListItem)
+    t.press("delete")
+    t.tap("Trash", AccessRole.ListItem)
+    expect(t.has("photo.png", AccessRole.ListItem)).toBe(true)
+    t.tap("Empty Trash", AccessRole.Button)
+    expect(Shown.browser!.asking).toBe("empty")
+    t.tap("Cancel", AccessRole.Button)
+    expect(Os.exists(Places.trash() .. "/photo.png")).toBe(true)
+    t.tap("Empty Trash", AccessRole.Button)
+    -- The sheet's Empty Trash: the bar's is behind it, out of reach.
+    expect(Shown.browser!.asking).toBe("empty")
+    t.tap("Empty Trash", AccessRole.Button)
+    expect(Os.exists(Places.trash() .. "/photo.png")).toBe(false)
+    t.close()
+  end
+
+  test "a search lists what is found in the folders under this one" do
+    local t = opened()
+    t.tap("Search")
+    t.typeText("1999")
+    expect(t.has("1999.txt", AccessRole.ListItem)).toBe(true)
+    expect(t.has("notes.txt", AccessRole.ListItem)).toBe(false)
+    t.close()
+  end
+end
+
+-- Files dragged out of the window: the window manager is told what, and
+-- carries them to another app (see saule-wm's drag tests).
+describe "Dragging files out" do
+  before do
+    Shown.wm = FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+    Look.tablet = false
+  end
+
+  test "a file dragged is handed to the window manager" do
+    local t = opened()
+    t.drag("notes.txt", 120.0, 40.0, AccessRole.ListItem)
+    expect(Shown.wm!.dragged).toEqual({here("notes.txt")})
+    t.close()
+  end
+
+  test "everything picked goes with it" do
+    local t = opened()
+    t.tap("notes.txt", AccessRole.ListItem)
+    Shown.browser!.toggle(here("photo.png"))
+    t.settle()
+    t.drag("photo.png", 120.0, 40.0, AccessRole.ListItem)
+    expect(Shown.wm!.dragged).toEqual({here("notes.txt"), here("photo.png")})
+    t.close()
+  end
+
+  test "a click on one of several picked picks it alone" do
+    local t = opened()
+    t.tap("notes.txt", AccessRole.ListItem)
+    Shown.browser!.toggle(here("photo.png"))
+    t.settle()
+    t.tap("photo.png", AccessRole.ListItem)
+    expect(Shown.browser!.pickedPaths()).toEqual({here("photo.png")})
+    expect(#Shown.wm!.dragged).toBe(0)
+    t.close()
+  end
+
+  test "one not among those picked goes alone" do
+    local t = opened()
+    t.tap("notes.txt", AccessRole.ListItem)
+    Shown.browser!.toggle(here("photo.png"))
+    t.settle()
+    t.drag("Report.pdf", 120.0, 40.0, AccessRole.ListItem)
+    expect(Shown.wm!.dragged).toEqual({here("Report.pdf")})
+    t.close()
+  end
+
+  test "a small move is a click, not a drag" do
+    local t = opened()
+    t.drag("notes.txt", 3.0, 2.0, AccessRole.ListItem)
+    expect(#Shown.wm!.dragged).toBe(0)
+    t.close()
+  end
+
+  test "dragged from the icons too" do
+    local t = opened()
+    t.press("ctrl+1")
+    expect(Shown.browser!.layout).toBe("icons")
+    t.drag("photo.png", 120.0, 40.0, AccessRole.ListItem)
+    expect(Shown.wm!.dragged).toEqual({here("photo.png")})
+    t.close()
+  end
+
+  test "on a tablet a finger dragging scrolls, and drags nothing out" do
+    local t = opened(device: Device.tabletUpright())
+    t.useFinger()
+    t.drag("notes.txt", 0.0, -120.0, AccessRole.ListItem)
+    expect(#Shown.wm!.dragged).toBe(0)
+    t.close()
+  end
+end

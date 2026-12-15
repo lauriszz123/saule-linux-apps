@@ -1,0 +1,44 @@
+-- A home of its own for a test (`Fake.home`), with things in it.
+
+-- A file at `path` holding `size` bytes, last changed at `changed` (seconds
+-- since 1970; 0 leaves it now).
+export fn file(path: string, size: integer = 10, changed: integer = 0) -> string
+  local opened = Io.open(path, IoMode.Write)!
+  opened.write(String.rep("x", size))
+  opened.close()
+  if changed > 0 then
+    Os.capture("touch -d @${changed} '${path}'")
+  end
+  return path
+end
+
+-- A home with Documents holding two folders and four files, one hidden:
+--
+--   Documents/Letters/to Ann.txt   Documents/Old/Letters/1999.txt
+--   Documents/notes.txt  (30 bytes, oldest)
+--   Documents/Report.pdf (500 bytes)
+--   Documents/photo.png  (200 bytes, newest)
+--   Documents/.hidden
+export fn home() -> string
+  local home = Fake.home()
+  local docs = home .. "/Documents"
+  Os.mkdir(docs .. "/Letters", true)
+  Os.mkdir(docs .. "/Old/Letters", true)
+  file(docs .. "/Letters/to Ann.txt")
+  file(docs .. "/Old/Letters/1999.txt")
+  file(docs .. "/notes.txt", 30, 1700000000)
+  file(docs .. "/Report.pdf", 500, 1700001000)
+  file(docs .. "/photo.png", 200, 1700002000)
+  file(docs .. "/.hidden")
+  return home
+end
+
+-- The names `entries` hold, in order.
+export fn names(paths: table<string>) -> table<string>
+  local out: table<string> = {}
+  for path in paths do
+    local parts = String.split(path, "/")
+    Table.insert(out, parts[#parts])
+  end
+  return out
+end
