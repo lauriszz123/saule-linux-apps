@@ -8,18 +8,16 @@
 
 import shine
 import webengine
-from uikit import AppLoop, Touch
 from Address import Address
 from Favorites import Favorites
 from History import History
-from Kept import Kept
 from Tab import Tab
 from FileDownload import FileDownload
-from Engine import Engine
+from Engine import Engine, EngineStart
 from NowPlaying import NowPlaying
 from PageAsks import PageChoices, PageQuestion
 from Pointers import Pointers
-from "wmapi" import SystemLook, WmApp
+from "wmapi" import WmApp
 
 export class Browser
   tabs: table<Tab>
@@ -27,14 +25,9 @@ export class Browser
   history: History
   favorites: Favorites
 
-  -- Whether the engine started, and draws with the GPU.
-  started: boolean
-  gpu: boolean
-  -- Why it could not start, or "".
-  problem: string
-  -- The engine is not installed yet.
-  waiting: boolean
-  lookedAt: float
+  -- Whether the engine started, draws with the GPU, could not start,
+  -- or is still to come.
+  engine: EngineStart
 
   -- The address field is being typed in, and what is in it.
   editing: boolean
@@ -79,11 +72,9 @@ export class Browser
     self.current = 1
     self.history = History()
     self.favorites = Favorites()
-    self.started = false
-    self.gpu = false
-    self.problem = ""
-    self.waiting = false
-    self.lookedAt = 0.0
+    self.engine = EngineStart(fn()
+      self.touch()
+    end)
     self.editing = false
     self.typed = ""
     self.overview = false
@@ -109,52 +100,9 @@ export class Browser
   -- The engine
   -- ---------------------------------------------------------------------
 
-  -- Started once, the first time a page is wanted. With the GPU where
-  -- Shine draws with one and the computer has a render node, unless
-  -- frames from it could not be shown last time (`cpu` in the folder).
+  -- Started once, the first time a page is wanted (`EngineStart`).
   fn start() -> boolean
-    if self.started or self.problem != "" then
-      return self.started
-    end
-    -- The engine is a package of its own (saule-webkit), installed in
-    -- the background after the system's first start or an update: asked
-    -- after again until it is there, and while a new one is on its way
-    -- (pages started on the one it replaces broke as it was replaced).
-    if not Os.exists(Engine.library()) or Engine.coming() then
-      if not self.waiting then
-        self.waiting = true
-        self.lookedAt = Os.clock()
-        self.touch()
-      end
-      return false
-    end
-    self.waiting = false
-    local node = Engine.node()
-    -- A tablet's pages are told of a touchscreen and no mouse (see the
-    -- engine's `sw_start`).
-    if Touch.on() then
-      Os.setenv("SAULE_WEB_TOUCH", "1")
-    end
-    local data = Kept.folder() .. "/engine"
-    Os.mkdir(data, true)
-    Os.mkdir(Kept.cache(), true)
-    if not Web.start(data, Kept.cache(), Kept.downloads(), node) then
-      Io.stderr.write("web: " .. Web.problem() .. "\n")
-      self.problem = "Web pages can't be shown on this computer."
-      self.touch()
-      return false
-    end
-    self.started = true
-    self.gpu = Web.gpu()
-    -- Pages in the system's look: dark where it is (Appearance's Dark,
-    -- or Automatic at night), as Safari's follow it.
-    Web.setDark(not SystemLook.light)
-    AppLoop.wakeOn(fn() -> table<integer>
-      return Web.fds()
-    end, fn() -> float
-      return Web.within()
-    end)
-    return true
+    return self.engine.start()
   end
 
   -- Frames from the GPU could not be shown: the processor draws them
@@ -167,15 +115,8 @@ export class Browser
   -- The engine's turn: what it has waiting is done, and what the pages
   -- said is acted on.
   fn turn() -> nil
-    if self.waiting and Os.clock() - self.lookedAt > 3.0 then
-      -- The page view asks for its page when drawn, once it is there.
-      self.lookedAt = Os.clock()
-      if Os.exists(Engine.library()) and not Engine.coming() then
-        self.waiting = false
-        self.touch()
-      end
-    end
-    if not self.started then
+    self.engine.turn()
+    if not self.engine.started then
       return
     end
     Web.pump()

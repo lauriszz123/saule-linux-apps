@@ -178,7 +178,7 @@ export class BrowserWindow extends View
   static fn window(context: BuildContext, browser: Browser, width: float, bag: table) -> View
     local tab = browser.tab()
     local content: View = StartPage(browser, width, key: "start")
-    if not tab.blank() and not browser.waiting and browser.problem == "" then
+    if not tab.blank() and not browser.engine.waiting and browser.engine.problem == "" then
       content = PageView.keyed(browser, PageView(browser, key: "page"))
     end
     local layers: table<View> = {content}

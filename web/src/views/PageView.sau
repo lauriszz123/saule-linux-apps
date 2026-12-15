@@ -76,7 +76,7 @@ export class PageView extends View
     end
     el.data.scratch.frame = frame
     el.data.scratch.tab = tab.id
-    if browser.gpu then
+    if browser.engine.gpu then
       PageView.fromBuffers(browser, tab, page!)
     else
       PageView.fromMemory(tab, page!)

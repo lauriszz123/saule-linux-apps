@@ -1,10 +1,13 @@
 -- The web engine as the system has it installed (the saule-webkit
 -- package): where it is, whether a new one is on its way, and whether
 -- frames from the GPU could not be shown with it, so that pages are
--- drawn on the processor.
+-- drawn on the processor; and the engine started (`EngineStart`).
 
 import shine
+import webengine
+from uikit import AppLoop, Touch, Action
 from Kept import Kept
+from "wmapi" import SystemLook
 
 export class Engine
   -- Where the engine is, as `webengine` opens it.
@@ -104,5 +107,110 @@ export class Engine
       Os.setenv("SAULE_WEB_PAINT", "cpu")
     end
     return "/dev/dri/renderD128"
+  end
+end
+
+-- The engine started once, the first time a page is wanted: with the GPU
+-- where Shine draws with one and the computer has a render node, unless
+-- frames from it could not be shown last time (`Engine.node`).
+export class EngineStart
+  -- Whether it started, and draws with the GPU.
+  started: boolean
+  gpu: boolean
+  -- Why it could not start, or "".
+  problem: string
+  -- It is not installed yet, or a new one is on its way; looked for
+  -- again every 3 s from `lookedAt`.
+  waiting: boolean
+  lookedAt: float
+  -- It is making ready what takes long, on a thread of its own
+  -- (`Web.prepare`), for the render node `node`.
+  preparing: boolean
+  node: string
+  -- Something the window shows changed.
+  changed: Action
+
+  fn init(changed: Action)
+    self.started = false
+    self.gpu = false
+    self.problem = ""
+    self.waiting = false
+    self.lookedAt = 0.0
+    self.preparing = false
+    self.node = ""
+    self.changed = changed
+  end
+
+  -- Started, or not yet: false while it is still to come or being made
+  -- ready, and where it could not start (`problem`).
+  fn start() -> boolean
+    if self.started or self.problem != "" then
+      return self.started
+    end
+    -- The engine is a package of its own (saule-webkit), installed in
+    -- the background after the system's first start or an update: asked
+    -- after again until it is there, and while a new one is on its way
+    -- (pages started on the one it replaces broke as it was replaced).
+    if not Os.exists(Engine.library()) or Engine.coming() then
+      if not self.waiting then
+        self.waiting = true
+        self.lookedAt = Os.clock()
+        self.changed()
+      end
+      return false
+    end
+    self.waiting = false
+    if not self.preparing then
+      self.node = Engine.node()
+    end
+    -- A tablet's pages are told of a touchscreen and no mouse (see the
+    -- engine's `sw_start`). Set once: not while the engine's thread
+    -- (below) reads the environment.
+    if Touch.on() and Os.getenv("SAULE_WEB_TOUCH") != "1" then
+      Os.setenv("SAULE_WEB_TOUCH", "1")
+    end
+    local data = Kept.folder() .. "/engine"
+    Os.mkdir(data, true)
+    Os.mkdir(Kept.cache(), true)
+    -- What takes long (GStreamer's list of its plugins, made again after
+    -- an update: 6 s on a tablet) is made while the window goes on, and
+    -- asked after on each turn until it is done.
+    self.preparing = not Web.prepare(Kept.cache(), self.node)
+    if self.preparing then
+      return false
+    end
+    if not Web.start(data, Kept.cache(), Kept.downloads(), self.node) then
+      Io.stderr.write("web: " .. Web.problem() .. "\n")
+      self.problem = "Web pages can't be shown on this computer."
+      self.changed()
+      return false
+    end
+    self.started = true
+    self.gpu = Web.gpu()
+    -- Pages in the system's look: dark where it is (Appearance's Dark,
+    -- or Automatic at night), as Safari's follow it.
+    Web.setDark(not SystemLook.light)
+    AppLoop.wakeOn(fn() -> table<integer>
+      return Web.fds()
+    end, fn() -> float
+      return Web.within()
+    end)
+    return true
+  end
+
+  -- Each time round the app's loop: the window is told once the engine
+  -- is ready or there, and the page view asks for its page again.
+  fn turn() -> nil
+    if self.preparing and Web.prepare(Kept.cache(), self.node) then
+      self.preparing = false
+      self.changed()
+    end
+    if self.waiting and Os.clock() - self.lookedAt > 3.0 then
+      self.lookedAt = Os.clock()
+      if Os.exists(Engine.library()) and not Engine.coming() then
+        self.waiting = false
+        self.changed()
+      end
+    end
   end
 end

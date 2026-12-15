@@ -1,0 +1,68 @@
+from uikit import *
+from model import EngineStart
+
+-- An engine start whose window is told each time something it shows
+-- changed, counting.
+class Told
+  static times: integer = 0
+end
+
+fn written(path: string, text: string) -> nil
+  local file = Io.open(path, IoMode.Write)!
+  file.write(text)
+  file.close()
+end
+
+fn started() -> EngineStart
+  Told.times = 0
+  return EngineStart(fn()
+    Told.times += 1
+  end)
+end
+
+describe "the engine's start" do
+  before do
+    Fake.home()
+  end
+
+  after do
+    Os.unsetenv("SAULE_WEB_ENGINE")
+  end
+
+  test "with no engine installed, Web waits for it and says so once" do
+    Os.setenv("SAULE_WEB_ENGINE", Fake.home() .. "/no-engine.so")
+    local engine = started()
+    expect(engine.start()).toBe(false)
+    expect(engine.waiting).toBe(true)
+    expect(engine.problem).toBe("")
+    expect(engine.start()).toBe(false)
+    expect(Told.times).toBe(1)
+  end
+
+  test "once the engine is installed, the window is told and asks for its page again" do
+    local library = Fake.home() .. "/engine.so"
+    Os.setenv("SAULE_WEB_ENGINE", library)
+    local engine = started()
+    engine.start()
+    written(library, "")
+    engine.turn()
+    -- Looked for every 3 s.
+    expect(engine.waiting).toBe(true)
+    engine.lookedAt -= 4.0
+    engine.turn()
+    expect(engine.waiting).toBe(false)
+    expect(Told.times).toBe(2)
+  end
+
+  test "an engine that can't be opened is said, and not waited for" do
+    local library = Fake.home() .. "/broken.so"
+    written(library, "not a library")
+    Os.setenv("SAULE_WEB_ENGINE", library)
+    local engine = started()
+    expect(engine.start()).toBe(false)
+    expect(engine.preparing).toBe(false)
+    expect(engine.waiting).toBe(false)
+    expect(engine.problem).toBe("Web pages can't be shown on this computer.")
+    expect(Told.times).toBe(1)
+  end
+end

@@ -52,8 +52,8 @@ export class StartPage extends View
     end
 
     local sections: table<View> = {}
-    local note = browser.problem
-    if note == "" and browser.waiting then
+    local note = browser.engine.problem
+    if note == "" and browser.engine.waiting then
       note = "Web is being installed or updated. Pages open once it's ready."
     end
     if note != "" then
