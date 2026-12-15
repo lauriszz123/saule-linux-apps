@@ -68,7 +68,9 @@ export class DailyCard extends View
     end, height: 6.0)
     return HStack(alignment: StackAlignment.Center, spacing: 10.0) do
       Text(name, style: DailyCard.nameStyle()).frame(width: named)
-      VStack(alignment: StackAlignment.Center, spacing: 0.0) do
+      -- As tall as the icon and the chance under it, in the middle of the
+      -- row: the icon level with the name where there is no chance.
+      VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 0.0) do
         WeatherIcon(day.sky, false, 24.0)
         show(chance)
       end.frame(width: 34.0)

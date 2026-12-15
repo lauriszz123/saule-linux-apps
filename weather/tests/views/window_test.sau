@@ -56,3 +56,62 @@ describe "The window" do
     t!.snapshot("riga")
   end
 end
+
+-- The forecast's days, a row each: the sky's icon of each in one column,
+-- level with the day's name, whether or not a chance of rain is under it.
+describe "The 10-day forecast" do
+  local t: Tester? = nil
+
+  before do
+    Fake.home()
+    Fake.clock(1765700000)
+    Web.fake()
+    FakeWm.install()
+    t = Tester(WeatherWindow(Weather()), width: 800, height: 1280, device: Device.tabletUpright())
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "has each day's icon in one column, level with its name" do
+    local off: table<string> = {}
+    local lefts: table<float> = {}
+    for row in t!.findAll(nil, AccessRole.Group) do
+      local label = row.semantics.label ?? ""
+      if String.contains(label, ", low ") then
+        local icon: AccessNode? = nil
+        local chance: AccessNode? = nil
+        for child in row.children do
+          if child.semantics.role == AccessRole.Image then
+            icon = child
+          elseif String.ends(child.semantics.label ?? "", "%") then
+            chance = child
+          end
+        end
+        if icon != nil then
+          local f = icon!.frame
+          Table.insert(lefts, f.x + f.width / 2.0)
+          -- The icon, and the chance of rain under it where there is one,
+          -- in the middle of the row.
+          local top = f.y
+          local bottom = f.y + f.height
+          if chance != nil then
+            bottom = chance!.frame.y + chance!.frame.height
+          end
+          local middle = row.frame.y + row.frame.height / 2.0
+          local shown = (top + bottom) / 2.0
+          if Math.abs(shown - middle) > 1.0 then
+            Table.insert(off, "${label}: ${shown - middle} from the middle")
+          end
+        end
+      end
+    end
+    expect(#lefts).toBeGreaterThan(2)
+    for x in lefts do
+      expect(x).toBe(lefts[1])
+    end
+    expect(off).toEqual({})
+  end
+end
