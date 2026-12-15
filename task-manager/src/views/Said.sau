@@ -40,29 +40,29 @@ export class Said
 
   -- How much memory is fitted, from the kB the system counts, which is
   -- a little less (the firmware and the graphics chip keep some back):
-  -- taken up to the next size memory comes in, a quarter of a gigabyte
-  -- under four and a whole one from there. "1 GB", "1.5 GB", "8 GB".
+  -- taken up to the next size memory is sold in, so that a 4 GB laptop
+  -- that counts 3.8 says "4 GB". "512 MB", "1.5 GB", "8 GB".
   static fn fitted(kilobytes: integer) -> string
     if kilobytes <= 0 then
       return "—"
     end
     local megabytes = (kilobytes + 1023) / 1024
-    local step = 1024
-    if megabytes < 4096 then
-      step = 256
+    local fitted = 0
+    for size in {256, 512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 12288, 16384, 24576, 32768, 49152, 65536} do
+      if fitted == 0 and megabytes <= size then
+        fitted = size
+      end
     end
-    local fitted = (megabytes + step - 1) / step * step
+    if fitted == 0 then
+      fitted = (megabytes + 16383) / 16384 * 16384
+    end
     if fitted < 1024 then
       return fitted .. " MB"
     end
     if fitted % 1024 == 0 then
       return (fitted / 1024) .. " GB"
     end
-    local said = String.format("%.2f", (fitted as float) / 1024.0)
-    if String.ends(said, "0") then
-      said = String.sub(said, 1, String.len(said) - 1)
-    end
-    return said .. " GB"
+    return String.format("%.1f GB", (fitted as float) / 1024.0)
   end
 
   -- "1 process", "84 processes".
