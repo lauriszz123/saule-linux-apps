@@ -26,12 +26,17 @@ export class Figures extends View
   cells: table<Cell>
   spacing: float
   role: TextRole
+  -- Where each cell's text goes, worked out at the first paint and kept:
+  -- measured at every paint, a list of rows was 170 measurings and 15 ms
+  -- a frame on a tablet. A new sample makes new views.
+  kept: table<Laid>?
 
   fn init(cells: table<Cell>, spacing: float, role: TextRole, key: string? = nil)
     self.super(key)
     self.cells = cells
     self.spacing = spacing
     self.role = role
+    self.kept = nil
   end
 
   -- The style a cell is drawn in: its role's, its ink, figures all one
@@ -65,11 +70,14 @@ export class Figures extends View
     return constraints.constrain(Size(self.width(), high))
   end
 
-  -- What each cell draws and where, from `x`: its text, cut short to
-  -- its column, at the left or against the right of it.
-  fn placed(x: float) -> table<Laid>
+  -- What each cell draws and where, from the view's left: its text, cut
+  -- short to its column, at the left or against the right of it.
+  fn placed() -> table<Laid>
+    if self.kept != nil then
+      return self.kept!
+    end
     local out: table<Laid> = {}
-    local at = x
+    local at = 0.0
     for cell in self.cells do
       if cell.said != "" then
         local style = self.style(cell.ink)
@@ -82,17 +90,19 @@ export class Figures extends View
       end
       at += cell.width + self.spacing
     end
+    self.kept = out
     return out
   end
 
   fn paint(el: Element, x: float, y: float) -> nil
-    for one in self.placed(x) do
-      one.style.draw(one.shown, one.left, y)
+    for one in self.placed() do
+      one.style.draw(one.shown, x + one.left, y)
     end
   end
 end
 
--- A cell's text as drawn: cut short to its column, where it starts.
+-- A cell's text as drawn: cut short to its column, where it starts from
+-- the view's left.
 export class Laid
   shown: string
   left: float
