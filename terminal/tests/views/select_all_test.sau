@@ -1,0 +1,54 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Session
+from views import TerminalView, Selection
+
+-- A terminal that has shown a few lines, scrolled into its history.
+fn written() -> Session
+  local session = Session(Os.getenv("HOME") ?? "/")
+  local text = ""
+  for i = 1, 30 do
+    text = text .. "line " .. tostring(i) .. "\r\n"
+  end
+  session.parser.feed(text .. "$ ")
+  return session
+end
+
+-- What the selection marks.
+fn marked(session: Session, selection: Selection) -> string
+  local firstLine, firstColumn, lastLine, lastColumn = selection.ends()
+  return session.screen.textBetween(firstLine, firstColumn, lastLine, lastColumn)
+end
+
+describe "Select All" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "Command-A marks everything written, the history too" do
+    local session = written()
+    local selection = Selection()
+    expect(TerminalView.key(session, selection, KeyEvent(KeyEventKind.Down, key: "a", meta: true))).toBe(true)
+    local text = marked(session, selection)
+    expect(String.starts(text, "line 1\nline 2\n")).toBe(true)
+    expect(String.ends(text, "line 30\n$")).toBe(true)
+  end
+
+  test "Ctrl-Shift-A, as the menu's Select All, does the same" do
+    local session = written()
+    local selection = Selection()
+    TerminalView.key(session, selection, KeyEvent(KeyEventKind.Down, key: "a", shift: true, ctrl: true))
+    expect(String.starts(marked(session, selection), "line 1\n")).toBe(true)
+  end
+
+  test "Ctrl-A stays the shell's" do
+    local session = written()
+    local selection = Selection()
+    TerminalView.key(session, selection, KeyEvent(KeyEventKind.Down, key: "a", ctrl: true))
+    expect(selection.any()).toBe(false)
+  end
+end

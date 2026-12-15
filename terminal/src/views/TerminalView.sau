@@ -306,8 +306,8 @@ export class TerminalView extends View
 
   static fn key(session: Session, selection: Selection, e: KeyEvent) -> boolean
     local screen = session.screen
-    -- Super (a Mac's Command, sent windowed) copies and pastes with no
-    -- Shift: Ctrl+C stays the shell's.
+    -- Super (a Mac's Command, sent windowed) copies, pastes and selects
+    -- all with no Shift: Ctrl+C stays the shell's.
     local command = e.meta and not e.ctrl and not e.alt
     if (e.ctrl and e.shift and e.key == "c") or (command and e.key == "c") then
       if selection.any() then
@@ -316,6 +316,13 @@ export class TerminalView extends View
           screen.textBetween(firstLine, firstColumn, lastLine, lastColumn)
         )
       end
+      return true
+    end
+    -- Select All: Ctrl+A stays the shell's (the start of the line).
+    if (e.ctrl and e.shift and e.key == "a") or (command and e.key == "a") then
+      local line, column = screen.lastWritten()
+      selection.all(line, column)
+      Repaint.request()
       return true
     end
     if (e.ctrl and e.shift and e.key == "v") or (command and e.key == "v") then

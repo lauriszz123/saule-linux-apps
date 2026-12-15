@@ -33,6 +33,15 @@ export class Selection
     self.column = column
   end
 
+  -- All of it: from the first cell of the history to `line`, `column`.
+  fn all(line: integer, column: integer) -> nil
+    self.active = true
+    self.anchorLine = 0
+    self.anchorColumn = 0
+    self.line = line
+    self.column = column
+  end
+
   -- The two ends in reading order: the first line and column, then the
   -- last.
   fn ends() -> (integer, integer, integer, integer)

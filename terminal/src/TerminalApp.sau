@@ -29,7 +29,8 @@ export class TerminalApp extends App
   end
 
   -- Its menus in the bar, after its name, as a Mac's Terminal has them:
-  -- a new window, copying and pasting, the text bigger or smaller.
+  -- a new window, copying, pasting and selecting all, the text bigger
+  -- or smaller.
   static fn menus(session: Session) -> nil
     local menus: table<BarMenu> = {
       BarMenu.of("Shell", {
@@ -38,6 +39,7 @@ export class TerminalApp extends App
       BarMenu.of("Edit", {
         BarMenuItem.of("copy", "Copy", "ctrl+shift+c"),
         BarMenuItem.of("paste", "Paste", "ctrl+shift+v"),
+        BarMenuItem.of("selectAll", "Select All", "ctrl+shift+a"),
       }),
       BarMenu.of("View", {
         BarMenuItem.of("bigger", "Make Text Bigger", "ctrl+shift+="),

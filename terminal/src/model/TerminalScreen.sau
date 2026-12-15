@@ -453,6 +453,24 @@ export class TerminalScreen
     return self.lines[at - #self.history + 1]
   end
 
+  -- The last cell written in, as a selection counts it: its line from
+  -- the oldest in the history, and its column. The first cell when all
+  -- of it is blank.
+  fn lastWritten() -> (integer, integer)
+    for at = #self.history + #self.lines - 1, 0, -1 do
+      local line = self.lines[at - #self.history + 1]
+      if at < #self.history then
+        line = self.history[at + 1]
+      end
+      for column = #line.chars, 1, -1 do
+        if line.chars[column] != " " then
+          return at, column - 1
+        end
+      end
+    end
+    return 0, 0
+  end
+
   -- The text from one cell to another, each a line counted from the
   -- oldest in the history and a column; lines are joined with new
   -- lines, without the blanks at their ends.
