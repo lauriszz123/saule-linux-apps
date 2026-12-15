@@ -1,0 +1,214 @@
+-- The pieces App Store's pages are made of: an app's icon, its Get or
+-- Open button, its row in a list, a heading, a note.
+
+from uikit import *
+from "wmapi" import AppJob, InstalledApp, SystemLook
+from Catalog import CatalogApp
+from GetButton import GetButton
+from Pictures import Pictures
+from Store import Store
+from Style import Style
+
+export class Parts
+  -- An app's icon: its picture once fetched, its first letter on a
+  -- colour of its own until then.
+  static fn icon(app: CatalogApp, size: float) -> View
+    local path = Pictures.path(app.icon)
+    if path != nil then
+      return Image(path: path!, width: size, height: size, fit: ContentMode.Contain).accessibilityHidden()
+    end
+    return Parts.tile(app.name, size)
+  end
+
+  -- An app's tile with no picture: its first letter on a colour of its
+  -- own.
+  static fn tile(name: string, size: float) -> View
+    local letter = String.upper(String.sub(name, 1, 1))
+    local text = Text(letter).font(size * 0.45).foregroundStyle(Color(1.0, 1.0, 1.0))
+    return text.centered().frame(width: size, height: size).background(Parts.colour(name), size * 0.23).accessibilityHidden()
+  end
+
+  static fn colour(name: string) -> Color
+    local colours: table<Color> = {
+      Color(0.18, 0.47, 0.92), Color(0.95, 0.42, 0.20), Color(0.20, 0.70, 0.40),
+      Color(0.62, 0.33, 0.85), Color(0.90, 0.25, 0.40), Color(0.10, 0.62, 0.70),
+      Color(0.85, 0.62, 0.10), Color(0.40, 0.45, 0.55),
+    }
+    local sum = 0
+    for i = 1, String.len(name) do
+      sum += String.byte(name, i) ?? 0
+    end
+    return colours[sum % #colours + 1]!
+  end
+
+  -- Get, Open, or the ring of how getting it goes (`GetButton`): as
+  -- many apps as are wanted can be got at once.
+  static fn control(store: Store, app: CatalogApp) -> View
+    local job = store.jobFor(app)
+    if job != nil then
+      return GetButton("Get", fn() end, getting: true, fraction: Parts.fraction(job!),
+        said: Parts.phaseWord(job!), name: app.name, key: "get " .. app.id)
+    end
+    local installed = store.installedFor(app)
+    if installed != nil then
+      local each = installed!
+      return GetButton("Open", fn()
+        store.open(each)
+      end, name: app.name, key: "get " .. app.id)
+    end
+    local unavailable = store.catalog.unavailable()
+    return GetButton("Get", fn()
+      if not unavailable then
+        store.get(app)
+      end
+    end, dim: unavailable, name: app.name, key: "get " .. app.id)
+  end
+
+  -- How much of a job is done, 0 to 1; below 0 while it waits its turn.
+  static fn fraction(job: AppJob) -> float
+    if job.phase == "waiting" or job.phase == "removing" then
+      return -1.0
+    end
+    return (job.percent as float) / 100.0
+  end
+
+  static fn phaseWord(job: AppJob) -> string
+    return match job.phase
+      case "downloading" then "Downloading"
+      case "installing" then "Installing"
+      case "removing" then "Deleting"
+      case _ then "Waiting"
+    end
+  end
+
+  -- What a job is doing, in words: "Downloading… 42%".
+  static fn jobWords(job: AppJob) -> string
+    if job.phase == "downloading" and job.percent > 0 then
+      return "Downloading… " .. tostring(job.percent) .. "%"
+    end
+    return Parts.phaseWord(job) .. "…"
+  end
+
+  -- An app in a list: its icon, name and what it is, and Get; pressed,
+  -- its page opens.
+  static fn appRow(store: Store, app: CatalogApp) -> View
+    local id = app.id
+    local words = VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
+      HStack(alignment: StackAlignment.Center, spacing: 4.0, sizing: StackSize.Fit) do
+        Text(app.name).role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(1)
+        if app.verified then
+          Parts.verified(12.0)
+        end
+      end
+      Parts.under(store, app)
+    end
+    local opens = GestureArea(child: words, onTap: fn()
+      store.show(id)
+    end).cursor("pointer").accessibility(role: AccessRole.Button, label: app.name, value: Parts.underWords(store, app))
+    local row = HStack(alignment: StackAlignment.Center, spacing: 12.0, key: id) do
+      GestureArea(child: Parts.icon(app, Style.icon), onTap: fn()
+        store.show(id)
+      end)
+      opens.expanded()
+      Parts.control(store, app)
+    end
+    return row.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 6.0)).frame(height: Style.rowHeight)
+  end
+
+  -- What an app is, under its name; while it is got, how that goes.
+  static fn under(store: Store, app: CatalogApp) -> View
+    local colour = SystemLook.dimText
+    if store.jobFor(app) != nil then
+      colour = SystemLook.accent
+    end
+    return Text(Parts.underWords(store, app)).role(TextRole.Subheadline).foregroundStyle(colour).lineLimit(1)
+  end
+
+  static fn underWords(store: Store, app: CatalogApp) -> string
+    local job = store.jobFor(app)
+    if job != nil then
+      return Parts.jobWords(job!)
+    end
+    return app.summary
+  end
+
+  -- The tick by a verified developer's app, as Flathub marks it.
+  static fn verified(size: float) -> View
+    return Icon(Icons.checkCircle, size: size, color: SystemLook.accent)
+      .accessibility(role: AccessRole.Image, label: "Verified")
+  end
+
+  -- A page's large name, where the window's strip doesn't show it.
+  static fn title(words: string) -> View
+    return Text(words).role(TextRole.Title1).bold().foregroundStyle(SystemLook.text).lineLimit(1)
+      .accessibility(role: AccessRole.Heading, label: words, level: 1)
+  end
+
+  -- A shelf's heading, with "See All" where there is more of it.
+  static fn heading(words: string, seeAll: Action? = nil) -> View
+    return HStack(alignment: StackAlignment.Center) do
+      Text(words).role(TextRole.Title2).bold().foregroundStyle(SystemLook.text).lineLimit(1)
+        .accessibility(role: AccessRole.Heading, label: words, level: 2)
+        .expanded()
+      if seeAll != nil then
+        GestureArea(child: Text("See All").role(TextRole.Body).foregroundStyle(SystemLook.accent), onTap: seeAll!)
+          .cursor("pointer")
+          .accessibility(role: AccessRole.Button, label: "See All " .. words)
+      end
+    end
+  end
+
+  -- How the job for `id` goes, in words, or "".
+  static fn progressWords(store: Store, id: string) -> string
+    local job = store.job(id)
+    if job == nil then
+      return ""
+    end
+    return Parts.jobWords(job!)
+  end
+
+  static fn progress(store: Store, id: string) -> View
+    return Text(Parts.progressWords(store, id)).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
+  end
+
+  -- Get, Open or Delete: a pill, its words in `tint`; dimmed while
+  -- something else is being done.
+  static fn pill(label: string, onTap: Action, dim: boolean = false, tint: Color? = nil) -> View
+    local colour = tint ?? SystemLook.accent
+    if dim then
+      colour = SystemLook.dimText
+    end
+    local words = Text(label).role(TextRole.Body).bold().foregroundStyle(colour)
+    local shown = words.padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 5.0)).background(SystemLook.button, 14.0)
+    -- The pill as an iPhone's is, pressed over a finger's height round it.
+    local reach = shown.padding(insets: EdgeInsets.symmetric(horizontal: 0.0, vertical: Touch.pick(0.0, 4.0)))
+    return Accessible(Semantics(role: AccessRole.Button, label: label, disabled: dim), GestureArea(child: reach, onTap: onTap))
+  end
+
+  static fn wideButton(label: string, colour: Color, onTap: Action) -> View
+    -- White on the accent, as a default button's words are; the look's
+    -- own text on the quiet grey.
+    local ink = SystemLook.text
+    if colour == SystemLook.accent then
+      ink = Color(1.0, 1.0, 1.0)
+    end
+    local words = Text(label).role(TextRole.Body).foregroundStyle(ink).centered()
+    return GestureArea(child: words.background(colour, SystemLook.corner(8.0)), onTap: onTap)
+      .accessibility(role: AccessRole.Button, label: label)
+      .expanded()
+  end
+
+  static fn note(words: string, warning: boolean = false) -> View
+    return Group.note(words, warning)
+  end
+
+  -- Where an installed app came from, in a word.
+  static fn kind(app: InstalledApp) -> string
+    if String.starts(app.id, "appimage:") then
+      return "AppImage"
+    elseif String.starts(app.id, "flatpak:") then
+      return "Flathub"
+    end
+    return "Ubuntu"
+  end
+end

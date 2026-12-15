@@ -1,81 +1,327 @@
--- The apps offered: Ubuntu's, by their package names, each with its name,
--- what it is, and the shelf it is on. Chosen for being desktop apps that
--- come as packages (Firefox and Thunderbird are snaps in Ubuntu, and
--- there is no snap here) and that run on Saule Linux's Linux apps bridge.
+-- Every app the App Store offers: Flathub's and Ubuntu's, an app once,
+-- as saule-system made them into one catalog on the computer's data
+-- disk (saule-linux's `system/src/store`), read from `folder`:
+--
+--   apps         `SAULE-STORE 1`, then an app a line, most installed
+--                first, its fields between tabs (`CatalogApp`)
+--   details/ID   its page (`AppDetails`)
+--   lists        Flathub's lists for the front page: `trending ID…`
+--   updated      the apps updated by themselves: `ID UNIX-SECONDS`
+--
+-- How the catalog stands is in `statusFile` (`state`, `updated`, `apps`).
+-- Read again whenever the system says it has made it again.
 
-export class Offer
-  package: string
+export class CatalogApp
+  id: string
   name: string
-  shelf: string
-  what: string
+  summary: string
+  category: string
+  -- Where its picture is: an address, `file:PATH`, or "".
+  icon: string
+  -- Flathub's reference for it, and Ubuntu's package: either may be "".
+  flatpak: string
+  deb: string
+  -- Which of them this computer installs: `flatpak` or `deb`.
+  prefer: string
+  verified: boolean
+  installs: integer
+  developer: string
+  keywords: string
+  -- Its name, what it is and its words, in small letters: what a search
+  -- looks through.
+  found: string
 
-  fn init(package: string, name: string, shelf: string, what: string)
-    self.package = package
-    self.name = name
-    self.shelf = shelf
-    self.what = what
+  fn init(fields: table<string>)
+    self.id = fields[1] ?? ""
+    self.name = fields[2] ?? ""
+    self.summary = fields[3] ?? ""
+    self.category = fields[4] ?? "Utilities"
+    self.icon = fields[5] ?? ""
+    self.flatpak = fields[6] ?? ""
+    self.deb = fields[7] ?? ""
+    self.prefer = fields[8] ?? "flatpak"
+    self.verified = fields[9] == "1"
+    self.installs = Catalog.whole(fields[10] ?? "0")
+    self.developer = fields[11] ?? ""
+    self.keywords = fields[12] ?? ""
+    self.found = String.lower(self.name .. "\n" .. self.summary .. "\n" .. self.keywords .. "\n" .. self.developer)
+  end
+
+  -- Where it is installed from on this computer, in a word.
+  fn source() -> string
+    if self.prefer == "deb" then
+      return "Ubuntu"
+    end
+    return "Flathub"
+  end
+
+  -- What it is installed as, by the system: `flatpak:ID` or `deb:PACKAGE`.
+  fn installedId() -> string
+    if self.prefer == "deb" then
+      return "deb:" .. self.deb
+    end
+    return "flatpak:" .. self.id
   end
 end
 
+-- An app's page, beyond its line.
+export class AppDetails
+  license: string = ""
+  homepage: string = ""
+  version: string = ""
+  -- Its screenshots: each small enough for the page, and at full size.
+  screenshots: table<string> = {}
+  large: table<string> = {}
+  paragraphs: table<string> = {}
+end
+
 export class Catalog
-  -- The shelves, in the order shown.
-  static shelves: table<string> = {
-    "Productivity",
-    "Graphics & Photo",
-    "Music & Video",
+  static folder: string = Os.getenv("SAULE_STORE") ?? "/data/system/var/cache/store"
+  static statusFile: string = (Os.getenv("SAULE_SYSTEM") ?? "/run/saule/system") .. "/store"
+
+  -- The App Store's categories, in the order shown.
+  static categories: table<string> = {
     "Games",
-    "Emulators",
+    "Developer Tools",
+    "Graphics & Design",
+    "Music & Video",
     "Education",
+    "Productivity",
+    "Social & Internet",
     "Utilities",
   }
 
-  static fn offers() -> table<Offer>
-    return {
-      Offer("libreoffice-writer", "LibreOffice Writer", "Productivity", "Word processor"),
-      Offer("libreoffice-calc", "LibreOffice Calc", "Productivity", "Spreadsheets"),
-      Offer("libreoffice-impress", "LibreOffice Impress", "Productivity", "Presentations"),
-      Offer("xournalpp", "Xournal++", "Productivity", "Handwritten notes and PDF annotation"),
-      Offer("calibre", "calibre", "Productivity", "E-book library and reader"),
-      Offer("foliate", "Foliate", "Productivity", "E-book reader"),
-      Offer("geany", "Geany", "Productivity", "Text editor for programming"),
-      Offer("gimp", "GIMP", "Graphics & Photo", "Image editor"),
-      Offer("inkscape", "Inkscape", "Graphics & Photo", "Vector graphics editor"),
-      Offer("krita", "Krita", "Graphics & Photo", "Digital painting"),
-      Offer("kolourpaint", "KolourPaint", "Graphics & Photo", "Simple painting"),
-      Offer("darktable", "darktable", "Graphics & Photo", "Photo editing for RAW pictures"),
-      Offer("shotwell", "Shotwell", "Graphics & Photo", "Photo library"),
-      Offer("blender", "Blender", "Graphics & Photo", "3D modelling and animation"),
-      Offer("vlc", "VLC", "Music & Video", "Plays almost any video or music"),
-      Offer("celluloid", "Celluloid", "Music & Video", "Video player"),
-      Offer("rhythmbox", "Rhythmbox", "Music & Video", "Music player"),
-      Offer("audacity", "Audacity", "Music & Video", "Audio recording and editing"),
-      Offer("lmms", "LMMS", "Music & Video", "Music production"),
-      Offer("kdenlive", "Kdenlive", "Music & Video", "Video editor"),
-      Offer("handbrake", "HandBrake", "Music & Video", "Video converter"),
-      Offer("supertuxkart", "SuperTuxKart", "Games", "Kart racing"),
-      Offer("supertux", "SuperTux", "Games", "Classic jump-and-run platformer"),
-      Offer("luanti", "Luanti", "Games", "Block-building sandbox"),
-      Offer("wesnoth", "The Battle for Wesnoth", "Games", "Turn-based strategy"),
-      Offer("openttd", "OpenTTD", "Games", "Transport tycoon simulation"),
-      Offer("neverball", "Neverball", "Games", "Tilt the floor to roll the ball"),
-      Offer("frozen-bubble", "Frozen Bubble", "Games", "Pop the coloured bubbles"),
-      Offer("gnome-mines", "Mines", "Games", "Clear the minefield"),
-      Offer("gnome-sudoku", "Sudoku", "Games", "Number puzzles"),
-      Offer("gnome-chess", "Chess", "Games", "Play chess"),
-      Offer("aisleriot", "AisleRiot Solitaire", "Games", "Card games"),
-      Offer("gnome-2048", "2048", "Games", "Slide the tiles to 2048"),
-      Offer("quadrapassel", "Quadrapassel", "Games", "Falling blocks"),
-      Offer("retroarch", "RetroArch", "Emulators", "Plays games of many consoles"),
-      Offer("fceux", "FCEUX", "Emulators", "NES and Famicom games"),
-      Offer("mgba-qt", "mGBA", "Emulators", "Game Boy Advance games"),
-      Offer("dosbox", "DOSBox", "Emulators", "Old DOS games and programs"),
-      Offer("scummvm", "ScummVM", "Emulators", "Classic adventure games"),
-      Offer("stellarium", "Stellarium", "Education", "Planetarium: the sky as it is tonight"),
-      Offer("tuxpaint", "Tux Paint", "Education", "Drawing for children"),
-      Offer("gnome-maps", "Maps", "Education", "Maps of the world"),
-      Offer("transmission-gtk", "Transmission", "Utilities", "Downloads torrents"),
-      Offer("filezilla", "FileZilla", "Utilities", "Copies files to and from servers"),
-      Offer("hexchat", "HexChat", "Utilities", "IRC chat"),
-    }
+  apps: table<CatalogApp> = {}
+  byId: table<string, CatalogApp> = {}
+  lists: table<string, table<string>> = {}
+  -- How the system says the catalog stands: `idle`, `refreshing`,
+  -- `unavailable` (on the USB drive) or `failed WHY`; "" when it says
+  -- nothing (no system to ask).
+  state: string = ""
+  -- When the catalog was made, in Unix seconds; 0 before it was.
+  updated: integer = 0
+  -- The catalog's apps by category, made once a catalog is read.
+  local sorted: table<string, table<CatalogApp>> = {}
+
+  fn init()
+    self.load()
+  end
+
+  -- Read the system's word on the catalog, and the catalog again if it
+  -- has been made since: whether anything changed.
+  fn load() -> boolean
+    local before = self.state .. "|" .. tostring(self.updated)
+    self.state = ""
+    local made = 0
+    local text = Catalog.read(Catalog.statusFile)
+    for line in String.split(text, "\n") do
+      local space = String.indexOf(line, " ")
+      if space != nil then
+        local key = String.sub(line, 1, space! - 1)
+        local value = String.sub(line, space! + 1)
+        if key == "state" then
+          self.state = value
+        elseif key == "updated" then
+          made = Catalog.whole(value)
+        end
+      end
+    end
+    local info = Os.fsInfo(Catalog.folder .. "/apps")
+    if info != nil and made == 0 then
+      made = info!.modifiedAt ?? 0
+    end
+    if made != self.updated or (#self.apps == 0 and info != nil) then
+      self.updated = made
+      self.readApps()
+    end
+    return before != self.state .. "|" .. tostring(self.updated)
+  end
+
+  local fn readApps() -> nil
+    local apps: table<CatalogApp> = {}
+    local byId: table<string, CatalogApp> = {}
+    local file = Io.open(Catalog.folder .. "/apps", IoMode.Read)
+    if file != nil then
+      local first = true
+      for line in file!.lines() do
+        if first then
+          first = false
+          if line != "SAULE-STORE 1" then
+            break
+          end
+        else
+          local app = CatalogApp(String.split(line, "\t"))
+          if app.id != "" and app.name != "" then
+            Table.insert(apps, app)
+            byId[app.id] = app
+          end
+        end
+      end
+      file!.close()
+    end
+    self.apps = apps
+    self.byId = byId
+    self.sorted = {}
+    for app in apps do
+      local into = self.sorted[app.category] ?? {}
+      Table.insert(into, app)
+      self.sorted[app.category] = into
+    end
+    local lists: table<string, table<string>> = {}
+    for line in String.split(Catalog.read(Catalog.folder .. "/lists"), "\n") do
+      local words = String.split(line, " ")
+      if #words > 1 then
+        lists[words[1]!] = Table.slice(words, 2)
+      end
+    end
+    self.lists = lists
+  end
+
+  -- On the USB drive, or where apps can't be installed.
+  fn unavailable() -> boolean
+    return self.state == "unavailable"
+  end
+
+  -- The catalog is being made the first time.
+  fn coming() -> boolean
+    return #self.apps == 0 and (self.state == "refreshing" or self.state == "idle")
+  end
+
+  -- What went wrong making it, or "".
+  fn failure() -> string
+    if String.starts(self.state, "failed ") then
+      return String.sub(self.state, 8)
+    end
+    return ""
+  end
+
+  fn app(id: string) -> CatalogApp?
+    return self.byId[id]
+  end
+
+  -- The apps in `category`, most installed first.
+  fn inCategory(category: string) -> table<CatalogApp>
+    return self.sorted[category] ?? {}
+  end
+
+  -- Flathub's list `name` (`trending`, `new`, `popular`), as apps there
+  -- are here; or, without it, the most installed.
+  fn list(name: string, most: integer) -> table<CatalogApp>
+    local out: table<CatalogApp> = {}
+    for id in self.lists[name] ?? {} do
+      local app: CatalogApp? = self.byId[id]
+      if app != nil then
+        Table.insert(out, app!)
+      end
+      if #out >= most then
+        break
+      end
+    end
+    if #out == 0 and name == "popular" then
+      for app in self.apps do
+        Table.insert(out, app)
+        if #out >= most then
+          break
+        end
+      end
+    end
+    return out
+  end
+
+  -- The apps a search finds: those whose name starts with it first, then
+  -- those whose name has it, then those whose words do; each most
+  -- installed first.
+  fn search(query: string, most: integer = 200) -> table<CatalogApp>
+    local wanted = String.lower(String.trim(query))
+    if wanted == "" then
+      return {}
+    end
+    local starts: table<CatalogApp> = {}
+    local named: table<CatalogApp> = {}
+    local rest: table<CatalogApp> = {}
+    for app in self.apps do
+      local at = String.indexOf(app.found, wanted)
+      if at != nil then
+        local name = String.lower(app.name)
+        if String.starts(name, wanted) then
+          Table.insert(starts, app)
+        elseif String.contains(name, wanted) then
+          Table.insert(named, app)
+        else
+          Table.insert(rest, app)
+        end
+      end
+    end
+    local out: table<CatalogApp> = {}
+    for part in {starts, named, rest} do
+      for app in part do
+        if #out < most then
+          Table.insert(out, app)
+        end
+      end
+    end
+    return out
+  end
+
+  -- App `id`'s page.
+  fn details(id: string) -> AppDetails
+    local page = AppDetails()
+    if String.contains(id, "/") or String.starts(id, ".") then
+      return page
+    end
+    for line in String.split(Catalog.read(Catalog.folder .. "/details/" .. id), "\n") do
+      local space = String.indexOf(line, " ")
+      if space != nil then
+        local key = String.sub(line, 1, space! - 1)
+        local value = String.sub(line, space! + 1)
+        match key
+          case "license" then page.license = value
+          case "homepage" then page.homepage = value
+          case "version" then page.version = value
+          case "p" then Table.insert(page.paragraphs, value)
+          case "screenshot" then
+            local both = String.split(value, " ")
+            Table.insert(page.screenshots, both[1] ?? "")
+            Table.insert(page.large, both[2] ?? both[1] ?? "")
+          case _ then nil
+        end
+      end
+    end
+    return page
+  end
+
+  -- The apps updated by themselves, newest first: each id with when.
+  fn updates() -> table<table<string>>
+    local out: table<table<string>> = {}
+    for line in String.split(Catalog.read(Catalog.folder .. "/updated"), "\n") do
+      local both = String.split(line, " ")
+      if #both == 2 then
+        Table.insert(out, both)
+      end
+    end
+    return out
+  end
+
+  -- `text`'s digits as a whole number: 0 where there are none.
+  static fn whole(text: string) -> integer
+    local out = 0
+    for i = 1, String.len(text) do
+      local byte = String.byte(text, i) ?? 0
+      if byte < 48 or byte > 57 then
+        break
+      end
+      out = out * 10 + (byte - 48)
+    end
+    return out
+  end
+
+  static fn read(path: string) -> string
+    local file = Io.open(path, IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    return text
   end
 end

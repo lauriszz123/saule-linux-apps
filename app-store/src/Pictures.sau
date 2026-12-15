@@ -1,0 +1,99 @@
+-- The apps' icons and screenshots, fetched as they are first shown and
+-- kept in the person's cache folder: `path` gives a picture's file once
+-- it is there, and fetches it meanwhile (a few at a time, with curl, the
+-- app going on). `poll`, called every frame, says when one has arrived.
+
+export class Pictures
+  -- Fetching at all: off in tests, which have no network.
+  static online: boolean = true
+  static folder: string = (Os.getenv("XDG_CACHE_HOME") ?? ((Os.getenv("HOME") ?? "/tmp") .. "/.cache")) .. "/app-store"
+  -- How many are fetched at once.
+  static at: integer = 6
+
+  static local fetching: table<string, Process> = {}
+  static local waiting: table<string> = {}
+  static local failed: table<string, boolean> = {}
+  static local made: boolean = false
+
+  -- The file `address` is kept in, by a name made of it.
+  static fn file(address: string) -> string
+    local name, _changed = String.gsub(address, "[^A-Za-z0-9._-]", "_")
+    local long = String.len(name)
+    if long > 180 then
+      name = tostring(long) .. "_" .. String.sub(name, long - 179)
+    end
+    return Pictures.folder .. "/" .. name
+  end
+
+  -- The picture at `address` (`file:PATH` is one on the computer), if it
+  -- is here; fetched otherwise, for a later build.
+  static fn path(address: string) -> string?
+    if address == "" then
+      return nil
+    end
+    if String.starts(address, "file:") then
+      return String.sub(address, 6)
+    end
+    if not String.starts(address, "https://") then
+      return nil
+    end
+    local kept = Pictures.file(address)
+    if Os.exists(kept) then
+      return kept
+    end
+    if Pictures.online and Pictures.failed[address] == nil and Pictures.fetching[address] == nil
+      and not Table.contains(Pictures.waiting, address) then
+      Table.insert(Pictures.waiting, address)
+      Pictures.start()
+    end
+    return nil
+  end
+
+  -- The next ones waiting started, as many as may go at once: the last
+  -- asked for first, the one just scrolled to.
+  static local fn start() -> nil
+    if not Pictures.made then
+      Os.mkdir(Pictures.folder, true)
+      Pictures.made = true
+    end
+    local going = #Table.keys(Pictures.fetching)
+    while going < Pictures.at and #Pictures.waiting > 0 do
+      local address = Table.remove(Pictures.waiting)!
+      local process = Os.spawn("curl", {
+        "--silent", "--fail", "--location", "--max-time", "30",
+        "--user-agent", "Saule-App-Store",
+        "--output", Pictures.file(address) .. ".part",
+        address,
+      })
+      if process == nil then
+        Pictures.failed[address] = true
+      else
+        Pictures.fetching[address] = process!
+        going += 1
+      end
+    end
+  end
+
+  -- Whether a picture arrived since the last poll.
+  static fn poll() -> boolean
+    local arrived = false
+    for address in Table.keys(Pictures.fetching) do
+      local process = Pictures.fetching[address]!
+      local ended = process.poll()
+      if ended != nil then
+        Table.removeKey(Pictures.fetching, address)
+        local kept = Pictures.file(address)
+        if ended == 0 and Os.rename(kept .. ".part", kept) then
+          arrived = true
+        else
+          Os.remove(kept .. ".part")
+          Pictures.failed[address] = true
+        end
+      end
+    end
+    if #Pictures.waiting > 0 then
+      Pictures.start()
+    end
+    return arrived
+  end
+end

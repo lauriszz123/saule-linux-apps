@@ -1,0 +1,12 @@
+license LicenseRef-proprietary=https://github.com/TheJackiMonster/11-seconds/blob/main/share/licenses/de.thejackimonster.ElevenSeconds/LICENSE
+homepage https://thejackimonster.itch.io/11-seconds
+version 1.0.0
+screenshot https://dl.flathub.org/media/de/thejackimonster/ElevenSeconds/d631f35720790ec337448a9a5efd054e/screenshots/image-1_752x423@1.png https://dl.flathub.org/media/de/thejackimonster/ElevenSeconds/d631f35720790ec337448a9a5efd054e/screenshots/image-1_1248x702@1.png
+screenshot https://dl.flathub.org/media/de/thejackimonster/ElevenSeconds/d631f35720790ec337448a9a5efd054e/screenshots/image-2_752x423@1.png https://dl.flathub.org/media/de/thejackimonster/ElevenSeconds/d631f35720790ec337448a9a5efd054e/screenshots/image-2_1248x702@1.png
+screenshot https://dl.flathub.org/media/de/thejackimonster/ElevenSeconds/d631f35720790ec337448a9a5efd054e/screenshots/image-3_752x423@1.png https://dl.flathub.org/media/de/thejackimonster/ElevenSeconds/d631f35720790ec337448a9a5efd054e/screenshots/image-3_1248x702@1.png
+screenshot https://dl.flathub.org/media/de/thejackimonster/ElevenSeconds/d631f35720790ec337448a9a5efd054e/screenshots/image-4_752x423@1.png https://dl.flathub.org/media/de/thejackimonster/ElevenSeconds/d631f35720790ec337448a9a5efd054e/screenshots/image-4_1248x702@1.png
+screenshot https://dl.flathub.org/media/de/thejackimonster/ElevenSeconds/d631f35720790ec337448a9a5efd054e/screenshots/image-5_752x423@1.png https://dl.flathub.org/media/de/thejackimonster/ElevenSeconds/d631f35720790ec337448a9a5efd054e/screenshots/image-5_1248x702@1.png
+p A few seconds left
+p But what are you? A snail? A blob with a weird face? Anyway, in 11 seconds you need to solve the next puzzle room by moving around obstacles or pushing those boxes away to find a path towards the next level. Sometimes this short amount of time can be quite limiting which gives you a reason to manipulate time towards your favor.
+p Gameplay:
+p You can move around on two axes through the puzzle rooms while pushing automatically if you bump against a movable object. If you move over a collectable object, you take it. Nothing is left behind. Just keep your eyes open to figure out how to get to the next level.

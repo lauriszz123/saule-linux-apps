@@ -1,0 +1,7 @@
+license GPL-2.0+
+homepage https://www.videolan.org/vlc/
+version 3.0.24
+screenshot https://dl.flathub.org/media/org/videolan/VLC/c1c97dde88a22efc4a61b9737d318570/screenshots/image-1_752x518@1.png https://dl.flathub.org/media/org/videolan/VLC/c1c97dde88a22efc4a61b9737d318570/screenshots/image-1_orig.png
+screenshot https://dl.flathub.org/media/org/videolan/VLC/c1c97dde88a22efc4a61b9737d318570/screenshots/image-2_752x575@1.png https://dl.flathub.org/media/org/videolan/VLC/c1c97dde88a22efc4a61b9737d318570/screenshots/image-2_orig.png
+screenshot https://dl.flathub.org/media/org/videolan/VLC/c1c97dde88a22efc4a61b9737d318570/screenshots/image-3_752x515@1.png https://dl.flathub.org/media/org/videolan/VLC/c1c97dde88a22efc4a61b9737d318570/screenshots/image-3_orig.png
+p VLC is a free and open source cross-platform multimedia player and framework that plays most multimedia files as well as DVDs, Audio CDs, VCDs, and various streaming protocols.

@@ -20,8 +20,8 @@ export class StoreApp extends App
   fn body() -> Scene
     return WindowGroup(
       title: "App Store",
-      width: 640,
-      height: 600,
+      width: 1280,
+      height: 800,
       backgroundOf: fn() -> Color
         return SystemLook.window
       end

@@ -1,0 +1,17 @@
+license MIT
+homepage https://manufloso.dev/65c02-SIM/
+version 2.9.0
+screenshot https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-1_752x405@1.png https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-1_1248x673@1.png
+screenshot https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-2_752x446@1.png https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-2_orig.png
+screenshot https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-3_752x405@1.png https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-3_1248x673@1.png
+screenshot https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-4_752x392@1.png https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-4_orig.png
+screenshot https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-5_752x393@1.png https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-5_orig.png
+screenshot https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-6_752x405@1.png https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-6_1248x673@1.png
+screenshot https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-7_752x398@1.png https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-7_orig.png
+screenshot https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-8_624x219@1.png https://dl.flathub.org/media/dev/manufloso/sim_65c02/cd27a3f601692db08f51494b5f3fa534/screenshots/image-8_orig.png
+p 65C02 SIM is a cycle-accurate 65C02 microcomputer emulator and integrated development environment modeled after the Ben Eater 6502 memory architecture and extended with modern retro-computing peripherals.
+p Key features include:
+p • Full hardware simulation of the WDC 65C02 CPU, W65C22 VIA, 6551 ACIA, MOS 6581/8580 SID audio synthesizer, custom GPU with CRT shader support, SPI SD Card, and ESP8266 Wi-Fi interface.
+p • Built-in C and 6502 Assembly IDE powered by the bundled LLVM-MOS compiler toolchain, with live diagnostics, disassembly, and symbol inspection.
+p • Time-Travel Debugger, cycle-level logic analyzer, subroutine profiler, and interactive SID and MIDI studio tools.
+p • Support for distributable .65c cartridges bundling ROMs, VRAM images, and FAT16 SD card images.

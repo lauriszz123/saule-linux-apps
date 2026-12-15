@@ -1,0 +1,171 @@
+-- An app's page, as on a Mac: its icon, name and developer with Get or
+-- Open; its screenshots in a row that scrolls across; what it is; then
+-- Information (developer, size, category, version, licence, where it
+-- comes from) and Permissions (what a Flathub app may reach outside its
+-- sandbox, as Flathub says; an Ubuntu app has none).
+
+from uikit import *
+from "wmapi" import SystemLook
+from Catalog import AppDetails, CatalogApp
+from Parts import Parts
+from Permissions import AppFacts, Permissions
+from Pictures import Pictures
+from Store import Store
+from Style import Style
+
+export class AppPage
+  -- The screenshots' height on the page.
+  static shot: float = Touch.pick(240.0, 280.0)
+
+  static fn page(store: Store, app: CatalogApp, width: float) -> View
+    local details = store.catalog.details(app.id)
+    local facts: AppFacts? = nil
+    if app.prefer == "flatpak" then
+      facts = Permissions.of(app.id)
+    end
+    local items: table<View> = {AppPage.header(store, app, width)}
+    if #details.screenshots > 0 then
+      Table.insert(items, AppPage.screenshots(details))
+    end
+    if #details.paragraphs > 0 then
+      local words: table<View> = {}
+      for paragraph in details.paragraphs do
+        Table.insert(words, Text(paragraph).role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(20))
+      end
+      Table.insert(items, VStack(alignment: StackAlignment.Fill, spacing: 10.0, children: words))
+    elseif app.summary != "" then
+      Table.insert(items, Text(app.summary).role(TextRole.Body).foregroundStyle(SystemLook.text))
+    end
+    Table.insert(items, AppPage.information(app, details, facts))
+    Table.insert(items, AppPage.permissions(app, facts))
+    local column = VStack(alignment: StackAlignment.Fill, spacing: 22.0, children: items)
+    return ScrollView(child: column.padding(insets: EdgeInsets.only(left: Style.padding, right: Style.padding, top: 8.0, bottom: 28.0)))
+      .accessibility(role: AccessRole.Group, label: app.name)
+  end
+
+  -- Its icon, name, what it is and who made it, with Get.
+  static fn header(store: Store, app: CatalogApp, width: float) -> View
+    local size = 128.0
+    if width < 520.0 then
+      size = 88.0
+    end
+    local developer = app.developer
+    if developer == "" then
+      developer = app.source()
+    end
+    local name = HStack(alignment: StackAlignment.Center, spacing: 6.0, sizing: StackSize.Fit) do
+      Text(app.name).role(TextRole.Title1).bold().foregroundStyle(SystemLook.text).lineLimit(2)
+        .accessibility(role: AccessRole.Heading, label: app.name, level: 1)
+      if app.verified then
+        Parts.verified(18.0)
+      end
+    end
+    return HStack(alignment: StackAlignment.Center, spacing: 18.0) do
+      Parts.icon(app, size)
+      VStack(alignment: StackAlignment.Leading, spacing: 4.0) do
+        show(name)
+        Text(app.summary).role(TextRole.Body).foregroundStyle(SystemLook.dimText).lineLimit(2)
+        Text(developer).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(1)
+        Spacer().frame(height: 6.0)
+        HStack(alignment: StackAlignment.Center, spacing: 10.0, sizing: StackSize.Fit) do
+          Parts.control(store, app)
+          if store.jobFor(app) != nil then
+            Text(Parts.jobWords(store.jobFor(app)!)).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
+          end
+        end
+      end.expanded()
+    end
+  end
+
+  -- The screenshots, in a row across, each in a box of the same size.
+  static fn screenshots(details: AppDetails) -> View
+    local shots: table<View> = {}
+    for address in details.screenshots do
+      -- Made only as it is shown: a view made inside a builder's block
+      -- (the window's) and not used would be taken into it.
+      local path = Pictures.path(address)
+      local shot: View? = nil
+      if path != nil then
+        shot = Image(path: path!, width: AppPage.shot * 1.6, height: AppPage.shot, fit: ContentMode.Contain)
+      else
+        shot = Spacer().frame(width: AppPage.shot * 1.6, height: AppPage.shot).background(SystemLook.card, Style.radius)
+      end
+      Table.insert(shots, shot!.accessibility(role: AccessRole.Image, label: "Screenshot"))
+    end
+    local row = HStack(alignment: StackAlignment.Center, spacing: 14.0, sizing: StackSize.Fit, children: shots)
+    return ScrollView(child: row.padding(insets: EdgeInsets.only(bottom: 10.0)), axis: ScrollAxis.Horizontal)
+      .frame(height: AppPage.shot + 14.0)
+  end
+
+  static fn information(app: CatalogApp, details: AppDetails, facts: AppFacts?) -> View
+    local rows: table<View> = {}
+    if app.developer != "" then
+      Table.insert(rows, Row.value("Developer", app.developer))
+    end
+    if facts != nil and facts!.installed > 0 then
+      Table.insert(rows, Row.value("Size", Permissions.size(facts!.installed)))
+    end
+    Table.insert(rows, Row.value("Category", app.category))
+    if details.version != "" then
+      Table.insert(rows, Row.value("Version", details.version))
+    end
+    if details.license != "" then
+      Table.insert(rows, Row.value("License", AppPage.license(details.license)))
+    end
+    local source = "Ubuntu"
+    if app.prefer == "flatpak" then
+      source = "Flathub"
+      if app.verified then
+        source = "Flathub, verified"
+      end
+    end
+    Table.insert(rows, Row.value("Source", source))
+    if details.homepage != "" then
+      Table.insert(rows, Row.value("Website", details.homepage))
+    end
+    return Group("Information", rows, prominent: true)
+  end
+
+  -- A licence as SPDX names it, shortened where it is a long list.
+  static fn license(spdx: string) -> string
+    if String.starts(spdx, "LicenseRef-proprietary") then
+      return "Proprietary"
+    end
+    if String.len(spdx) > 40 then
+      return String.sub(spdx, 1, 38) .. "…"
+    end
+    return spdx
+  end
+
+  -- What it may reach, or that an Ubuntu app reaches everything.
+  static fn permissions(app: CatalogApp, facts: AppFacts?) -> View
+    if facts == nil then
+      return AppPage.said("Permissions", "Apps from Ubuntu aren't sandboxed. They can open all files and use every device.")
+    end
+    local known = facts!
+    if known.state == "asking" then
+      return AppPage.said("Permissions", "Checking…")
+    end
+    if known.state == "unknown" then
+      return AppPage.said("Permissions", "Flathub couldn't be reached to check this app's permissions.")
+    end
+    local rows: table<View> = {}
+    for words in known.reaches do
+      Table.insert(rows, Row(words, Spacer().frame(width: 1.0, height: 1.0)))
+    end
+    if #rows == 0 then
+      return AppPage.said("Permissions", "This app runs in a sandbox and needs no special permissions.")
+    end
+    return Group("Permissions", rows, prominent: true, note: "This app runs in a sandbox and can reach only these.")
+  end
+
+  -- A heading with words under it, and no card.
+  static fn said(heading: string, words: string) -> View
+    return VStack(alignment: StackAlignment.Fill, spacing: 8.0) do
+      Text(heading).role(TextRole.Title3).foregroundStyle(SystemLook.text)
+        .padding(insets: EdgeInsets.only(left: 4.0))
+        .accessibility(role: AccessRole.Heading, label: heading, level: 2)
+      Parts.note(words)
+    end
+  end
+end

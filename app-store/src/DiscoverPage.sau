@@ -1,0 +1,169 @@
+-- Discover, App Store's front page, as a Mac's: two apps featured with
+-- a screenshot each, then shelves of apps (what is trending on Flathub,
+-- what is new, what is most installed, then the most installed in each
+-- category), each with See All.
+--
+-- Before there is a catalog it says why: on the USB drive apps can't be
+-- installed; on a new system the list is still being fetched.
+
+from uikit import *
+from "wmapi" import SystemLook
+from Catalog import Catalog, CatalogApp
+from Parts import Parts
+from Pictures import Pictures
+from Store import Store
+from Style import Style
+
+export class DiscoverPage
+  -- How many apps a shelf shows.
+  static shelf: integer = 6
+
+  static fn page(store: Store, width: float) -> View
+    local catalog = store.catalog
+    local items: table<View> = {}
+    if not TitleStrip.on then
+      Table.insert(items, Parts.title("Discover"))
+    end
+    local missing = DiscoverPage.missing(store)
+    if missing != nil then
+      Table.insert(items, missing!)
+      return DiscoverPage.column(items)
+    end
+    local columns = DiscoverPage.columns(width)
+    local featured = catalog.list("trending", 2)
+    if #featured == 0 then
+      featured = catalog.list("popular", 2)
+    end
+    if #featured > 0 then
+      local cards: table<View> = {}
+      for app in featured do
+        Table.insert(cards, DiscoverPage.card(store, app))
+      end
+      Table.insert(items, Grid(children: cards, columns: Math.min(#cards, Math.max(1, columns - 1)), spacing: 16.0, runSpacing: 16.0))
+    end
+    local shelves: table<table<string>> = {
+      {"Trending", "trending"},
+      {"New Apps", "new"},
+      {"Popular", "popular"},
+    }
+    for each in shelves do
+      local apps = catalog.list(each[2]!, DiscoverPage.shelf)
+      if #apps > 0 then
+        local tab = "list:" .. each[2]!
+        Table.insert(items, DiscoverPage.shelfOf(store, each[1]!, apps, columns, fn()
+          store.choose(tab)
+        end))
+      end
+    end
+    for category in Catalog.categories do
+      local all = catalog.inCategory(category)
+      if #all > 0 then
+        Table.insert(items, DiscoverPage.shelfOf(store, "Top " .. category, Table.slice(all, 1, DiscoverPage.shelf), columns, fn()
+          store.choose(category)
+        end))
+      end
+    end
+    return DiscoverPage.column(items)
+  end
+
+  -- How many apps across a shelf: one on a phone, three on a wide page.
+  static fn columns(width: float) -> integer
+    if width < 520.0 then
+      return 1
+    elseif width < 820.0 then
+      return 2
+    end
+    return 3
+  end
+
+  static fn column(items: table<View>) -> View
+    local column = VStack(alignment: StackAlignment.Fill, spacing: 24.0, children: items)
+    return ScrollView(child: column.padding(insets: EdgeInsets.only(left: Style.padding, right: Style.padding, top: Style.padding, bottom: 28.0)))
+  end
+
+  -- Why there are no apps to show, if there aren't.
+  static fn missing(store: Store) -> View?
+    local catalog = store.catalog
+    if catalog.unavailable() then
+      return DiscoverPage.empty("Install Saule Linux to Add Apps",
+        "Apps can be added once Saule Linux is installed on this computer.", nil)
+    end
+    if #catalog.apps > 0 then
+      return nil
+    end
+    local failure = catalog.failure()
+    if failure != "" then
+      return DiscoverPage.empty("Unable to Load Apps", failure, fn()
+        store.refreshCatalog()
+      end)
+    end
+    if catalog.state == "" then
+      return DiscoverPage.empty("App Store Is Unavailable", "The system couldn't be reached.", nil)
+    end
+    if catalog.state == "idle" then
+      return DiscoverPage.empty("No Apps Yet", "The list of apps is fetched shortly after the computer starts.", fn()
+        store.refreshCatalog()
+      end)
+    end
+    return DiscoverPage.empty("Loading Apps…", "Getting the list of apps from Flathub and Ubuntu. This can take a few minutes.", nil)
+  end
+
+  -- A large note with a way to try again.
+  static fn empty(title: string, said: string, again: Action?) -> View
+    local items: table<View> = {
+      Text(title).role(TextRole.Title2).bold().foregroundStyle(SystemLook.text).multilineTextAlignment(TextAlign.Center)
+        .accessibility(role: AccessRole.Heading, label: title, level: 2),
+      Text(said).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).multilineTextAlignment(TextAlign.Center).lineLimit(4),
+    }
+    if again != nil then
+      Table.insert(items, Parts.pill("Try Again", again!))
+    end
+    return VStack(alignment: StackAlignment.Center, spacing: 10.0, sizing: StackSize.Fit, children: items)
+      .padding(insets: EdgeInsets.only(top: 80.0, left: 20.0, right: 20.0))
+      .centered()
+  end
+
+  -- A shelf: its heading with See All, its apps in rows across.
+  static fn shelfOf(store: Store, heading: string, apps: table<CatalogApp>, columns: integer, seeAll: Action) -> View
+    local rows: table<View> = {}
+    for app in apps do
+      Table.insert(rows, Parts.appRow(store, app))
+    end
+    return VStack(alignment: StackAlignment.Fill, spacing: 8.0) do
+      Parts.heading(heading, seeAll)
+      Divider()
+      Grid(children: rows, columns: columns, spacing: 20.0, runSpacing: 0.0)
+    end
+  end
+
+  -- A featured app: its first screenshot over its icon, name and Get.
+  static fn card(store: Store, app: CatalogApp) -> View
+    local id = app.id
+    local page = store.catalog.details(id)
+    local path: string? = nil
+    if #page.screenshots > 0 then
+      path = Pictures.path(page.screenshots[1]!)
+    end
+    local picture: View? = nil
+    if path != nil then
+      picture = Clip(Image(path: path!, height: 190.0, fit: ContentMode.Cover).frame(height: 190.0))
+    else
+      picture = Spacer().frame(height: 190.0).background(Parts.colour(app.name).withAlpha(0.35))
+    end
+    local words = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
+      Parts.icon(app, Style.icon)
+      VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
+        Text(app.name).role(TextRole.Headline).foregroundStyle(SystemLook.text).lineLimit(1)
+        Text(app.summary).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(1)
+      end.expanded()
+      Parts.control(store, app)
+    end
+    local card = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+      show(picture!)
+      words.padding(12.0)
+    end
+    return GestureArea(child: Clip(card.background(SystemLook.card, Style.radius)), onTap: fn()
+      store.show(id)
+    end).cursor("pointer").accessibility(role: AccessRole.Button, label: "Featured: " .. app.name, value: app.summary)
+  end
+end

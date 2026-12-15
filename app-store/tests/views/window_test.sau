@@ -2,45 +2,87 @@ from uikit import *
 from "wmapi" import FakeWm, MachineInfo, WmSettings
 from Store import Store
 from StoreView import StoreView
-from support.Service import app, machine, service
+from support.Service import app, catalog, job, machine, service
 
 describe "The window" do
   local wm: WmSettings? = nil
   local t: Tester? = nil
 
+  local openAt = fn(file: string, width: integer, height: integer) -> nil
+    if t != nil then
+      t!.close()
+    end
+    t = Tester(StoreView(Store(file, wm!)), width: width, height: height)
+    t!.wait(0.1)
+  end
   local open = fn(file: string) -> nil
-    t = Tester(StoreView(Store(file, wm!)), width: 640, height: 600)
+    openAt(file, 1280, 800)
   end
 
   before do
     FakeWm.install()
+    catalog()
     wm = service()
   end
 
   after do
     t!.close()
+    t = nil
     FakeWm.remove()
   end
 
-  test "lists the apps on their shelves" do
+  test "opens on Discover: apps featured, then shelves" do
     open("")
-    expect(t!.has("Productivity")).toBeTrue()
-    expect(t!.find("GIMP", AccessRole.Text).semantics.value).toBe("Image editor")
-    expect(t!.find("Discover", AccessRole.Radio).semantics.checked).toBe(true)
+    expect(t!.has("Featured: GNU Image Manipulation Program", AccessRole.Button)).toBeTrue()
+    expect(t!.has("Trending", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("Top Games", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("Steam", AccessRole.Button)).toBeTrue()
   end
 
   test "finds an app, gets it, and opens it once it is installed" do
     open("")
     t!.tap("Search", AccessRole.TextField)
-    t!.typeText("gimp")
-    expect(t!.has("Inkscape", AccessRole.Text)).toBeFalse()
-    t!.tap("Get", AccessRole.Button)
-    expect(Mock.calls(wm!, "installApp")).toEqual({{"gimp"}})
-    expect(t!.has("Downloading…")).toBeTrue()
-    Mock.stub(wm!, "machine", machine({app("deb:gimp", "GIMP", "gimp.desktop")}))
+    t!.typeText("chess")
+    expect(t!.has("Results for “chess”", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("Steam", AccessRole.Button)).toBeFalse()
+    -- The ring turns while it waits: never at rest.
+    t!.moving = true
+    t!.tap("Get GNOME Chess", AccessRole.Button)
+    expect(Mock.calls(wm!, "getApp")).toEqual({{"org.gnome.Chess"}})
+    expect(t!.find("GNOME Chess", AccessRole.Button).semantics.value).toBe("Waiting…")
+    expect(t!.has("Waiting GNOME Chess", AccessRole.ProgressBar)).toBeTrue()
+    Mock.stub(wm!, "machine", machine({}, {job("flatpak:org.gnome.Chess", "downloading", 42)}))
     t!.wait(1.1)
-    t!.tap("Open", AccessRole.Button)
-    expect(Mock.calls(wm!, "openApp")).toEqual({{"gimp.desktop"}})
+    expect(t!.find("GNOME Chess", AccessRole.Button).semantics.value).toBe("Downloading… 42%")
+    expect(t!.find("Downloading GNOME Chess", AccessRole.ProgressBar).semantics.value).toBe("Downloading 42%")
+    Mock.stub(wm!, "machine", machine({}, {job("flatpak:org.gnome.Chess", "installing", 100)}))
+    t!.wait(1.1)
+    expect(t!.find("GNOME Chess", AccessRole.Button).semantics.value).toBe("Installing…")
+    Mock.stub(wm!, "machine", machine({app("flatpak:org.gnome.Chess", "Chess", "org.gnome.Chess.desktop")}))
+    t!.wait(1.1)
+    t!.moving = false
+    t!.tap("Open GNOME Chess", AccessRole.Button)
+    expect(Mock.calls(wm!, "openApp")).toEqual({{"org.gnome.Chess.desktop"}})
+  end
+
+  test "gets several apps at once" do
+    open("")
+    t!.tap("Games")
+    t!.moving = true
+    t!.tap("Get Steam", AccessRole.Button)
+    t!.tap("Get 0 A.D.", AccessRole.Button)
+    t!.tap("Get GNOME Chess", AccessRole.Button)
+    expect(#Mock.calls(wm!, "getApp")).toBe(3)
+    expect(#t!.findAll(nil, AccessRole.ProgressBar)).toBe(3)
+  end
+
+  test "says what went wrong, over the page" do
+    local failed = machine()
+    failed.appsState = "failed"
+    failed.appsDetail = "Unable to reach Flathub. Check the internet connection."
+    Mock.stub(wm!, "machine", failed)
+    open("")
+    expect(t!.has("Unable to reach Flathub. Check the internet connection.")).toBeTrue()
   end
 
   test "says when nothing matches" do
@@ -50,26 +92,72 @@ describe "The window" do
     expect(t!.has("No apps match “zzz”.")).toBeTrue()
   end
 
-  test "lists the apps installed, to open or delete" do
+  test "lists a category's apps" do
     open("")
-    t!.tap("Installed", AccessRole.Radio)
-    expect(t!.has("No apps installed yet. Apps from Discover, and .deb and AppImage files opened in Files, appear here.")).toBeTrue()
-    Mock.stub(wm!, "machine", machine({app("appimage:/x/Tool.AppImage", "Tool", "tool.desktop")}))
-    t!.wait(1.1)
-    expect(t!.find("Tool", AccessRole.Text).semantics.value).toBe("AppImage")
+    t!.tap("Games")
+    expect(t!.has("4 apps")).toBeTrue()
+    expect(t!.has("0 A.D.", AccessRole.Button)).toBeTrue()
+    expect(t!.has("GNU Image Manipulation Program", AccessRole.Button)).toBeFalse()
+  end
+
+  test "opens an app's page, and goes back" do
+    open("")
+    t!.tap("Games")
+    t!.tap("Steam", AccessRole.Button)
+    t!.wait(0.6)
+    expect(t!.has("Steam", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("Information", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("Permissions", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("Flathub couldn't be reached to check this app's permissions.")).toBeTrue()
+    t!.tap("Back to Games", AccessRole.Button)
+    t!.wait(0.6)
+    expect(t!.has("Steam", AccessRole.Heading)).toBeFalse()
+    expect(t!.has("4 apps")).toBeTrue()
+  end
+
+  test "says an app from Ubuntu isn't sandboxed" do
+    open("")
+    t!.tap("Search", AccessRole.TextField)
+    t!.typeText("gparted")
+    t!.tap("GParted Partition Editor", AccessRole.Button)
+    t!.wait(0.6)
+    expect(t!.has("Apps from Ubuntu aren't sandboxed. They can open all files and use every device.")).toBeTrue()
+    expect(t!.has("Ubuntu")).toBeTrue()
+  end
+
+  test "lists what is installed, to open or delete" do
+    Mock.stub(wm!, "machine", machine({app("flatpak:org.videolan.VLC", "VLC", "org.videolan.VLC.desktop")}))
+    open("")
+    t!.tap("Installed")
+    expect(t!.find("VLC", AccessRole.Text).semantics.value).toBe("Flathub")
     t!.tap("Delete", AccessRole.Button)
-    expect(Mock.calls(wm!, "removeApp")).toEqual({{"appimage:/x/Tool.AppImage"}})
+    expect(Mock.calls(wm!, "removeApp")).toEqual({{"flatpak:org.videolan.VLC"}})
     expect(t!.has("Deleting…")).toBeTrue()
+  end
+
+  test "lists the apps updated by themselves" do
+    Mock.stub(wm!, "machine", machine({app("flatpak:org.gimp.GIMP", "GIMP", "org.gimp.GIMP.desktop")}))
+    open("")
+    t!.tap("Updates")
+    expect(t!.has("Recently Updated", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("GIMP", AccessRole.Text)).toBeTrue()
+  end
+
+  test "on the USB drive, says apps come once the system is installed" do
+    catalog("unavailable")
+    open("")
+    expect(t!.has("Install Saule Linux to Add Apps", AccessRole.Heading)).toBeTrue()
   end
 
   test "says when the system cannot be reached" do
     open("")
-    Mock.on(wm!, "installApp", fn(package: any) -> nil
+    Mock.on(wm!, "getApp", fn(id: any) -> nil
       throw Error("gone")
     end)
     t!.tap("Search", AccessRole.TextField)
     t!.typeText("vlc")
-    t!.tap("Get", AccessRole.Button)
+    t!.tap("Get VLC", AccessRole.Button)
+    expect(t!.has("Get VLC", AccessRole.Button)).toBeTrue()
     expect(t!.has("App Store couldn't reach the system.")).toBeTrue()
   end
 
@@ -89,18 +177,40 @@ describe "The window" do
     expect(t!.has("“Tool.AppImage” is installed", AccessRole.Heading)).toBeTrue()
     t!.tap("Open", AccessRole.Button)
     expect(Mock.calls(wm!, "openApp")).toEqual({{"tool.desktop"}})
-    expect(t!.has("Discover", AccessRole.Radio)).toBeTrue()
+    expect(t!.has("Discover")).toBeTrue()
   end
 
   test "opened with a file, can be turned down" do
     open("/home/me/Downloads/tool.deb")
     t!.tap("Cancel", AccessRole.Button)
     expect(Mock.calls(wm!, "installAppFile")).toHaveLength(0)
-    expect(t!.has("Discover", AccessRole.Radio)).toBeTrue()
+    expect(t!.has("Discover")).toBeTrue()
+  end
+
+  test "on a phone, shows the sidebar and pushes a page over it" do
+    openAt("", 390, 844)
+    expect(t!.has("App Store", AccessRole.Heading)).toBeTrue()
+    t!.tap("Games")
+    t!.wait(0.6)
+    expect(t!.has("4 apps")).toBeTrue()
+    t!.tap("Back to App Store", AccessRole.Button)
+    t!.wait(0.6)
+    expect(t!.has("4 apps")).toBeFalse()
   end
 
   test "looks as it did" do
     open("")
-    t!.snapshot("discover")
+    t!.snapshot("discover", tolerance: 8)
+    t!.tap("Featured: GNU Image Manipulation Program", AccessRole.Button)
+    t!.wait(0.6)
+    t!.snapshot("app page", tolerance: 8)
+    openAt("", 390, 844)
+    t!.tap("Graphics & Design")
+    t!.wait(0.6)
+    t!.snapshot("phone category", tolerance: 8)
+    Mock.stub(wm!, "machine", machine({}, {job("flatpak:org.gimp.GIMP", "downloading", 60), job("flatpak:org.inkscape.Inkscape", "waiting")}))
+    t!.moving = true
+    t!.wait(1.6)
+    t!.snapshot("phone getting", tolerance: 8)
   end
 end

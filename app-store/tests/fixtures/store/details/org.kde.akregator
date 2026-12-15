@@ -1,0 +1,5 @@
+license GPL-2.0+
+homepage https://kontact.kde.org/components/akregator/
+version 6.8.3
+screenshot https://dl.flathub.org/media/org/kde/akregator/d78fcb03d1868c6320cfc0c983038585/screenshots/image-1_752x597@1.png https://dl.flathub.org/media/org/kde/akregator/d78fcb03d1868c6320cfc0c983038585/screenshots/image-1_orig.png
+p Akregator is a news feed reader. It enables you to follow news sites, blogs and other RSS/Atom-enabled websites without the need to manually check for updates using a web browser. Akregator is designed to be both easy to use and to be powerful enough to read hundreds of news sources conveniently. It comes with a fast search, advanced archiving functionality and an internal browser for easy news reading.

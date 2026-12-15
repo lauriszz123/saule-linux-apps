@@ -1,0 +1,17 @@
+license GPL-2.0-or-later
+homepage https://obsproject.com
+version 33.0.3
+screenshot https://dl.flathub.org/media/com/obsproject/Studio/96d6415bfdde18eb1806407f2d4bb361/screenshots/image-1_752x526@1.png https://dl.flathub.org/media/com/obsproject/Studio/96d6415bfdde18eb1806407f2d4bb361/screenshots/image-1_orig.png
+p Free and open source software for video capturing, recording, and live streaming.
+p Features:
+p • High performance real time video/audio capturing and mixing. Create scenes made up of multiple sources including window captures, images, text, browser windows, webcams, capture cards and more.
+p • Set up an unlimited number of scenes you can switch between seamlessly via custom transitions.
+p • Intuitive audio mixer with per-source filters such as noise gate, noise suppression, and gain. Take full control with VST plugin support.
+p • Powerful and easy to use configuration options. Add new Sources, duplicate existing ones, and adjust their properties effortlessly.
+p • Streamlined Settings panel gives you access to a wide array of configuration options to tweak every aspect of your broadcast or recording.
+p • Modular 'Dock' UI allows you to rearrange the layout exactly as you like. You can even pop out each individual Dock to its own window.
+p Create Professional Productions:
+p • Choose from a number of different and customizable transitions for when you switch between your scenes or add your own stinger video files.
+p • Set hotkeys for nearly every sort of action, such as switching between scenes, starting/stopping streams or recordings, muting audio sources, push to talk, and more.
+p • Studio Mode lets you preview your scenes and sources before pushing them live. Adjust your scenes and sources or create new ones and ensure they're perfect before your viewers ever see them.
+p • Get a high level view of your production using the Multiview. Monitor 8 different scenes and easily cue or transition to any of them with merely a single or double click.

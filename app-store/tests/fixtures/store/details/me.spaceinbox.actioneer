@@ -1,0 +1,22 @@
+license MIT
+homepage https://github.com/makoni/actioneer-gtk
+version 1.4.0
+screenshot https://dl.flathub.org/media/me/spaceinbox/actioneer/052f0a57871a237744c0c3a1ee849181/screenshots/image-1_752x526@1.png https://dl.flathub.org/media/me/spaceinbox/actioneer/052f0a57871a237744c0c3a1ee849181/screenshots/image-1_1248x873@1.png
+screenshot https://dl.flathub.org/media/me/spaceinbox/actioneer/052f0a57871a237744c0c3a1ee849181/screenshots/image-2_752x526@1.png https://dl.flathub.org/media/me/spaceinbox/actioneer/052f0a57871a237744c0c3a1ee849181/screenshots/image-2_1248x873@1.png
+screenshot https://dl.flathub.org/media/me/spaceinbox/actioneer/052f0a57871a237744c0c3a1ee849181/screenshots/image-3_752x523@1.png https://dl.flathub.org/media/me/spaceinbox/actioneer/052f0a57871a237744c0c3a1ee849181/screenshots/image-3_1248x868@1.png
+screenshot https://dl.flathub.org/media/me/spaceinbox/actioneer/052f0a57871a237744c0c3a1ee849181/screenshots/image-4_752x526@1.png https://dl.flathub.org/media/me/spaceinbox/actioneer/052f0a57871a237744c0c3a1ee849181/screenshots/image-4_1248x873@1.png
+screenshot https://dl.flathub.org/media/me/spaceinbox/actioneer/052f0a57871a237744c0c3a1ee849181/screenshots/image-5_orig.png https://dl.flathub.org/media/me/spaceinbox/actioneer/052f0a57871a237744c0c3a1ee849181/screenshots/image-5_orig.png
+screenshot https://dl.flathub.org/media/me/spaceinbox/actioneer/052f0a57871a237744c0c3a1ee849181/screenshots/image-6_orig.png https://dl.flathub.org/media/me/spaceinbox/actioneer/052f0a57871a237744c0c3a1ee849181/screenshots/image-6_orig.png
+screenshot https://dl.flathub.org/media/me/spaceinbox/actioneer/052f0a57871a237744c0c3a1ee849181/screenshots/image-7_orig.png https://dl.flathub.org/media/me/spaceinbox/actioneer/052f0a57871a237744c0c3a1ee849181/screenshots/image-7_orig.png
+p Actioneer lets you browse GitHub repositories, inspect workflow runs, check job logs, and refresh status without leaving your desktop.
+p Key features
+p • Browse your GitHub repositories and view Actions workflows and recent runs quickly.
+p • Inspect run status (success, failure, queued, in progress) with clear badges and counts.
+p • Filter runs and focus on what matters most.
+p • View job logs: download and preview run logs for quick troubleshooting.
+p • Dispatch workflows, cancel running workflows, and re-run failed runs directly from the app.
+p • Favorites and quick search let you focus on the repositories and workflows that matter most.
+p • Desktop notifications for run completions and failures so you never miss important results.
+p • Keep recent workflow data available offline.
+p • Fast refreshes that keep the interface responsive.
+p This package contains the desktop application, icons and AppStream metadata required for distribution via Flatpak/Flathub. See the project repository for source code, contribution guidelines, and additional documentation.

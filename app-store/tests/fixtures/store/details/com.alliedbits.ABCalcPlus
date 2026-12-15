@@ -1,0 +1,15 @@
+license LicenseRef-proprietary=https://alliedbits.com/abcalc/LicensePlus.html
+homepage https://alliedbits.com/abcalc
+version 1.6.1
+screenshot https://dl.flathub.org/media/com/alliedbits/ABCalcPlus/8fdbb914ce20f0c8182f04abf34c403b/screenshots/image-1_orig.png https://dl.flathub.org/media/com/alliedbits/ABCalcPlus/8fdbb914ce20f0c8182f04abf34c403b/screenshots/image-1_orig.png
+screenshot https://dl.flathub.org/media/com/alliedbits/ABCalcPlus/8fdbb914ce20f0c8182f04abf34c403b/screenshots/image-2_orig.png https://dl.flathub.org/media/com/alliedbits/ABCalcPlus/8fdbb914ce20f0c8182f04abf34c403b/screenshots/image-2_orig.png
+p ABCalc Plus is a powerful yet user-friendly programmable calculator for complex expressions, offering multi-format results, persistent history, unlimited memory, and much more.
+p • Calculation of complex expressions with full text-editor support
+p • Presentation of results in various formats concurrently
+p • History of calculations that persists across sessions
+p • Unlimited number of memory cells (variables)
+p • Over 100 built-in functions for statistics, science, programming, and everyday use
+p • Unit conversion with over 100 units of measurement
+p • Different UI themes
+p • Create your own library of functions
+p • Settings, history, and function library can be synchronized with cloud storage of your choice

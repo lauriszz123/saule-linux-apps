@@ -1,0 +1,16 @@
+license GPL-3.0-only
+homepage https://www.krita.org/
+version 5.3.5
+screenshot https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-1_752x408@1.png https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-1_1248x677@1.png
+screenshot https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-3_752x423@1.png https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-3_1248x702@1.png
+screenshot https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-4_752x408@1.png https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-4_1248x677@1.png
+screenshot https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-2_752x408@1.png https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-2_1248x677@1.png
+screenshot https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-5_752x423@1.png https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-5_1248x702@1.png
+screenshot https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-6_752x423@1.png https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-6_1248x702@1.png
+screenshot https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-7_752x423@1.png https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-7_1248x702@1.png
+screenshot https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-8_752x423@1.png https://dl.flathub.org/media/org/kde/krita/fd8997858cedcfabc3b4278d54d5cb47/screenshots/image-8_1248x702@1.png
+p This flatpak is community maintained. Please report Flatpak specific bugs that do not occur on the upstream AppImage at https://github.com/flathub/org.kde.krita/issues.
+p Krita is the full-featured digital art studio.
+p It is perfect for sketching and painting, and presents an end–to–end solution for creating digital painting files from scratch by masters.
+p Krita is a great choice for creating concept art, comics, textures for rendering and matte paintings. Krita supports many colorspaces like RGB and CMYK at 8 and 16 bits integer channels, as well as 16 and 32 bits floating point channels.
+p Have fun painting with the advanced brush engines, amazing filters and many handy features that make Krita enormously productive.

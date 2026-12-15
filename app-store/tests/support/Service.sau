@@ -1,7 +1,10 @@
 -- The window manager's service, as App Store asks it, in a test: a mock
 -- that answers how a computer stands, with the apps given installed.
 
-from "wmapi" import InstalledApp, MachineInfo, WmSettings
+from "wmapi" import AppJob, InstalledApp, MachineInfo, WmSettings
+from Catalog import Catalog
+from Permissions import Permissions
+from Pictures import Pictures
 
 export fn app(id: string, name: string, entry: string) -> InstalledApp
   local app = InstalledApp()
@@ -11,9 +14,18 @@ export fn app(id: string, name: string, entry: string) -> InstalledApp
   return app
 end
 
-export fn machine(apps: table<InstalledApp> = {}) -> MachineInfo
+export fn job(id: string, phase: string, percent: integer = 0) -> AppJob
+  local job = AppJob()
+  job.id = id
+  job.phase = phase
+  job.percent = percent
+  return job
+end
+
+export fn machine(apps: table<InstalledApp> = {}, jobs: table<AppJob> = {}) -> MachineInfo
   local machine = MachineInfo()
   machine.installedApps = apps
+  machine.appsJobs = jobs
   return machine
 end
 
@@ -21,4 +33,20 @@ export fn service(apps: table<InstalledApp> = {}) -> WmSettings
   local wm: WmSettings = Mock.of(WmSettings)
   Mock.stub(wm, "machine", machine(apps))
   return wm
+end
+
+-- The catalog read from the test one (`tests/fixtures/store`: 21 real
+-- apps, GIMP most installed, GParted only from Ubuntu), the system
+-- saying it stands as `state`; the pictures kept there, and nothing
+-- fetched.
+export fn catalog(state: string = "idle") -> nil
+  Catalog.folder = "tests/fixtures/store"
+  local status = Os.tmpname()
+  local file = Io.open(status, IoMode.Write)!
+  file.write("state " .. state .. "\nupdated 1796834552\napps 21\n")
+  file.close()
+  Catalog.statusFile = status
+  Pictures.online = false
+  Pictures.folder = "tests/fixtures/pictures"
+  Permissions.online = false
 end

@@ -1,14 +1,22 @@
 -- App Store's colours and sizes: the desktop's look (`SystemLook`), as
 -- every app's are, and what is App Store's own (the Get button's blue).
 
-from uikit import Color, Touch
+from uikit import Color, Sizes, TextRole, TextStyle, ThemeData, Touch
 from "wmapi" import SystemLook
 
 export class Style
 
-  static rowHeight: float = Touch.pick(52.0, 60.0)
-  static icon: float = Touch.pick(36.0, 44.0)
+  static rowHeight: float = Touch.pick(60.0, 68.0)
+  static icon: float = Touch.pick(44.0, 52.0)
   static radius: float = 10.0
+  static padding: float = 20.0
+  -- The sidebar, as Settings has it.
+  static sidebarWidth: float = Touch.pick(214.0, 252.0)
+  static sidebarIcon: float = Touch.pick(18.0, 24.0)
+  static sidebarRowPad: float = Touch.pick(5.0, 7.0)
+  -- Narrower than this, the sidebar and a page are shown one at a time,
+  -- as on an iPhone.
+  static narrowBelow: float = Touch.pick(560.0, 600.0)
 
   -- Take the desktop's look: called now and whenever it changes
   -- (`SystemLook.listen`, in `main`).
@@ -20,7 +28,25 @@ export class Style
   -- The sizes for the form it runs in (uikit's `Touch`): a finger's on a
   -- tablet or a phone.
   static fn fit() -> nil
-    Style.rowHeight = Touch.pick(52.0, 60.0)
-    Style.icon = Touch.pick(36.0, 44.0)
+    local grown = Sizes.grown()
+    Style.rowHeight = Touch.pick(60.0, 68.0)
+    Style.icon = Touch.pick(44.0, 52.0)
+    Style.sidebarWidth = Touch.pick(214.0, 252.0) * grown
+    Style.sidebarIcon = Touch.pick(18.0, 24.0) * grown
+    Style.sidebarRowPad = Touch.pick(5.0, 7.0)
+    Style.narrowBelow = Touch.pick(560.0, 600.0) * grown
+  end
+
+  -- uikit's controls in the desktop's colours, lit by its accent.
+  static fn theme() -> ThemeData
+    return ThemeData(
+      background: SystemLook.window,
+      surface: SystemLook.card,
+      border: SystemLook.rule,
+      text: SystemLook.text,
+      textMuted: SystemLook.dimText,
+      primary: SystemLook.accent,
+      body: TextStyle(SystemLook.text, TextRole.Body.size())
+    )
   end
 end

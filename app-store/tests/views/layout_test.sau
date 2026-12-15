@@ -3,7 +3,7 @@ from "wmapi" import FakeWm, WmSettings
 from Store import Store
 from StoreView import StoreView
 from Style import Style
-from support.Service import service
+from support.Service import catalog, service
 
 -- The window on a computer, a tablet and a phone, upright and on its side.
 describe "App Store on every device" do
@@ -11,6 +11,7 @@ describe "App Store on every device" do
 
   before do
     FakeWm.install()
+    catalog()
     wm = service()
   end
 
@@ -22,6 +23,17 @@ describe "App Store on every device" do
     expect(Tester.everywhere(fn() -> View
       Style.fit()
       return StoreView(Store("", wm!))
-    end)).toEqual({})
+    end, allow: {
+      -- An app's name and what it is, from the catalog, are cut short in
+      -- a shelf's row, as a Mac's App Store cuts them.
+      "GNU Image Manipulation Program",
+      "High-end image creation",
+      "Free and open source 3D",
+      "Play the classic two-player",
+      "VLC media player",
+      "Launcher for the Steam",
+      "Digital Painting, Creative",
+      "The LibreOffice productivity",
+    })).toEqual({})
   end
 end

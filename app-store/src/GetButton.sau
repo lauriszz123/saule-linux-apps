@@ -1,0 +1,147 @@
+-- Get, as an iPhone's App Store has it: pressed, the pill draws in to a
+-- circle, which turns while the app waits its turn, then fills as a ring
+-- while it downloads and installs; installed, it opens out again as
+-- Open. The words saying which (Waiting, Downloading, Installing) are
+-- the row's (`Parts.status`).
+
+from shine import Graphics, Timer
+from uikit import *
+from "wmapi" import SystemLook
+
+export class GetButton extends View
+  label: string
+  -- Being got: the circle, not the pill.
+  getting: boolean
+  -- How much is done, 0 to 1; below 0 not known yet (it turns).
+  fraction: float
+  onTap: Action
+  dim: boolean
+  -- What a screen reader says of it while it is got: "Downloading".
+  said: string
+  -- The app's name: "Get GIMP", to a screen reader.
+  name: string
+
+  -- The pill's size, and the circle's.
+  static width: float = Touch.pick(72.0, 80.0)
+  static height: float = Touch.pick(28.0, 32.0)
+
+  fn init(label: string, onTap: Action, getting: boolean = false, fraction: float = -1.0,
+      dim: boolean = false, said: string = "", name: string = "", key: string? = nil)
+    self.super(key)
+    self.label = label
+    self.onTap = onTap
+    self.getting = getting
+    self.fraction = fraction
+    self.dim = dim
+    self.said = said
+    self.name = name
+  end
+
+  fn body(context: BuildContext) -> View
+    local round = motionOn(context.data().scratch, "round", self.getting, duration: 0.3, easing: EasingTypes.OutCubic)
+    local label = self.label
+    local getting = self.getting
+    local fraction = self.fraction
+    local dim = self.dim
+    local onTap = self.onTap
+    local said = self.said
+    local named = label
+    if self.name != "" then
+      named = label .. " " .. self.name
+    end
+    local shown = AnimatedBuilder(round, fn(t: float) -> View
+      local ink = SystemLook.accent
+      if dim then
+        ink = SystemLook.dimText
+      end
+      -- The words go as the pill draws in, faster than it does.
+      local words = Math.max(0.0, 1.0 - t * 2.5)
+      return ZStack(alignment: Alignment.center()) do
+        GetRing(t, fraction)
+        if words > 0.0 then
+          Text(label).role(TextRole.Body).bold().foregroundStyle(ink).opacity(words).accessibilityHidden()
+        end
+      end
+    end).frame(width: GetButton.width, height: GetButton.height)
+    -- As an iPhone's, pressed over a finger's height round it.
+    local reach = shown.padding(insets: EdgeInsets.symmetric(horizontal: 0.0, vertical: Touch.pick(0.0, 4.0)))
+    if getting then
+      local value = said
+      if fraction >= 0.0 then
+        value = said .. " " .. tostring(Math.floor(fraction * 100.0 + 0.5)) .. "%"
+      end
+      return Accessible(Semantics(role: AccessRole.ProgressBar, label: said .. " " .. self.name, value: value), reach)
+    end
+    return Accessible(Semantics(role: AccessRole.Button, label: named, disabled: dim), GestureArea(child: reach, onTap: onTap))
+  end
+end
+
+-- The pill drawn in to a circle by `t` (0 the pill, 1 the circle), and
+-- on the circle the ring: turning, or `fraction` of it filled, easing
+-- to it as it moves on.
+export class GetRing extends View
+  t: float
+  fraction: float
+
+  fn init(t: float, fraction: float, key: string? = nil)
+    self.super(key)
+    self.t = t
+    self.fraction = fraction
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local t = self.t
+    local w = el.size.width
+    local h = el.size.height
+    local d = h
+    local width = w + (d - w) * t
+    local cx = x + w / 2.0
+    local cy = y + h / 2.0
+    -- The pill, fading as it becomes the circle: the circle is a ring.
+    if t < 1.0 then
+      SystemLook.button.withAlpha(SystemLook.button.a * (1.0 - t)).apply()
+      Graphics.rectangle("fill", cx - width / 2.0, cy - h / 2.0, width, h, h / 2.0)
+    end
+    if t <= 0.5 then
+      return
+    end
+    local strength = (t - 0.5) * 2.0
+    local r = d / 2.0 - 1.5
+    Graphics.setLineWidth(2.5)
+    local bag: table = el.data.scratch
+    local now = Timer.getTime()
+    if self.fraction < 0.0 then
+      -- Waiting: three quarters of the ring, turning once a second.
+      bag.shown = 0.0
+      local turn = (now % 1.0) * 2.0 * Math.pi
+      SystemLook.dimText.withAlpha(strength).apply()
+      Graphics.arc("line", cx, cy, r, turn, turn + Math.pi * 1.5, "open")
+      el.markNeedsPaint()
+    else
+      -- Eased towards how much is done, which comes a second at a time.
+      local last = (bag.at as float?) ?? now
+      local shown = (bag.shown as float?) ?? 0.0
+      local step = Math.min(1.0, (now - last) * 4.0)
+      shown += (self.fraction - shown) * step
+      bag.shown = shown
+      bag.at = now
+      SystemLook.dimText.withAlpha(0.35 * strength).apply()
+      Graphics.circle("line", cx, cy, r)
+      if shown > 0.005 then
+        SystemLook.accent.withAlpha(strength).apply()
+        Graphics.arc("line", cx, cy, r, -Math.pi / 2.0, -Math.pi / 2.0 + shown * 2.0 * Math.pi, "open")
+      end
+      if Math.abs(self.fraction - shown) > 0.002 then
+        el.markNeedsPaint()
+      end
+    end
+    if self.fraction < 0.0 then
+      bag.at = now
+    end
+    Graphics.setLineWidth(1.0)
+  end
+end

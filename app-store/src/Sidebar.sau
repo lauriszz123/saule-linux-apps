@@ -1,0 +1,112 @@
+-- App Store's sidebar, as a Mac's: the search at the top, Discover, the
+-- categories, then Updates and Installed. Narrow (a phone, a tablet held
+-- upright), it fills the window and each page is pushed over it.
+
+from uikit import *
+from "wmapi" import SystemLook
+from Catalog import Catalog
+from Store import Store
+from Style import Style
+
+export class Sidebar extends View
+  store: Store
+  stacked: boolean
+
+  fn init(store: Store, stacked: boolean = false, key: string? = nil)
+    self.super(key)
+    self.store = store
+    self.stacked = stacked
+  end
+
+  -- Each page's glyph.
+  static fn glyph(tab: string) -> integer
+    return match tab
+      case "discover" then Icons.star
+      case "Games" then Icons.playArrow
+      case "Developer Tools" then Icons.edit
+      case "Graphics & Design" then Icons.image
+      case "Music & Video" then Icons.volumeUp
+      case "Education" then Icons.info
+      case "Productivity" then Icons.calendarToday
+      case "Social & Internet" then Icons.mail
+      case "Utilities" then Icons.settings
+      case "updates" then Icons.download
+      case "installed" then Icons.gridView
+      case _ then Icons.list
+    end
+  end
+
+  static fn name(tab: string) -> string
+    return match tab
+      case "discover" then "Discover"
+      case "updates" then "Updates"
+      case "installed" then "Installed"
+      case "search" then "Search"
+      case _ then tab
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local store = self.store
+    local stacked = self.stacked
+    local row = fn(tab: string) -> View
+      local trailing: View? = nil
+      if stacked then
+        trailing = Icon(Icons.chevronRight, size: TextRole.Body.size(), color: SystemLook.dimText)
+      end
+      return SourceRow(
+        Sidebar.name(tab),
+        fn()
+          store.choose(tab)
+        end,
+        glyph: Icon(Sidebar.glyph(tab), size: Style.sidebarIcon, color: SystemLook.accent),
+        selected: store.tab == tab and not stacked,
+        trailing: trailing,
+        glyphSize: Style.sidebarIcon,
+        pad: Style.sidebarRowPad,
+        key: tab
+      )
+    end
+    local search = SearchField(
+      value: store.search,
+      onChanged: fn(text: string)
+        store.search = text
+        if String.trim(text) != "" then
+          store.tab = "search"
+          store.appId = ""
+        elseif store.tab == "search" then
+          store.tab = "discover"
+        end
+        store.dirty = true
+      end,
+      width: Style.sidebarWidth - 20.0,
+      key: "search"
+    )
+    local rows: table<View> = {search, Spacer().frame(height: 8.0), row("discover")}
+    Table.insert(rows, Spacer().frame(height: 12.0))
+    Table.insert(rows, Text("Categories").role(TextRole.Footnote).bold().foregroundStyle(SystemLook.dimText)
+      .padding(insets: EdgeInsets.only(left: 8.0, bottom: 2.0)))
+    for category in Catalog.categories do
+      Table.insert(rows, row(category))
+    end
+    Table.insert(rows, Spacer().frame(height: 12.0))
+    Table.insert(rows, row("updates"))
+    Table.insert(rows, row("installed"))
+    if stacked and not TitleStrip.on then
+      Table.insert(rows, Text("App Store").role(TextRole.Title1).bold().foregroundStyle(SystemLook.text)
+        .accessibility(role: AccessRole.Heading, label: "App Store", level: 1)
+        .padding(insets: EdgeInsets.only(left: 8.0, bottom: 10.0)), 1)
+    end
+    local list = VStack(alignment: StackAlignment.Fill, spacing: 2.0, children: rows)
+      .accessibility(role: AccessRole.List, label: "Sidebar")
+    local top = 14.0
+    if not stacked then
+      top += TitleStrip.clearance()
+    end
+    local scroll = ScrollView(child: list.padding(insets: EdgeInsets.only(left: 10.0, right: 10.0, top: top, bottom: 14.0)))
+    if stacked then
+      return scroll.background(SystemLook.sidebar)
+    end
+    return WindowGlass(StripReach(scroll), SystemLook.sidebar)
+  end
+end

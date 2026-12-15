@@ -1,0 +1,169 @@
+-- What a Flathub app may reach outside its sandbox, and how much it
+-- downloads: asked of Flathub (`/api/v2/summary/ID`) as its page opens,
+-- with curl while the app goes on, and kept while App Store runs.
+
+from json import Json, JsonValue
+
+export class AppFacts
+  -- `asking`, `known` or `unknown` (Flathub couldn't be reached).
+  state: string = "asking"
+  -- What it may reach, a line each, in words.
+  reaches: table<string> = {}
+  -- Bytes downloaded, and taken on the disk once installed: 0 unknown.
+  download: integer = 0
+  installed: integer = 0
+end
+
+export class Permissions
+  static api: string = "https://flathub.org/api/v2/summary/"
+  static online: boolean = true
+
+  static local known: table<string, AppFacts> = {}
+  static local asking: table<string, Process> = {}
+  static local got: table<string, table<bytes>> = {}
+
+  -- What is known of app `id`, asked for the first time it is wanted.
+  static fn of(id: string) -> AppFacts
+    local facts: AppFacts? = Permissions.known[id]
+    if facts != nil then
+      return facts!
+    end
+    local fresh = AppFacts()
+    Permissions.known[id] = fresh
+    local process: Process? = nil
+    if Permissions.online then
+      process = Os.spawn("curl", {
+        "--silent", "--fail", "--location", "--max-time", "20",
+        "--user-agent", "Saule-App-Store",
+        Permissions.api .. id,
+      })
+    end
+    if process == nil then
+      fresh.state = "unknown"
+    else
+      Permissions.asking[id] = process!
+      Permissions.got[id] = {}
+    end
+    return fresh
+  end
+
+  -- Whether an answer came since the last poll.
+  static fn poll() -> boolean
+    local came = false
+    for id in Table.keys(Permissions.asking) do
+      local process = Permissions.asking[id]!
+      Table.insert(Permissions.got[id]!, process.read())
+      local ended = process.poll()
+      if ended != nil then
+        Table.insert(Permissions.got[id]!, process.read())
+        local text = Bytes.toString(Bytes.concat(...Permissions.got[id]!)) ?? ""
+        Table.removeKey(Permissions.asking, id)
+        Table.removeKey(Permissions.got, id)
+        local facts = Permissions.known[id]!
+        if ended == 0 then
+          Permissions.read(facts, Json.parseOr(text))
+        else
+          facts.state = "unknown"
+        end
+        came = true
+      end
+    end
+    return came
+  end
+
+  -- Flathub's summary of an app, read into `facts`.
+  static fn read(facts: AppFacts, summary: JsonValue) -> nil
+    if summary.get("metadata").isNull() then
+      facts.state = "unknown"
+      return
+    end
+    facts.state = "known"
+    facts.download = summary.get("download_size").whole()
+    facts.installed = summary.get("installed_size").whole()
+    facts.reaches = Permissions.said(summary.at("metadata.permissions"))
+  end
+
+  -- An app's permissions, in words: what matters to the person first.
+  static fn said(given: JsonValue) -> table<string>
+    local out: table<string> = {}
+    local has = fn(group: string, name: string) -> boolean
+      for each in given.get(group).texts() do
+        if each == name or String.starts(each, name .. ":") then
+          return true
+        end
+      end
+      return false
+    end
+    local add = fn(words: string)
+      if not Table.contains(out, words) then
+        Table.insert(out, words)
+      end
+    end
+    for each in given.get("filesystems").texts() do
+      local readOnly = String.ends(each, ":ro")
+      local place = String.split(each, ":")[1] ?? each
+      local words = match place
+        case "host" then "All files"
+        case "host-os" then "System files"
+        case "host-etc" then "System settings files"
+        case "home" then "Home folder"
+        case "~" then "Home folder"
+        case "xdg-download" then "Downloads folder"
+        case "xdg-documents" then "Documents folder"
+        case "xdg-pictures" then "Pictures folder"
+        case "xdg-music" then "Music folder"
+        case "xdg-videos" then "Videos folder"
+        case "xdg-desktop" then "Desktop folder"
+        case _ then ""
+      end
+      if words == "" and (String.starts(place, "~/") or String.starts(place, "/")) then
+        words = "The folder " .. place
+      end
+      if words != "" then
+        if readOnly then
+          words = words .. " (read only)"
+        end
+        add(words)
+      end
+    end
+    for name in given.get("session-bus").get("talk").texts() do
+      if name == "org.freedesktop.Flatpak" then
+        add("Can run programs outside its sandbox")
+      end
+    end
+    if has("shared", "network") then
+      add("Internet access")
+    end
+    if has("devices", "all") then
+      add("All devices, such as cameras and USB drives")
+    elseif has("devices", "input") then
+      add("Game controllers")
+    end
+    if has("sockets", "pulseaudio") then
+      add("Sound")
+    end
+    if has("sockets", "cups") then
+      add("Printing")
+    end
+    if has("sockets", "ssh-auth") then
+      add("SSH keys")
+    end
+    if has("sockets", "pcsc") then
+      add("Smart cards")
+    end
+    if has("sockets", "x11") and not has("sockets", "wayland") then
+      add("Older display system (X11)")
+    end
+    return out
+  end
+
+  -- `bytes` in words: "35.2 MB".
+  static fn size(bytes: integer) -> string
+    if bytes >= 1000000000 then
+      return String.format("%.1f GB", (bytes as float) / 1000000000.0)
+    elseif bytes >= 1000000 then
+      return String.format("%.1f MB", (bytes as float) / 1000000.0)
+    end
+    return String.format("%d KB", Math.max(1, Math.floor((bytes as float) / 1000.0)))
+  end
+end

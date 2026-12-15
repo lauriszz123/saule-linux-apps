@@ -1,0 +1,82 @@
+-- A page of apps: every app in a category, a list of Flathub's in full
+-- (See All), or what a search found. Only the rows in view are built
+-- (uikit's `LazyGrid`): Games alone has hundreds.
+
+from uikit import *
+from "wmapi" import SystemLook
+from Catalog import CatalogApp
+from DiscoverPage import DiscoverPage
+from Parts import Parts
+from Pictures import Pictures
+from Store import Store
+from Style import Style
+
+export class ListPage
+  static fn title(tab: string, store: Store) -> string
+    return match tab
+      case "list:trending" then "Trending"
+      case "list:new" then "New Apps"
+      case "list:popular" then "Popular"
+      case "search" then "Results for “" .. String.trim(store.search) .. "”"
+      case _ then tab
+    end
+  end
+
+  -- The apps on page `tab`.
+  static fn apps(tab: string, store: Store) -> table<CatalogApp>
+    local catalog = store.catalog
+    if tab == "search" then
+      return catalog.search(store.search)
+    elseif String.starts(tab, "list:") then
+      return catalog.list(String.sub(tab, 6), 250)
+    end
+    return catalog.inCategory(tab)
+  end
+
+  static fn page(store: Store, tab: string, width: float) -> View
+    local title = ListPage.title(tab, store)
+    local head: table<View> = {}
+    if not TitleStrip.on or tab == "search" then
+      Table.insert(head, Parts.title(title))
+    end
+    local missing = DiscoverPage.missing(store)
+    if missing != nil then
+      Table.insert(head, missing!)
+      return VStack(alignment: StackAlignment.Fill, spacing: 12.0, children: head).padding(Style.padding)
+    end
+    local apps = ListPage.apps(tab, store)
+    if #apps == 0 then
+      Table.insert(head, Parts.note("No apps match “" .. String.trim(store.search) .. "”."))
+      return VStack(alignment: StackAlignment.Fill, spacing: 12.0, children: head).padding(Style.padding)
+    end
+    local columns = DiscoverPage.columns(width)
+    local gap = 20.0
+    local cell = Math.max(200.0, (width - Style.padding * 2.0 - gap * ((columns - 1) as float)) / (columns as float))
+    local grid = LazyGrid(
+      count: #apps,
+      cellWidth: (Math.floor(cell) as float),
+      cellHeight: Style.rowHeight,
+      builder: fn(i: integer) -> View
+        return Parts.appRow(store, apps[i]!)
+      end,
+      stamp: fn(i: integer) -> string
+        local app = apps[i]!
+        return app.id .. "|" .. tostring(store.installedFor(app) != nil) .. "|" .. tostring(store.gettingApp(app))
+          .. "|" .. Parts.progressWords(store, app.installedId()) .. "|" .. tostring(Pictures.path(app.icon) != nil)
+      end,
+      spacing: gap,
+      padding: EdgeInsets.only(left: Style.padding, right: Style.padding, bottom: 20.0),
+      key: "list " .. tab
+    )
+    local count = tostring(#apps) .. " apps"
+    if #apps == 1 then
+      count = "1 app"
+    end
+    Table.insert(head, Text(count).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText))
+    return VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+      VStack(alignment: StackAlignment.Fill, spacing: 4.0, children: head)
+        .padding(insets: EdgeInsets.only(left: Style.padding, right: Style.padding, top: Style.padding, bottom: 8.0))
+      grid.expanded()
+    end
+  end
+end

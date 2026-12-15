@@ -1,8 +1,10 @@
 from "wmapi" import MachineInfo, WmSettings
+from json import Json
 from Catalog import Catalog
+from Parts import Parts
+from Permissions import AppFacts, Permissions
 from Store import Store
-from StoreView import StoreView
-from support.Service import app, machine, service
+from support.Service import app, catalog, job, machine, service
 
 describe "The store" do
   test "knows what is installed, by package" do
@@ -30,7 +32,7 @@ describe "The store" do
     expect(Mock.calls(wm, "openApp")).toEqual({{"gimp.desktop"}})
     store.remove("deb:gimp")
     expect(Mock.calls(wm, "removeApp")).toEqual({{"deb:gimp"}})
-    expect(store.machine.appsState).toBe("removing")
+    expect(store.working("deb:gimp")).toBeTrue()
   end
 
   test "installs a file with the password typed, then forgets it" do
@@ -79,26 +81,155 @@ describe "The store" do
 end
 
 describe "The catalog" do
-  test "has every offer on a shelf it shows, and each package once" do
-    local seen: table<string, boolean> = {}
-    for offer in Catalog.offers() do
-      expect(Catalog.shelves).toContain(offer.shelf)
-      expect(seen[offer.package] ?? false).toBeFalse()
-      seen[offer.package] = true
-    end
+  before do
+    catalog()
   end
 
-  test "is searched by name, what it is, shelf and package" do
-    local gimp = Catalog.offers()[8]!
-    expect(gimp.package).toBe("gimp")
-    expect(StoreView.matches(gimp, "")).toBeTrue()
-    expect(StoreView.matches(gimp, "image ED")).toBeTrue()
-    expect(StoreView.matches(gimp, "photo")).toBeTrue()
-    expect(StoreView.matches(gimp, "chess")).toBeFalse()
+  test "reads every app, most installed first, by category" do
+    local apps = Catalog()
+    expect(#apps.apps).toBe(21)
+    expect(apps.apps[1]!.name).toBe("GNU Image Manipulation Program")
+    expect(apps.apps[1]!.verified).toBeTrue()
+    expect(apps.apps[1]!.installs).toBe(900000)
+    expect(apps.app("gparted")?.prefer).toBe("deb")
+    local games = apps.inCategory("Games")
+    expect(games[1]!.name).toBe("Steam")
+    expect(#games).toBe(4)
+    expect(apps.state).toBe("idle")
+    expect(apps.updated).toBe(1796834552)
+  end
+
+  test "lists Flathub's lists, and the most installed without one" do
+    local apps = Catalog()
+    expect(apps.list("trending", 2)[2]!.id).toBe("org.blender.Blender")
+    expect(#apps.list("popular", 3)).toBe(3)
+    expect(#apps.list("nothing", 3)).toBe(0)
+  end
+
+  test "finds apps by name first, then by what they are" do
+    local apps = Catalog()
+    local found = apps.search("CHESS")
+    expect(found[1]!.id).toBe("org.gnome.Chess")
+    local image = apps.search("image")
+    expect(image[1]!.id).toBe("org.gimp.GIMP")
+    expect(#apps.search("zzzz")).toBe(0)
+    expect(#apps.search("  ")).toBe(0)
+  end
+
+  test "reads an app's page" do
+    local page = Catalog().details("org.gimp.GIMP")
+    expect(page.license).toBe("GPL-3.0+ AND LGPL-3.0+")
+    expect(#page.screenshots > 0).toBeTrue()
+    expect(String.starts(page.screenshots[1]!, "https://")).toBeTrue()
+    expect(#page.paragraphs > 0).toBeTrue()
+    expect(#Catalog().details("../apps").paragraphs).toBe(0)
+  end
+
+  test "says when apps can't be installed, or the catalog failed" do
+    catalog("unavailable")
+    expect(Catalog().unavailable()).toBeTrue()
+    catalog("failed Unable to reach the App Store.")
+    expect(Catalog().failure()).toBe("Unable to reach the App Store.")
+  end
+
+  test "reads whole numbers" do
+    expect(Catalog.whole("1796834552")).toBe(1796834552)
+    expect(Catalog.whole("12x")).toBe(12)
+    expect(Catalog.whole("")).toBe(0)
+  end
+end
+
+describe "Getting an app" do
+  before do
+    catalog()
+  end
+
+  test "asks the system for it by its id, and knows it once installed" do
+    local wm = service()
+    local store = Store("", wm)
+    local chess = store.catalog.app("org.gnome.Chess")!
+    store.get(chess)
+    expect(Mock.calls(wm, "getApp")).toEqual({{"org.gnome.Chess"}})
+    expect(store.gettingApp(chess)).toBeTrue()
+    Mock.stub(wm, "machine", machine({app("flatpak:org.gnome.Chess", "Chess", "org.gnome.Chess.desktop")}))
+    store.refresh()
+    expect(store.gettingApp(chess)).toBeFalse()
+    expect(store.installedFor(chess)?.entry).toBe("org.gnome.Chess.desktop")
+  end
+
+  test "gets as many apps as are asked for, each going on its own" do
+    local wm = service()
+    local store = Store("", wm)
+    local chess = store.catalog.app("org.gnome.Chess")!
+    local vlc = store.catalog.app("org.videolan.VLC")!
+    store.get(chess)
+    store.get(vlc)
+    expect(Mock.calls(wm, "getApp")).toEqual({{"org.gnome.Chess"}, {"org.videolan.VLC"}})
+    expect(store.jobFor(chess)?.phase).toBe("waiting")
+    Mock.stub(wm, "machine", machine({}, {job("flatpak:org.gnome.Chess", "downloading", 42), job("flatpak:org.videolan.VLC", "waiting")}))
+    store.refresh()
+    expect(store.jobFor(chess)?.percent).toBe(42)
+    expect(store.jobFor(vlc)?.phase).toBe("waiting")
+    expect(#store.machine.appsJobs).toBe(2)
+  end
+
+  test "keeps showing what was asked until the system says how it goes" do
+    local wm = service()
+    local store = Store("", wm)
+    local chess = store.catalog.app("org.gnome.Chess")!
+    store.get(chess)
+    store.refresh()
+    expect(store.gettingApp(chess)).toBeTrue()
+    Mock.stub(wm, "machine", machine({}, {job("flatpak:org.gnome.Chess", "installing", 100)}))
+    store.refresh()
+    expect(store.jobFor(chess)?.phase).toBe("installing")
+    Mock.stub(wm, "machine", machine())
+    store.refresh()
+    expect(store.gettingApp(chess)).toBeFalse()
+  end
+
+  test "says what a job is doing" do
+    expect(Parts.jobWords(job("x", "downloading", 42))).toBe("Downloading… 42%")
+    expect(Parts.jobWords(job("x", "downloading", 0))).toBe("Downloading…")
+    expect(Parts.jobWords(job("x", "installing", 100))).toBe("Installing…")
+    expect(Parts.jobWords(job("x", "waiting"))).toBe("Waiting…")
+    expect(Parts.fraction(job("x", "downloading", 25))).toBe(0.25)
+    expect(Parts.fraction(job("x", "waiting"))).toBe(-1.0)
+  end
+
+  test "knows an app installed from Ubuntu as the same app" do
+    local store = Store("", service({app("deb:gimp", "GIMP", "gimp.desktop")}))
+    expect(store.installedFor(store.catalog.app("org.gimp.GIMP")!)?.name).toBe("GIMP")
+    expect(store.installedFor(store.catalog.app("org.videolan.VLC")!)).toBeNil()
   end
 
   test "says where an installed app came from" do
-    expect(StoreView.kind(app("appimage:/x/Tool.AppImage", "Tool", "t"))).toBe("AppImage")
-    expect(StoreView.kind(app("deb:vlc", "VLC", "v"))).toBe("Ubuntu package")
+    expect(Parts.kind(app("appimage:/x/Tool.AppImage", "Tool", "t"))).toBe("AppImage")
+    expect(Parts.kind(app("deb:vlc", "VLC", "v"))).toBe("Ubuntu")
+    expect(Parts.kind(app("flatpak:org.videolan.VLC", "VLC", "v"))).toBe("Flathub")
+  end
+end
+
+describe "Permissions" do
+  test "are said in words, what matters most first" do
+    local summary = Json.parse('{"download_size": 35200000, "installed_size": 120000000, "metadata": {"permissions": {"shared": ["network", "ipc"], "sockets": ["wayland", "pulseaudio", "fallback-x11"], "devices": ["dri"], "filesystems": ["xdg-download:ro", "home"], "session-bus": {"talk": ["org.freedesktop.Flatpak"]}}}}')
+    local facts = AppFacts()
+    Permissions.read(facts, summary)
+    expect(facts.state).toBe("known")
+    expect(facts.reaches).toEqual({
+      "Downloads folder (read only)",
+      "Home folder",
+      "Can run programs outside its sandbox",
+      "Internet access",
+      "Sound",
+    })
+    expect(Permissions.size(facts.installed)).toBe("120.0 MB")
+    expect(Permissions.size(1500)).toBe("1 KB")
+  end
+
+  test "are unknown where Flathub didn't say" do
+    local facts = AppFacts()
+    Permissions.read(facts, Json.parseOr("nope"))
+    expect(facts.state).toBe("unknown")
   end
 end

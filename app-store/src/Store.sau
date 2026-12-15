@@ -1,12 +1,18 @@
--- What App Store knows and does: the apps installed and how installing
--- or removing one goes, asked of the window manager (`MachineInfo`)
--- every `every` seconds; and what was asked here, sent to it.
+-- What App Store knows and does: the apps there are to get (`Catalog`),
+-- the apps installed and those being installed or removed (as many at
+-- once as were asked for, each a job: `AppJob`), asked of the window
+-- manager (`MachineInfo`) every `every` seconds; what is shown (the
+-- page, the app open over it); and what was asked here, sent to it.
+--
+-- What was asked is shown at once, as waiting, until the system says
+-- how it goes (`waiting`).
 --
 -- With no window manager to ask (App Store run on its own) nothing is
 -- installed and nothing can be.
 
-from "wmapi" import InstalledApp, MachineInfo, WmService, WmSettings
+from "wmapi" import AppJob, InstalledApp, MachineInfo, WmService, WmSettings
 from log import Logger
+from Catalog import Catalog, CatalogApp
 
 export class Store
   static local log: Logger = Logger("app-store")
@@ -14,8 +20,16 @@ export class Store
   static every: float = 1.0
 
   machine: MachineInfo
-  -- Which list is shown: "discover" or "installed".
+  catalog: Catalog
+  -- The page shown: `discover`, a category's name, `search`, `updates`
+  -- or `installed`.
   tab: string = "discover"
+  -- The app whose page is open over it, or "".
+  appId: string = ""
+  -- Narrow, the sidebar is shown on its own, not a page pushed over it.
+  listing: boolean = true
+  -- How wide the window is, as last laid out: 0 before it was.
+  width: float = 0.0
   -- What is searched for, as typed.
   search: string = ""
   -- A file to install (a `.deb` or AppImage), as App Store was opened
@@ -32,6 +46,16 @@ export class Store
 
   local wm: WmSettings?
   local warned: boolean
+  -- What was asked here and not yet heard of from the system, each with
+  -- when it was asked: shown as its job meanwhile, for `patience`
+  -- seconds at most.
+  local waiting: table<AppJob> = {}
+  local askedAt: table<string, integer> = {}
+  -- How many apps there were, and what had gone wrong last, as each was
+  -- asked: an app more, or another failure, is its answer.
+  local countAt: table<string, integer> = {}
+  local failedAt: table<string, string> = {}
+  static patience: integer = 15
 
   -- What is asked in place of the window manager's service: a test's
   -- stand-in, or nil for the real one.
@@ -39,6 +63,7 @@ export class Store
 
   fn init(file: string, service: WmSettings? = nil)
     self.machine = MachineInfo()
+    self.catalog = Catalog()
     self.file = file
     self.wm = nil
     self.warned = false
@@ -55,6 +80,7 @@ export class Store
       end
       self.machine = self.wm!.machine()
       self.warned = false
+      self.keepWaiting()
     catch e: Error
       self.wm = nil
       if not self.warned then
@@ -64,19 +90,85 @@ export class Store
     end
   end
 
+  -- What was asked and not yet heard of, put with the system's jobs;
+  -- once the system has it, or has given up on it, it is the system's.
+  local fn keepWaiting() -> nil
+    local still: table<AppJob> = {}
+    local now = Os.time()
+    for job in self.waiting do
+      local heard = false
+      for each in self.machine.appsJobs do
+        if each.id == job.id then
+          heard = true
+        end
+      end
+      for app in self.machine.installedApps do
+        if app.id == job.id and job.phase != "removing" then
+          heard = true
+        end
+      end
+      -- A file's app has an id of its own: there being one more app is
+      -- its being installed.
+      if String.starts(job.id, "file:") and #self.machine.installedApps != (self.countAt[job.id] ?? -1) then
+        heard = true
+      end
+      if self.machine.appsState == "failed" and self.machine.appsDetail != (self.failedAt[job.id] ?? "") then
+        heard = true
+      end
+      local at = self.askedAt[job.id] ?? 0
+      if not heard and now - at < Store.patience then
+        Table.insert(still, job)
+        Table.insert(self.machine.appsJobs, job)
+      end
+    end
+    self.waiting = still
+  end
+
+  -- Shown at once as asked, until the system says how it goes.
+  local fn wait(id: string, phase: string) -> nil
+    local job = AppJob()
+    job.id = id
+    job.phase = phase
+    Table.insert(self.waiting, job)
+    self.askedAt[id] = Os.time()
+    self.countAt[id] = #self.machine.installedApps
+    self.failedAt[id] = ""
+    if self.machine.appsState == "failed" then
+      self.failedAt[id] = self.machine.appsDetail
+    end
+    Table.insert(self.machine.appsJobs, job)
+    if self.machine.appsState == "failed" then
+      self.machine.appsState = "idle"
+      self.machine.appsDetail = ""
+    end
+  end
+
   -- What `refresh` found, as words: built again only when it changes.
   fn said() -> string
     local parts: table<string> = {self.machine.appsState, self.machine.appsDetail}
-    Table.insert(parts, tostring(self.machine.appsStep) .. "/" .. tostring(self.machine.appsSteps))
+    for job in self.machine.appsJobs do
+      Table.insert(parts, job.id .. ":" .. job.phase .. ":" .. tostring(job.percent))
+    end
     for app in self.machine.installedApps do
       Table.insert(parts, app.id .. "=" .. app.entry)
     end
     return String.join("\n", parts)
   end
 
+  -- Something is being installed or removed.
   fn busy() -> boolean
-    local state = self.machine.appsState
-    return state == "installing" or state == "removing"
+    return #self.machine.appsJobs > 0
+  end
+
+  -- The job for `id` (`flatpak:ID`, `deb:PACKAGE`, `file:PATH`), if there
+  -- is one.
+  fn job(id: string) -> AppJob?
+    for each in self.machine.appsJobs do
+      if each.id == id then
+        return each
+      end
+    end
+    return nil
   end
 
   -- The app installed from `package`, if it is.
@@ -89,17 +181,74 @@ export class Store
     return nil
   end
 
+  -- The app from the catalog, as it is installed, if it is: from Flathub
+  -- or from Ubuntu, whichever this computer installed it from.
+  fn installedFor(app: CatalogApp) -> InstalledApp?
+    for each in self.machine.installedApps do
+      if each.id == "flatpak:" .. app.id or (app.deb != "" and each.id == "deb:" .. app.deb) then
+        return each
+      end
+    end
+    return nil
+  end
+
+  -- The job of the app from the catalog being installed, if it is.
+  fn jobFor(app: CatalogApp) -> AppJob?
+    local found = self.job("flatpak:" .. app.id)
+    if found == nil and app.deb != "" then
+      found = self.job("deb:" .. app.deb)
+    end
+    if found != nil and found!.phase == "removing" then
+      return nil
+    end
+    return found
+  end
+
+  fn gettingApp(app: CatalogApp) -> boolean
+    return self.jobFor(app) != nil
+  end
+
+  -- The app from the catalog installed, as the system installs it on
+  -- this computer.
+  fn get(app: CatalogApp) -> nil
+    local id = app.id
+    self.asked = id
+    self.wait(app.installedId(), "waiting")
+    self.send(fn(wm: WmSettings)
+      wm.getApp(id)
+    end)
+  end
+
+  -- The catalog made again now: it is, once a day, by itself.
+  fn refreshCatalog() -> nil
+    self.catalog.state = "refreshing"
+    self.send(fn(wm: WmSettings)
+      wm.refreshStore()
+    end)
+  end
+
+  -- An app's page opened over the page shown, or closed ("").
+  fn show(id: string) -> nil
+    self.appId = id
+    self.dirty = true
+  end
+
+  -- A page chosen in the sidebar: no app's page over it.
+  fn choose(tab: string) -> nil
+    self.tab = tab
+    self.appId = ""
+    self.listing = false
+    self.dirty = true
+  end
+
   -- Being installed or removed now: the id it goes by.
   fn working(id: string) -> boolean
-    return self.busy() and self.machine.appsDetail == id
+    return self.job(id) != nil
   end
 
   fn install(package: string) -> nil
     self.asked = package
-    self.machine.appsState = "installing"
-    self.machine.appsDetail = "deb:" .. package
-    self.machine.appsStep = 0
-    self.machine.appsSteps = 0
+    self.wait("deb:" .. package, "waiting")
     self.send(fn(wm: WmSettings)
       wm.installApp(package)
     end)
@@ -114,16 +263,14 @@ export class Store
     self.password = ""
     self.asked = path
     self.fileAsked = true
-    self.machine.appsState = "installing"
-    self.machine.appsDetail = "file:" .. path
+    self.wait("file:" .. path, "installing")
     self.send(fn(wm: WmSettings)
       wm.installAppFile(path, password)
     end)
   end
 
   fn remove(id: string) -> nil
-    self.machine.appsState = "removing"
-    self.machine.appsDetail = id
+    self.wait(id, "removing")
     self.send(fn(wm: WmSettings)
       wm.removeApp(id)
     end)
@@ -145,6 +292,9 @@ export class Store
       ask(self.wm!)
     catch e: Error
       self.wm = nil
+      -- Nothing asked is coming.
+      self.machine.appsJobs = {}
+      self.waiting = {}
       self.machine.appsState = "failed"
       self.machine.appsDetail = "App Store couldn't reach the system."
       Store.log.warn("could not ask", {reason: e})

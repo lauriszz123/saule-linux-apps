@@ -1,0 +1,134 @@
+-- The pages about the apps this computer has: Updates (they update by
+-- themselves, in the background; the ones that did, newest first) and
+-- Installed (each with Open and Delete).
+
+from uikit import *
+from "wmapi" import InstalledApp, SystemLook
+from Catalog import Catalog, CatalogApp
+from Parts import Parts
+from Store import Store
+from Style import Style
+
+export class MinePages
+  -- The catalog's app an installed app is, if it is one.
+  static fn listed(store: Store, app: InstalledApp) -> CatalogApp?
+    if String.starts(app.id, "flatpak:") then
+      return store.catalog.app(String.sub(app.id, 9))
+    end
+    if String.starts(app.id, "deb:") then
+      local package = String.sub(app.id, 5)
+      for each in store.catalog.apps do
+        if each.deb == package then
+          return each
+        end
+      end
+    end
+    return nil
+  end
+
+  -- An installed app: its icon (the catalog's, if it is there), name,
+  -- a word under it, and what can be done.
+  static fn row(store: Store, app: InstalledApp, under: string, control: View) -> View
+    local listed = MinePages.listed(store, app)
+    local icon: View? = nil
+    if listed != nil then
+      icon = Parts.icon(listed!, Style.icon)
+    else
+      icon = Parts.tile(app.name, Style.icon)
+    end
+    local words = VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
+      Text(app.name).role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(1).accessibilityHidden()
+      Text(under).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(1).accessibilityHidden()
+    end.accessibility(role: AccessRole.Text, label: app.name, value: under)
+    local row: View = HStack(alignment: StackAlignment.Center, spacing: 12.0, key: app.id) do
+      show(icon!)
+      words.expanded()
+      show(control)
+    end
+    if listed != nil then
+      local id = listed!.id
+      row = GestureArea(child: row, onTap: fn()
+        store.show(id)
+      end)
+    end
+    return row.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0)).frame(minHeight: Style.rowHeight)
+  end
+
+  static fn installed(store: Store) -> View
+    local items: table<View> = {}
+    if not TitleStrip.on then
+      Table.insert(items, Parts.title("Installed"))
+    end
+    local rows: table<View> = {}
+    for app in store.machine.installedApps do
+      local each = app
+      local control: View? = nil
+      if store.working(each.id) then
+        control = Parts.progress(store, each.id)
+      else
+        control = HStack(spacing: 8.0, sizing: StackSize.Fit) do
+          Parts.pill("Open", fn()
+            store.open(each)
+          end)
+          Parts.pill("Delete", fn()
+            store.remove(each.id)
+          end, false, SystemLook.danger)
+        end
+      end
+      Table.insert(rows, MinePages.row(store, each, Parts.kind(each), control!))
+    end
+    if #rows == 0 then
+      Table.insert(items, Parts.note("No apps installed yet. Apps from the App Store, and .deb and AppImage files opened in Files, appear here."))
+    else
+      Table.insert(items, Group("", rows, indent: 14.0 + Style.icon + 12.0))
+    end
+    return MinePages.column(items)
+  end
+
+  static fn updates(store: Store) -> View
+    local items: table<View> = {}
+    if not TitleStrip.on then
+      Table.insert(items, Parts.title("Updates"))
+    end
+    Table.insert(items, Parts.note("Apps update automatically in the background while the computer is plugged in."))
+    local rows: table<View> = {}
+    local now = Os.time()
+    for each in store.catalog.updates() do
+      local id = each[1]!
+      local at = Catalog.whole(each[2]!)
+      for app in store.machine.installedApps do
+        if app.id == id then
+          local open = app
+          Table.insert(rows, MinePages.row(store, app, MinePages.said(at, now), Parts.pill("Open", fn()
+            store.open(open)
+          end)))
+        end
+      end
+    end
+    if #rows > 0 then
+      Table.insert(items, Group("Recently Updated", rows, prominent: true, indent: 14.0 + Style.icon + 12.0))
+    else
+      Table.insert(items, Parts.note("No apps have been updated yet."))
+    end
+    return MinePages.column(items)
+  end
+
+  -- When an app was updated, in words: "Today", "Yesterday", "3 Days
+  -- Ago", or its date.
+  static fn said(at: integer, now: integer) -> string
+    local days = Math.floor(((now - at) as float) / 86400.0)
+    if days <= 0 then
+      return "Updated Today"
+    elseif days == 1 then
+      return "Updated Yesterday"
+    elseif days < 7 then
+      return "Updated " .. tostring(days) .. " Days Ago"
+    end
+    return "Updated " .. Os.date("%-d %B %Y", at)
+  end
+
+  static fn column(items: table<View>) -> View
+    local column = VStack(alignment: StackAlignment.Fill, spacing: 18.0, children: items)
+    return ScrollView(child: column.padding(Style.padding))
+  end
+end
