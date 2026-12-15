@@ -1,0 +1,174 @@
+from json import Json
+from Catalog import Catalog
+from MinePages import MinePages
+from Permissions import AppFacts, Permissions
+from Pictures import Pictures
+from support.Service import catalog
+
+-- A catalog folder of the test's own, with `apps` as given.
+local fn folderWith(apps: string, lists: string = "") -> string
+  local folder = Os.tmpname()
+  Os.remove(folder)
+  Os.mkdir(folder .. "/details", true)
+  local file = Io.open(folder .. "/apps", IoMode.Write)!
+  file.write(apps)
+  file.close()
+  local more = Io.open(folder .. "/lists", IoMode.Write)!
+  more.write(lists)
+  more.close()
+  return folder
+end
+
+describe "Searching" do
+  before do
+    catalog()
+  end
+
+  test "finds an app by every word, in any order" do
+    local apps = Catalog()
+    expect(apps.search("image manipulation")[1]!.id).toBe("org.gimp.GIMP")
+    expect(apps.search("manipulation   image")[1]!.id).toBe("org.gimp.GIMP")
+    expect(#apps.search("image zzzz")).toBe(0)
+  end
+
+  test "puts a name that starts with it first" do
+    local found = Catalog().search("vlc")
+    expect(found[1]!.id).toBe("org.videolan.VLC")
+    local editors = Catalog().search("editor")
+    expect(editors[1]!.name).toBe("010 Editor")
+  end
+
+  test "takes what is typed as it is, signs too" do
+    local apps = Catalog()
+    expect(#apps.search("c++")).toBe(0)
+    expect(#apps.search("(")).toBe(0)
+    expect(#apps.search("%")).toBe(0)
+    expect(#apps.search("0 a.d.")).toBe(1)
+  end
+
+  test "gives no more than asked" do
+    expect(#Catalog().search("e", 3)).toBe(3)
+  end
+end
+
+describe "The catalog's files" do
+  after do
+    catalog()
+  end
+
+  test "are read only with the header they are made with" do
+    Catalog.folder = folderWith("SAULE-STORE 2\nx\tX\n")
+    expect(#Catalog().apps).toBe(0)
+    Catalog.folder = folderWith("")
+    expect(#Catalog().apps).toBe(0)
+  end
+
+  test "pass over lines without an id or a name, and fill in the rest" do
+    Catalog.folder = folderWith("SAULE-STORE 1\n\tNo id\n\nnoname\t\nshort\tShort\n")
+    local apps = Catalog()
+    expect(#apps.apps).toBe(1)
+    local short = apps.app("short")!
+    expect(short.category).toBe("Utilities")
+    expect(short.prefer).toBe("flatpak")
+    expect(short.installedId()).toBe("flatpak:short")
+    expect(short.verified).toBeFalse()
+    expect(apps.inCategory("Utilities")[1]!.id).toBe("short")
+    expect(#apps.inCategory("Nowhere")).toBe(0)
+  end
+
+  test "list only the apps there are" do
+    Catalog.folder = folderWith("SAULE-STORE 1\na\tA\nb\tB\n", "trending gone a gone b\nnew\n")
+    local apps = Catalog()
+    local trending = apps.list("trending", 10)
+    expect(#trending).toBe(2)
+    expect(trending[1]!.id).toBe("a")
+    expect(#apps.list("trending", 1)).toBe(1)
+    expect(#apps.list("new", 5)).toBe(0)
+  end
+
+  test "are read again once made again" do
+    local folder = folderWith("SAULE-STORE 1\na\tA\n")
+    Catalog.folder = folder
+    local apps = Catalog()
+    expect(apps.load()).toBeFalse()
+    local file = Io.open(folder .. "/apps", IoMode.Write)!
+    file.write("SAULE-STORE 1\na\tA\nb\tB\n")
+    file.close()
+    local status = Io.open(Catalog.statusFile, IoMode.Write)!
+    status.write("state idle\nupdated 1796900000\n")
+    status.close()
+    expect(apps.load()).toBeTrue()
+    expect(#apps.apps).toBe(2)
+  end
+
+  test "keep an app's page within its folder" do
+    catalog()
+    local apps = Catalog()
+    expect(#apps.details("../../etc/passwd").paragraphs).toBe(0)
+    expect(#apps.details(".hidden").paragraphs).toBe(0)
+    expect(apps.details("nothing.here").license).toBe("")
+  end
+
+  test "say the catalog is being made the first time" do
+    Catalog.folder = folderWith("")
+    catalog("refreshing")
+    Catalog.folder = folderWith("")
+    expect(Catalog().coming()).toBeTrue()
+    catalog("refreshing")
+    expect(Catalog().coming()).toBeFalse()
+  end
+end
+
+describe "When an app was updated" do
+  test "is said in words" do
+    local now = 1796900000
+    expect(MinePages.said(now - 60, now)).toBe("Updated Today")
+    expect(MinePages.said(now - 86400 - 60, now)).toBe("Updated Yesterday")
+    expect(MinePages.said(now - 3 * 86400, now)).toBe("Updated 3 Days Ago")
+    expect(String.starts(MinePages.said(now - 30 * 86400, now), "Updated ")).toBeTrue()
+    expect(String.contains(MinePages.said(now - 30 * 86400, now), "2026")).toBeTrue()
+    -- A clock set back: not "-1 Days Ago".
+    expect(MinePages.said(now + 3600, now)).toBe("Updated Today")
+  end
+end
+
+describe "Pictures" do
+  before do
+    catalog()
+  end
+
+  test "are the computer's own, or kept from an https address" do
+    expect(Pictures.path("file:/usr/share/icons/x.png")).toBe("/usr/share/icons/x.png")
+    expect(Pictures.path("")).toBeNil()
+    expect(Pictures.path("http://example.com/a.png")).toBeNil()
+    expect(Pictures.path("https://nowhere.invalid/not-kept.png")).toBeNil()
+  end
+
+  test "are kept under names of their address alone" do
+    local name = Pictures.file("https://dl.flathub.org/media/org/gimp/icon.png")
+    expect(String.starts(name, Pictures.folder .. "/")).toBeTrue()
+    expect(String.contains(String.sub(name, String.len(Pictures.folder) + 2), "/")).toBeFalse()
+    local long = Pictures.file("https://x/" .. String.rep("a", 400))
+    expect(String.len(long) - String.len(Pictures.folder) < 200).toBeTrue()
+  end
+end
+
+describe "Permissions, further" do
+  test "name a folder within one of the person's by that folder" do
+    local facts = AppFacts()
+    Permissions.read(facts, Json.parse('{"metadata": {"permissions": {"filesystems": ["xdg-download/Torrents", "xdg-music:ro", "/media", "host"]}}}'))
+    expect(facts.reaches).toEqual({"Downloads folder", "Music folder (read only)", "The folder /media", "All files"})
+  end
+
+  test "say devices and old display systems" do
+    local facts = AppFacts()
+    Permissions.read(facts, Json.parse('{"metadata": {"permissions": {"devices": ["all"], "sockets": ["x11", "cups"]}}}'))
+    expect(facts.reaches).toEqual({"All devices, such as cameras and USB drives", "Printing", "Older display system (X11)"})
+  end
+
+  test "size in words" do
+    expect(Permissions.size(2500000000)).toBe("2.5 GB")
+    expect(Permissions.size(35200000)).toBe("35.2 MB")
+    expect(Permissions.size(999999)).toBe("999 KB")
+  end
+end

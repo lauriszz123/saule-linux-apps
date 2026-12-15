@@ -1,0 +1,114 @@
+from "wmapi" import MachineInfo
+from Parts import Parts
+from Store import Store
+from support.Service import app, catalog, job, machine, service
+
+describe "Apps being got" do
+  before do
+    catalog()
+  end
+
+  after do
+    Store.patience = 15
+  end
+
+  test "are given up on when the system never says it has them" do
+    local wm = service()
+    local store = Store("", wm)
+    local chess = store.catalog.app("org.gnome.Chess")!
+    store.get(chess)
+    expect(store.gettingApp(chess)).toBeTrue()
+    Store.patience = 0
+    store.refresh()
+    expect(store.gettingApp(chess)).toBeFalse()
+  end
+
+  test "an app from Ubuntu is got as its package" do
+    local wm = service()
+    local store = Store("", wm)
+    local gparted = store.catalog.app("gparted")!
+    store.get(gparted)
+    expect(Mock.calls(wm, "getApp")).toEqual({{"gparted"}})
+    expect(store.working("deb:gparted")).toBeTrue()
+    Mock.stub(wm, "machine", machine({app("deb:gparted", "GParted", "gparted.desktop")}))
+    store.refresh()
+    expect(store.gettingApp(gparted)).toBeFalse()
+    expect(store.installedFor(gparted)?.entry).toBe("gparted.desktop")
+  end
+
+  test "being deleted is not being got" do
+    local wm = service()
+    local store = Store("", wm)
+    local vlc = store.catalog.app("org.videolan.VLC")!
+    Mock.stub(wm, "machine", machine({app("flatpak:org.videolan.VLC", "VLC", "vlc.desktop")}, {job("flatpak:org.videolan.VLC", "removing")}))
+    store.refresh()
+    expect(store.jobFor(vlc)).toBeNil()
+    expect(store.working("flatpak:org.videolan.VLC")).toBeTrue()
+    expect(Parts.progressWords(store, "flatpak:org.videolan.VLC")).toBe("Deleting…")
+  end
+
+  test "a failure goes once something else is asked, and can be put away" do
+    local wm = service()
+    local failed = machine()
+    failed.appsState = "failed"
+    failed.appsDetail = "“Steam” couldn't be installed."
+    Mock.stub(wm, "machine", failed)
+    local store = Store("", wm)
+    expect(store.failure()).toBe("“Steam” couldn't be installed.")
+    store.dismiss()
+    expect(store.failure()).toBe("")
+    store.refresh()
+    expect(store.failure()).toBe("")
+    -- Another failure is said.
+    local again = machine()
+    again.appsState = "failed"
+    again.appsDetail = "“VLC” couldn't be installed."
+    Mock.stub(wm, "machine", again)
+    store.refresh()
+    expect(store.failure()).toBe("“VLC” couldn't be installed.")
+    -- Asked again: gone at once, not after the system's next word.
+    store.get(store.catalog.app("com.valvesoftware.Steam")!)
+    expect(store.failure()).toBe("")
+  end
+
+  test "a failure heard while it waits ends the wait" do
+    local wm = service()
+    local store = Store("", wm)
+    local steam = store.catalog.app("com.valvesoftware.Steam")!
+    store.get(steam)
+    local failed = machine()
+    failed.appsState = "failed"
+    failed.appsDetail = "“Steam” couldn't be installed. Unable to reach Flathub."
+    Mock.stub(wm, "machine", failed)
+    store.refresh()
+    expect(store.gettingApp(steam)).toBeFalse()
+  end
+
+  test "an app is deleted only once asked twice" do
+    local wm = service({app("flatpak:org.videolan.VLC", "VLC", "vlc.desktop")})
+    local store = Store("", wm)
+    store.askRemove("flatpak:org.videolan.VLC")
+    expect(store.deleting).toBe("flatpak:org.videolan.VLC")
+    expect(#Mock.calls(wm, "removeApp")).toBe(0)
+    store.remove("flatpak:org.videolan.VLC")
+    expect(store.deleting).toBe("")
+    expect(Mock.calls(wm, "removeApp")).toEqual({{"flatpak:org.videolan.VLC"}})
+  end
+
+  test "a file's app is known installed by there being one more app" do
+    local wm = service()
+    local store = Store("/home/me/Downloads/tool.AppImage", wm)
+    store.installFile()
+    expect(store.working("file:/home/me/Downloads/tool.AppImage")).toBeTrue()
+    Mock.stub(wm, "machine", machine({app("appimage:tool", "Tool", "tool.desktop")}))
+    store.refresh()
+    expect(store.working("file:/home/me/Downloads/tool.AppImage")).toBeFalse()
+  end
+
+  test "say how far they are" do
+    expect(Parts.jobWords(job("x", "removing"))).toBe("Deleting…")
+    expect(Parts.phaseWord(job("x", "odd"))).toBe("Waiting")
+    expect(Parts.fraction(job("x", "installing", 100))).toBe(1.0)
+    expect(Parts.fraction(job("x", "removing", 50))).toBe(-1.0)
+  end
+end

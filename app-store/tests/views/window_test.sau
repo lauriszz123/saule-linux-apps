@@ -76,13 +76,63 @@ describe "The window" do
     expect(#t!.findAll(nil, AccessRole.ProgressBar)).toBe(3)
   end
 
-  test "says what went wrong, over the page" do
+  test "says what went wrong, over the page, until put away" do
     local failed = machine()
     failed.appsState = "failed"
-    failed.appsDetail = "Unable to reach Flathub. Check the internet connection."
+    failed.appsDetail = "“Steam” couldn't be installed. Unable to reach Flathub. Check the internet connection."
     Mock.stub(wm!, "machine", failed)
     open("")
-    expect(t!.has("Unable to reach Flathub. Check the internet connection.")).toBeTrue()
+    expect(t!.has("“Steam” couldn't be installed. Unable to reach Flathub. Check the internet connection.")).toBeTrue()
+    t!.snapshot("failure", tolerance: 8)
+    t!.tap("OK", AccessRole.Button)
+    t!.wait(1.1)
+    expect(t!.has("“Steam” couldn't be installed. Unable to reach Flathub. Check the internet connection.")).toBeFalse()
+  end
+
+  test "gets an app from Ubuntu, and shows it installed" do
+    open("")
+    t!.tap("Utilities")
+    t!.moving = true
+    t!.tap("Get GParted Partition Editor", AccessRole.Button)
+    expect(Mock.calls(wm!, "getApp")).toEqual({{"gparted"}})
+    expect(t!.has("Waiting GParted Partition Editor", AccessRole.ProgressBar)).toBeTrue()
+    Mock.stub(wm!, "machine", machine({}, {job("deb:gparted", "downloading", 10)}))
+    t!.wait(1.1)
+    expect(t!.find("GParted Partition Editor", AccessRole.Button).semantics.value).toBe("Downloading… 10%")
+    Mock.stub(wm!, "machine", machine({app("deb:gparted", "GParted", "gparted.desktop")}))
+    t!.wait(1.1)
+    t!.moving = false
+    t!.settle()
+    expect(t!.has("Open GParted Partition Editor", AccessRole.Button)).toBeTrue()
+  end
+
+  test "gets an app from its page, saying how it goes there" do
+    open("")
+    t!.tap("Games")
+    t!.tap("Steam", AccessRole.Button)
+    t!.moving = true
+    t!.tap("Get Steam", AccessRole.Button)
+    Mock.stub(wm!, "machine", machine({}, {job("flatpak:com.valvesoftware.Steam", "downloading", 73)}))
+    t!.wait(1.1)
+    expect(t!.has("Downloading… 73%")).toBeTrue()
+    expect(t!.find("Downloading Steam", AccessRole.ProgressBar).semantics.value).toBe("Downloading 73%")
+    t!.snapshot("page getting", tolerance: 8)
+  end
+
+  test "can't get apps on the USB drive" do
+    catalog("unavailable")
+    open("")
+    t!.tap("Games")
+    expect(t!.has("Install Saule Linux to Add Apps", AccessRole.Heading)).toBeTrue()
+    expect(#Mock.calls(wm!, "getApp")).toBe(0)
+  end
+
+  test "finds apps by more than one word" do
+    open("")
+    t!.tap("Search", AccessRole.TextField)
+    t!.typeText("image manipulation")
+    expect(t!.has("GNU Image Manipulation Program", AccessRole.Button)).toBeTrue()
+    expect(t!.has("VLC", AccessRole.Button)).toBeFalse()
   end
 
   test "says when nothing matches" do
@@ -131,6 +181,17 @@ describe "The window" do
     t!.tap("Installed")
     expect(t!.find("VLC", AccessRole.Text).semantics.value).toBe("Flathub")
     t!.tap("Delete", AccessRole.Button)
+    expect(t!.has("Delete “VLC”?", AccessRole.Alert)).toBeTrue()
+    expect(#Mock.calls(wm!, "removeApp")).toBe(0)
+    t!.tap("Cancel", AccessRole.Button)
+    expect(t!.has("Delete “VLC”?", AccessRole.Alert)).toBeFalse()
+    t!.tap("Delete", AccessRole.Button)
+    t!.snapshot("delete", tolerance: 8)
+    -- The alert's Delete: the last, over the row's.
+    local deletes = t!.findAll("Delete", AccessRole.Button)
+    expect(#deletes).toBe(2)
+    local confirm = deletes[2]!.frame
+    t!.tapAt(confirm.x + confirm.width / 2.0, confirm.y + confirm.height / 2.0)
     expect(Mock.calls(wm!, "removeApp")).toEqual({{"flatpak:org.videolan.VLC"}})
     expect(t!.has("Deleting…")).toBeTrue()
   end

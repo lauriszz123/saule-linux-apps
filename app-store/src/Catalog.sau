@@ -228,20 +228,32 @@ export class Catalog
     return out
   end
 
-  -- The apps a search finds: those whose name starts with it first, then
-  -- those whose name has it, then those whose words do; each most
+  -- The apps a search finds, each having every word of it ("photo
+  -- editor" finds an app that edits photos): those whose name starts
+  -- with it first, then those whose name has it, then the rest; each most
   -- installed first.
   fn search(query: string, most: integer = 200) -> table<CatalogApp>
     local wanted = String.lower(String.trim(query))
     if wanted == "" then
       return {}
     end
+    local words: table<string> = {}
+    for word in String.split(wanted, " ") do
+      if word != "" then
+        Table.insert(words, word)
+      end
+    end
     local starts: table<CatalogApp> = {}
     local named: table<CatalogApp> = {}
     local rest: table<CatalogApp> = {}
     for app in self.apps do
-      local at = String.indexOf(app.found, wanted)
-      if at != nil then
+      local all = true
+      for word in words do
+        if all and not String.contains(app.found, word) then
+          all = false
+        end
+      end
+      if all then
         local name = String.lower(app.name)
         if String.starts(name, wanted) then
           Table.insert(starts, app)

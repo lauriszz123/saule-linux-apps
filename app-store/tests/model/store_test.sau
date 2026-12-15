@@ -170,7 +170,7 @@ describe "Getting an app" do
     store.refresh()
     expect(store.jobFor(chess)?.percent).toBe(42)
     expect(store.jobFor(vlc)?.phase).toBe("waiting")
-    expect(#store.machine.appsJobs).toBe(2)
+    expect(#store.jobs).toBe(2)
   end
 
   test "keeps showing what was asked until the system says how it goes" do

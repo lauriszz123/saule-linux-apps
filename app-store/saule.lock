@@ -1,4 +1,5 @@
 # Written by `saule install` and `saule update`. Commit this file.
+github.com/lauriszz123/saule-json main 6cc61bd29528f0c05572dc719200f215acc52340
 github.com/lauriszz123/saule-log main fe4b0689df6880ed71ebae452ba433ab475887f3
-github.com/lauriszz123/saule-shine main 769b538259c901618f49fa280c2a1ce7abf1816b
-github.com/lauriszz123/saule-uikit main 141f1cc74ed7d92d0dc2b89bb4bdd0c09e07c1d6
+github.com/lauriszz123/saule-shine main 8ddd5e8872da419e096667d2497803ab1e9e68ed
+github.com/lauriszz123/saule-uikit main fb7adba5a6f6e206834dfd3cf30304586929a7da

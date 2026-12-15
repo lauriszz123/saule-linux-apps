@@ -102,6 +102,10 @@ export class Permissions
     for each in given.get("filesystems").texts() do
       local readOnly = String.ends(each, ":ro")
       local place = String.split(each, ":")[1] ?? each
+      -- A folder within one of the person's: "xdg-download/Torrents".
+      if String.starts(place, "xdg-") then
+        place = String.split(place, "/")[1] ?? place
+      end
       local words = match place
         case "host" then "All files"
         case "host-os" then "System files"

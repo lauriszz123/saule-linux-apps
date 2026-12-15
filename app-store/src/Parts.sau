@@ -189,7 +189,7 @@ export class Parts
     -- White on the accent, as a default button's words are; the look's
     -- own text on the quiet grey.
     local ink = SystemLook.text
-    if colour == SystemLook.accent then
+    if colour == SystemLook.accent or colour == SystemLook.danger then
       ink = Color(1.0, 1.0, 1.0)
     end
     local words = Text(label).role(TextRole.Body).foregroundStyle(ink).centered()

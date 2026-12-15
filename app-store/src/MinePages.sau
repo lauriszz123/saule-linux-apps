@@ -71,7 +71,7 @@ export class MinePages
             store.open(each)
           end)
           Parts.pill("Delete", fn()
-            store.remove(each.id)
+            store.askRemove(each.id)
           end, false, SystemLook.danger)
         end
       end

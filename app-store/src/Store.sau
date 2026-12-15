@@ -41,6 +41,10 @@ export class Store
   password: string = ""
   -- What was asked last, to say how it went: the package or the file.
   asked: string = ""
+  -- The installed app asked about before it is deleted (its id), or "".
+  deleting: string = ""
+  -- The failure put away (its words): not shown again.
+  dismissed: string = ""
   -- Something changed here: the window is built again.
   dirty: boolean = true
 
@@ -51,6 +55,9 @@ export class Store
   -- seconds at most.
   local waiting: table<AppJob> = {}
   local askedAt: table<string, integer> = {}
+  -- The system's jobs and those waiting here, together: what is shown.
+  -- The system's own word (`machine`) is left as it said it.
+  jobs: table<AppJob> = {}
   -- How many apps there were, and what had gone wrong last, as each was
   -- asked: an app more, or another failure, is its answer.
   local countAt: table<string, integer> = {}
@@ -94,6 +101,10 @@ export class Store
   -- once the system has it, or has given up on it, it is the system's.
   local fn keepWaiting() -> nil
     local still: table<AppJob> = {}
+    local jobs: table<AppJob> = {}
+    for each in self.machine.appsJobs do
+      Table.insert(jobs, each)
+    end
     local now = Os.time()
     for job in self.waiting do
       local heard = false
@@ -118,10 +129,11 @@ export class Store
       local at = self.askedAt[job.id] ?? 0
       if not heard and now - at < Store.patience then
         Table.insert(still, job)
-        Table.insert(self.machine.appsJobs, job)
+        Table.insert(jobs, job)
       end
     end
     self.waiting = still
+    self.jobs = jobs
   end
 
   -- Shown at once as asked, until the system says how it goes.
@@ -130,23 +142,23 @@ export class Store
     job.id = id
     job.phase = phase
     Table.insert(self.waiting, job)
+    Table.insert(self.jobs, job)
     self.askedAt[id] = Os.time()
     self.countAt[id] = #self.machine.installedApps
     self.failedAt[id] = ""
     if self.machine.appsState == "failed" then
       self.failedAt[id] = self.machine.appsDetail
-    end
-    Table.insert(self.machine.appsJobs, job)
-    if self.machine.appsState == "failed" then
       self.machine.appsState = "idle"
       self.machine.appsDetail = ""
     end
+    -- The same failure again is said again.
+    self.dismissed = ""
   end
 
   -- What `refresh` found, as words: built again only when it changes.
   fn said() -> string
     local parts: table<string> = {self.machine.appsState, self.machine.appsDetail}
-    for job in self.machine.appsJobs do
+    for job in self.jobs do
       Table.insert(parts, job.id .. ":" .. job.phase .. ":" .. tostring(job.percent))
     end
     for app in self.machine.installedApps do
@@ -157,13 +169,13 @@ export class Store
 
   -- Something is being installed or removed.
   fn busy() -> boolean
-    return #self.machine.appsJobs > 0
+    return #self.jobs > 0
   end
 
   -- The job for `id` (`flatpak:ID`, `deb:PACKAGE`, `file:PATH`), if there
   -- is one.
   fn job(id: string) -> AppJob?
-    for each in self.machine.appsJobs do
+    for each in self.jobs do
       if each.id == id then
         return each
       end
@@ -269,7 +281,28 @@ export class Store
     end)
   end
 
+  -- What went wrong last, as the system said, unless put away.
+  fn failure() -> string
+    local detail = self.machine.appsDetail
+    if self.machine.appsState != "failed" or detail == "" or detail == self.dismissed then
+      return ""
+    end
+    return detail
+  end
+
+  fn dismiss() -> nil
+    self.dismissed = self.machine.appsDetail
+    self.dirty = true
+  end
+
+  -- Delete asked for: asks first (`StoreView`).
+  fn askRemove(id: string) -> nil
+    self.deleting = id
+    self.dirty = true
+  end
+
   fn remove(id: string) -> nil
+    self.deleting = ""
     self.wait(id, "removing")
     self.send(fn(wm: WmSettings)
       wm.removeApp(id)
@@ -293,7 +326,7 @@ export class Store
     catch e: Error
       self.wm = nil
       -- Nothing asked is coming.
-      self.machine.appsJobs = {}
+      self.jobs = {}
       self.waiting = {}
       self.machine.appsState = "failed"
       self.machine.appsDetail = "App Store couldn't reach the system."

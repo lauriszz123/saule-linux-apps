@@ -89,12 +89,18 @@ export class StoreView extends View
     local shown: View = NavigationStack(root: page, top: over, onBack: fn() -> nil
       store.show("")
     end, background: SystemLook.window, key: "app " .. store.tab)
-    -- What went wrong last, over the page until something else is asked.
-    if store.machine.appsState == "failed" and store.machine.appsDetail != "" then
+    -- What went wrong last, over the page until put away or something
+    -- else is asked.
+    local failure = store.failure()
+    if failure != "" then
       local stack = shown
       shown = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
-        Parts.note(store.machine.appsDetail, true)
-          .padding(insets: EdgeInsets.only(left: Style.padding, right: Style.padding, top: 10.0, bottom: 4.0))
+        HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+          Parts.note(failure, true).expanded()
+          Parts.pill("OK", fn()
+            store.dismiss()
+          end)
+        end.padding(insets: EdgeInsets.only(left: Style.padding, right: Style.padding, top: 10.0, bottom: 4.0))
         stack.expanded()
       end
     end
@@ -136,7 +142,46 @@ export class StoreView extends View
         shown.expanded()
       end
     end
+    if store.deleting != "" then
+      local under = layout
+      layout = ZStack(alignment: Alignment.center(), children: {under, Positioned(child: StoreView.askDelete(store), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0)})
+    end
     return Theme(data: Style.theme(), child: layout.background(SystemLook.window))
+  end
+
+  -- "Delete “GIMP”?", as a Mac asks, over the window dimmed.
+  static fn askDelete(store: Store) -> View
+    local name = store.deleting
+    for app in store.machine.installedApps do
+      if app.id == store.deleting then
+        name = app.name
+      end
+    end
+    local id = store.deleting
+    local card = VStack(alignment: StackAlignment.Fill, spacing: 14.0, sizing: StackSize.Fit) do
+      Text("Delete “" .. name .. "”?").role(TextRole.Headline).foregroundStyle(SystemLook.text).centered()
+      Text("It can be got again from the App Store.").role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).centered()
+      HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+        Parts.wideButton("Cancel", SystemLook.buttonOn, fn()
+          store.deleting = ""
+          store.dirty = true
+        end)
+        Parts.wideButton("Delete", SystemLook.danger, fn()
+          store.remove(id)
+        end)
+      end.frame(height: Touch.pick(32.0, 44.0))
+    end
+    local shown = card.padding(20.0).background(SystemLook.sheet, SystemLook.corner(14.0)).frame(width: 300.0)
+    local dim = GestureArea(child: Spacer().background(Color(0.0, 0.0, 0.0, 0.35)), onTap: fn()
+      store.deleting = ""
+      store.dirty = true
+    end)
+    local asked = Accessible(Semantics(role: AccessRole.Alert, label: "Delete “" .. name .. "”?"), Center(child: shown))
+    local cover = Positioned(child: dim, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0)
+    return BackKey(ZStack(alignment: Alignment.center(), children: {cover, asked}), fn()
+      store.deleting = ""
+      store.dirty = true
+    end)
   end
 
   -- The page chosen in the sidebar.
