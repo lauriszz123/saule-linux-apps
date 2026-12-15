@@ -30,6 +30,12 @@ class Main
     end)
     -- The smallest its window is laid out at as it should be.
     WmApp.minimumSize(320.0, 240.0)
-    PreviewApp().run()
+    local app = PreviewApp()
+    app.run()
+    -- The window is gone: what is open is let go of (a PDF's drawing
+    -- stopped). Not when the window's view is taken down, which happens
+    -- whenever the window is built again (on a touch screen, as soon as
+    -- the pointer turns out to be a finger).
+    app.document.close()
   end
 end

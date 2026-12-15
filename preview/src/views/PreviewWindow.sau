@@ -114,11 +114,6 @@ export class PreviewWindow extends View
     end
   end
 
-  -- The app is closing: what is open is let go of.
-  fn unmounted(el: Element) -> nil
-    self.document.close()
-  end
-
   fn body(context: BuildContext) -> View
     local document = self.document
     local panel = PreviewWindow.panel

@@ -1,0 +1,61 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Document, Kind
+from views import PreviewWindow
+
+-- A file opened stays open while the window is built again around it:
+-- on a touch screen the window is rebuilt as soon as the pointer turns
+-- out to be a finger, which takes it down and puts it up again.
+class Shown
+  static key: string = "first"
+  static again: Action = fn() end
+end
+
+class Around extends View
+  document: Document
+
+  fn init(document: Document)
+    self.super()
+    self.document = document
+  end
+
+  fn body(context: BuildContext) -> View
+    local revision = context.state("revision", 0)
+    Shown.again = fn()
+      revision.set(revision.int(0) + 1)
+    end
+    return PreviewWindow(self.document, key: Shown.key)
+  end
+end
+
+describe "A file opened in Preview" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+    Shown.key = "first"
+  end
+
+  test "stays open when the window is put up again" do
+    local home = Fake.home()
+    local path = home .. "/README.md"
+    local file = Io.open(path, IoMode.Write)!
+    file.write("# Hello\n\nSome words.\n")
+    file.close()
+    local document = Document()
+    document.pending = path
+    local t = Tester(Around(document))
+    t.pump(3)
+    expect(document.kind).toBe(Kind.Markdown)
+    expect(t.has("No Document Open")).toBeFalse()
+    Shown.key = "again"
+    Shown.again()
+    t.pump(3)
+    expect(document.kind).toBe(Kind.Markdown)
+    expect(t.has("No Document Open")).toBeFalse()
+    expect(t.has("Hello")).toBeTrue()
+    t.close()
+  end
+end
