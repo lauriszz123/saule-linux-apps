@@ -1,7 +1,8 @@
+from shine import Headless
 from uikit import *
 from "wmapi" import FakeWm
 from model import Settings, Tabs
-from views import EditorWindow
+from views import EditorWindow, Look
 from views.FindSheet import FindState
 from "fileskit" import PanelState
 from support.Files import home, write, read
@@ -187,5 +188,84 @@ describe "The window" do
     t!.press("ctrl+n")
     t!.typeText("A new document")
     t!.snapshot("tabs")
+  end
+end
+
+-- A word double-tapped on the page is chosen whole: by a mouse, and by a
+-- finger, which moves a little as it touches.
+class Tapping
+  static words: string = "ybh bybyvtvtvyvy y hhby"
+  static file: string = ""
+end
+
+-- The point over the middle of the second word, on the page.
+fn overWord(t: Tester, settings: Settings) -> (float, float)
+  local box = t.find(nil, AccessRole.TextArea).frame
+  local style = TextStyle(size: settings.size)
+  local x = box.x + Look.margin + style.measure("ybh bybyv").width
+  return x, box.y + Look.margin + style.measure("y").height / 2.0
+end
+
+fn pressAt(x: float, y: float) -> nil
+  Headless.moveMouse(Display.toPhysical(x), Display.toPhysical(y))
+  Headless.pressMouse(1)
+end
+
+-- A tap: down, with a finger a wobble of a point or two, up.
+fn tapWord(t: Tester, x: float, y: float, wobble: boolean) -> nil
+  pressAt(x, y)
+  t.pump()
+  if wobble then
+    Headless.moveMouse(Display.toPhysical(x + 1.5), Display.toPhysical(y + 1.0))
+    t.pump()
+    Headless.moveMouse(Display.toPhysical(x + 2.5), Display.toPhysical(y + 0.5))
+    t.pump()
+  end
+  Headless.releaseMouse(1)
+  t.pump()
+end
+
+describe "A word double-tapped on the page" do
+  before do
+    FakeWm.install()
+    Tapping.file = home() .. "/Documents/words.txt"
+    write(Tapping.file, Tapping.words)
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "with a mouse is chosen whole" do
+    local tabs = Tabs()
+    tabs.open(Tapping.file)
+    EditorWindow.state.settings = Settings()
+    local t = Tester(EditorWindow(tabs), width: 640, height: 460)
+    local x, y = overWord(t, EditorWindow.state.settings)
+    tapWord(t, x + 150.0, y, false)
+    t.wait(0.5)
+    tapWord(t, x, y, false)
+    tapWord(t, x, y, false)
+    t.settle()
+    t.typeText("X")
+    expect(t.find(nil, AccessRole.TextArea).semantics.value).toBe("ybh X y hhby")
+    t.close()
+  end
+
+  test "with a finger on a tablet is chosen whole, the finger's wobble no drag" do
+    local tabs = Tabs()
+    tabs.open(Tapping.file)
+    EditorWindow.state.settings = Settings()
+    local t = Tester(EditorWindow(tabs), width: 800, height: 1280, device: Device.tabletUpright())
+    t.useFinger()
+    local x, y = overWord(t, EditorWindow.state.settings)
+    tapWord(t, x + 150.0, y, true)
+    t.wait(0.5)
+    tapWord(t, x, y, true)
+    tapWord(t, x, y, true)
+    t.settle()
+    t.typeText("X")
+    expect(t.find(nil, AccessRole.TextArea).semantics.value).toBe("ybh X y hhby")
+    t.close()
   end
 end

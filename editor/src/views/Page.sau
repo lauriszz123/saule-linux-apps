@@ -195,8 +195,10 @@ export class Page extends View
       onDoubleTapAt: fn(x: float, y: float)
         editor.selectWord(seek(x, y))
       end,
+      -- By what the press chose, as on a Mac: a double-tapped word stays
+      -- whole and grows a word at a time.
       onDragTo: fn(x: float, y: float)
-        editor.placeCaret(seek(x, y), true)
+        editor.dragTo(seek(x, y))
       end
     )
     local scroll = ScrollView(child: area.cursor("ibeam"), axis: axis, controller: Page.scroller)
