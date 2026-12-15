@@ -15,6 +15,10 @@ end
 fn opened(device: Device, layout: string = "icons", tagging: (fn(string) -> nil)? = nil) -> Tester
   local at = home()
   Tagged.docs = at .. "/Documents"
+  -- The folders made now: said as a fixed day, not today's time.
+  for name in {"Letters", "Old"} do
+    Os.capture("touch -d @1700003000 '${at}/Documents/${name}'")
+  end
   if tagging != nil then
     tagging!(Tagged.docs)
   end

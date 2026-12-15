@@ -33,6 +33,8 @@ from Sidebar import Sidebar
 from PlaceList import PlaceList
 from Phone import Phone
 from TagViews import TagSheet
+from ShareSheet import ShareSheet
+from FolderPicker import FolderPicker
 from FilesBar import FilesBar
 from TouchBar import TouchBar
 from FileList import FileList
@@ -390,6 +392,12 @@ export class FilesWindow extends View
     end
     if browser.asking == "tags" then
       return TagSheet(browser, refresh)
+    end
+    if browser.asking == "share" then
+      return ShareSheet(browser, refresh)
+    end
+    if browser.asking == "move" or browser.asking == "copyto" then
+      return FolderPicker(browser, refresh, browser.asking == "move")
     end
     if browser.asking == "empty" then
       return Alert(

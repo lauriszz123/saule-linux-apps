@@ -1,0 +1,102 @@
+-- Share, from Select on a tablet or a phone: the apps that can open
+-- everything picked, each opening them there, and Copy to Folder, which
+-- puts a copy of them in another folder (`FolderPicker`).
+
+from uikit import *
+from "fileskit" import Entry
+from model import Apps, Browser
+from FolderPicker import FolderPicker
+from "wmapi" import SystemLook
+
+export class ShareSheet extends View
+  browser: Browser
+  refresh: Action
+
+  fn init(browser: Browser, refresh: Action, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.refresh = refresh
+  end
+
+  -- The apps that open every one of `entries`: their names as said, and
+  -- as the window manager knows them.
+  static fn apps(entries: table<Entry>) -> table<table<string>>
+    local previewed = #entries > 0
+    local texts = #entries > 0
+    local packages = #entries > 0
+    for entry in entries do
+      local lower = String.lower(entry.name)
+      if entry.folder or not entry.previewed() then
+        previewed = false
+      end
+      if entry.folder or not entry.text() then
+        texts = false
+      end
+      if not (String.ends(lower, ".deb") or String.ends(lower, ".appimage")) then
+        packages = false
+      end
+    end
+    local found: table<table<string>> = {}
+    if previewed then
+      Table.insert(found, {"Preview", "preview"})
+    end
+    if texts then
+      Table.insert(found, {"Editor", "editor"})
+    end
+    if packages then
+      Table.insert(found, {"App Store", "app-store"})
+    end
+    return found
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local refresh = self.refresh
+    local close = fn()
+      browser.asking = ""
+      refresh()
+    end
+    local entries: table<Entry> = {}
+    for path in browser.pickedPaths() do
+      local entry = browser.entry(path)
+      if entry != nil then
+        Table.insert(entries, entry!)
+      end
+    end
+    local row = fn(label: string, action: Action) -> View
+      local text = Text(label).font(TextRole.Body.size()).foregroundStyle(SystemLook.link).lineLimit(1)
+      local pressed = GestureArea(child: text.padding(insets: EdgeInsets.symmetric(horizontal: 6.0)).frame(height: 44.0).aligned(Alignment.centerLeft()), onTap: action)
+      return pressed.accessibility(role: AccessRole.Button, label: label)
+    end
+    local rows: table<View> = {}
+    for app in ShareSheet.apps(entries) do
+      local said = app[1]!
+      local name = app[2]!
+      Table.insert(rows, row("Open in " .. said, fn()
+        for entry in entries do
+          if not Apps.open(name, entry.path) then
+            browser.notice = said .. " could not be opened."
+          end
+        end
+        browser.asking = ""
+        browser.setSelecting(false)
+        refresh()
+      end))
+    end
+    Table.insert(rows, row("Copy to Folder…", fn()
+      FolderPicker.ask(browser, false)
+      refresh()
+    end))
+    local title = Text("Share").font(TextRole.Headline.size()).bold().foregroundStyle(SystemLook.text)
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
+      title.centered().padding(insets: EdgeInsets.only(bottom: 8.0)).accessibility(role: AccessRole.Heading, label: "Share", level: 1)
+      VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: rows)
+      Spacer().frame(height: 10.0)
+      HStack(alignment: StackAlignment.Center) do
+        Spacer()
+        Button("Cancel", close)
+      end
+    end
+    return Sheet(column, close, width: 320.0, holdKeys: true, cancelOutside: true)
+  end
+end

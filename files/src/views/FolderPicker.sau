@@ -1,0 +1,143 @@
+-- Where to put what is picked, as a sheet, as iPadOS Files' Move has it:
+-- the folders in one, gone into with a tap and back out by the button
+-- at the top, and Move (or Copy) to put everything there.
+
+from uikit import *
+from "fileskit" import Entry, FileIcon, Folder, Places
+from model import Browser, Carry
+from "wmapi" import SystemLook
+
+export class FolderPicker extends View
+  browser: Browser
+  refresh: Action
+  -- Moved there, or copied (Share's Copy to Folder).
+  moving: boolean
+
+  -- The folder shown in it.
+  static at: string = ""
+
+  -- How tall its list of folders is, in points.
+  static const listHeight: float = 300.0
+
+  fn init(browser: Browser, refresh: Action, moving: boolean, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.refresh = refresh
+    self.moving = moving
+  end
+
+  -- Asked for: it starts in the folder shown, or at home where that is
+  -- no folder to put things in (Computer, a tag, the Trash).
+  static fn ask(browser: Browser, moving: boolean) -> nil
+    FolderPicker.at = browser.folder
+    if not browser.canMake() then
+      FolderPicker.at = Places.home()
+    end
+    if moving then
+      browser.asking = "move"
+    else
+      browser.asking = "copyto"
+    end
+  end
+
+  -- What `paths` are called in its title: the one's name, or how many.
+  static fn named(paths: table<string>) -> string
+    if #paths == 1 then
+      return "“" .. Folder.nameOf(paths[1]!) .. "”"
+    end
+    return tostring(#paths) .. " Items"
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local refresh = self.refresh
+    local moving = self.moving
+    local paths = browser.pickedPaths()
+    local at = FolderPicker.at
+    local close = fn()
+      browser.asking = ""
+      refresh()
+    end
+    local verb = "Copy"
+    if moving then
+      verb = "Move"
+    end
+
+    -- Each folder in it, gone into with a tap; not one of those being
+    -- put here, which cannot go into itself.
+    local rows: table<View> = {}
+    for entry in Folder.list(at, false) ?? {} do
+      local picked = false
+      for path in paths do
+        if path == entry.path then
+          picked = true
+        end
+      end
+      if entry.folder and not picked then
+        local row = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+          FileIcon("folder").frame(width: 24.0, height: 24.0)
+          Text(entry.name).font(TextRole.Body.size()).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
+          Text("›").font(TextRole.Body.size()).foregroundStyle(SystemLook.dimText)
+        end
+        local pressed = GestureArea(child: row.padding(insets: EdgeInsets.symmetric(horizontal: 6.0)).frame(height: 44.0), onTap: fn()
+          FolderPicker.at = entry.path
+          refresh()
+        end)
+        Table.insert(rows, pressed.accessibility(role: AccessRole.Button, label: entry.name))
+      end
+    end
+    local list: View = VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: rows)
+    if #rows == 0 then
+      list = Text("No Folders").font(TextRole.Body.size()).foregroundStyle(SystemLook.dimText).centered().frame(height: 80.0)
+    end
+
+    -- Back out to the folder it is in, by its name.
+    local parent = Folder.parent(at)
+    local top = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+      if parent != at then
+        local back = Text("‹ " .. Places.title(parent)).font(TextRole.Body.size()).foregroundStyle(SystemLook.link).lineLimit(1)
+        Accessible(Semantics(role: AccessRole.Button, label: "Back"), GestureArea(child: back.frame(height: 32.0), onTap: fn()
+          FolderPicker.at = parent
+          refresh()
+        end))
+      end
+      Spacer().expanded()
+    end
+    local here = Text(Places.title(at)).font(TextRole.Title3.size()).bold().foregroundStyle(SystemLook.text).lineLimit(1)
+
+    -- Not where they already are, when moving: nothing would change.
+    local already = moving
+    for path in paths do
+      if Folder.parent(path) != at then
+        already = false
+      end
+    end
+    local put = fn()
+      local problem, done = Carry.put(paths, at, moving)
+      if moving then
+        browser.done(done, "Moved")
+      else
+        browser.done(done, "Copied")
+      end
+      browser.notice = problem
+      browser.asking = ""
+      browser.setSelecting(false)
+      browser.reload()
+      browser.measure()
+      refresh()
+    end
+    local title = Text(verb .. " " .. FolderPicker.named(paths)).font(TextRole.Headline.size()).bold().foregroundStyle(SystemLook.text).lineLimit(1)
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 6.0) do
+      title.centered().accessibility(role: AccessRole.Heading, label: verb .. " " .. FolderPicker.named(paths), level: 1)
+      show(top)
+      here.accessibility(role: AccessRole.Heading, label: Places.title(at), level: 2)
+      ScrollView(child: list).frame(height: FolderPicker.listHeight)
+      HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+        Spacer()
+        Button("Cancel", close)
+        Button(verb, put, style: ButtonStyle.Prominent, enabled: #paths > 0 and not already)
+      end
+    end
+    return Sheet(column, close, width: 380.0, holdKeys: true)
+  end
+end

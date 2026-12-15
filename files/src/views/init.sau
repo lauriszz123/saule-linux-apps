@@ -11,6 +11,8 @@ export from TouchBar import *
 export from Menus import *
 export from Picks import *
 export from Carry import *
+export from FolderPicker import *
+export from ShareSheet import *
 export from PickBar import *
 export from NameField import *
 export from FileRow import *

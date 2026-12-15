@@ -1,12 +1,14 @@
--- Select on a tablet, along the foot of the folder as iPadOS Files has
--- it: what can be done with everything picked, a word each, the one
--- that throws away in red.
+-- Select, along the foot of the folder as iPadOS Files has it: what can
+-- be done with everything picked, a word each, the one that throws away
+-- in red.
 --
---   Select All      Duplicate   Copy   Cut      Delete
+--   a computer:          Select All      Duplicate   Copy   Cut      Delete
+--   a tablet or a phone: Share      Duplicate      Move      Delete
 
 from uikit import *
 from model import Browser
 from Look import Look
+from FolderPicker import FolderPicker
 from "wmapi" import SystemLook
 
 export class PickBar extends View
@@ -33,8 +35,14 @@ export class PickBar extends View
         shown = SystemLook.faintText
       end
       local text = Text(label).font(Look.buttonSize + 3.0).foregroundStyle(shown).lineLimit(1)
+      -- In the middle of the bar's height.
+      local middled = VStack(alignment: StackAlignment.Center) do
+        Spacer().expanded()
+        text.padding(insets: EdgeInsets.symmetric(horizontal: 10.0))
+        Spacer().expanded()
+      end
       local pressed = GestureArea(
-        child: text.padding(insets: EdgeInsets.symmetric(horizontal: 10.0)).frame(height: PickBar.height),
+        child: middled.frame(height: PickBar.height),
         onTap: fn()
           if enabled then
             action()
@@ -51,6 +59,29 @@ export class PickBar extends View
     local away = "Delete"
     if not browser.inTrash() then
       away = "Move to Trash"
+    end
+    -- A tablet's or a phone's: Share (`ShareSheet`) and Move (a sheet
+    -- to choose the folder in, `FolderPicker`).
+    if Look.tablet then
+      local delete = "Delete"
+      local touch = HStack(alignment: StackAlignment.Center, spacing: 4.0) do
+        word("Share", SystemLook.accent, any, fn()
+          browser.asking = "share"
+        end)
+        Spacer().expanded()
+        word("Duplicate", SystemLook.accent, any and not browser.inTrash(), fn()
+          browser.duplicate()
+        end)
+        Spacer().expanded()
+        word("Move", SystemLook.accent, any and not browser.inTrash(), fn()
+          FolderPicker.ask(browser, true)
+        end)
+        Spacer().expanded()
+        word(delete, SystemLook.danger, any, fn()
+          browser.trash()
+        end)
+      end
+      return PickBar.framed(touch)
     end
     local row = HStack(alignment: StackAlignment.Center, spacing: 4.0) do
       -- On a tablet or a phone Select All is at the top (`TouchBar`).
@@ -78,6 +109,11 @@ export class PickBar extends View
         browser.trash()
       end)
     end
+    return PickBar.framed(row)
+  end
+
+  -- `row` as the bar: a line over it, its ground, its height.
+  static fn framed(row: View) -> View
     local line = Spacer().frame(height: 1.0).background(SystemLook.hairline)
     return VStack(alignment: StackAlignment.Fill) do
       show(line)

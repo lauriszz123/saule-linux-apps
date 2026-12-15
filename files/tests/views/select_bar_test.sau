@@ -1,0 +1,143 @@
+from uikit import *
+from "wmapi" import FakeWm, SystemLook
+from model import Browser
+from views import FilesWindow, Look, Sidebar
+from support.Home import home
+
+-- Select on a tablet and a phone, as iPadOS Files has it: along the foot
+-- Share, Duplicate, Move and Delete. Move asks for the folder in a sheet;
+-- Share has the apps that open what is picked, and Copy to Folder.
+class Picked
+  static docs: string = ""
+end
+
+fn opened(device: Device) -> Tester
+  local at = home()
+  Picked.docs = at .. "/Documents"
+  -- The folders made now: said as a fixed day, not today's time.
+  for name in {"Letters", "Old"} do
+    Os.capture("touch -d @1700003000 '${at}/Documents/${name}'")
+  end
+  Touch.setOn(device.touch)
+  Look.fit()
+  Look.useTablet()
+  local browser = Browser(Picked.docs)
+  browser.layout = "icons"
+  return Tester(FilesWindow(browser).background(SystemLook.window), device: device)
+end
+
+-- `names` picked in Select.
+fn pick(t: Tester, names: table<string>) -> nil
+  t.tap("Select", AccessRole.Button)
+  for name in names do
+    t.tap(name, AccessRole.ListItem)
+  end
+end
+
+describe "Select's bar on a tablet and a phone" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+    Look.tablet = false
+    Sidebar.browsing = false
+    Touch.setOn(false)
+    Look.fit()
+  end
+
+  test "has Share, Duplicate, Move and Delete" do
+    local t = opened(Device.tabletUpright())
+    pick(t, {"notes.txt"})
+    for word in {"Share", "Duplicate", "Move", "Delete"} do
+      expect(t.has(word, AccessRole.Button)).toBeTrue()
+    end
+    expect(t.has("Cut", AccessRole.Button)).toBeFalse()
+    t.close()
+  end
+
+  test "Move: into a folder chosen in the sheet" do
+    local t = opened(Device.tabletUpright())
+    pick(t, {"notes.txt", "photo.png"})
+    t.tap("Move", AccessRole.Button)
+    expect(t.has("Move 2 Items", AccessRole.Heading)).toBeTrue()
+    -- Where they are already: nothing to move.
+    expect(t.find("Move", AccessRole.Button).semantics.disabled).toBeTrue()
+    t.tap("Old", AccessRole.Button)
+    expect(t.has("Old", AccessRole.Heading)).toBeTrue()
+    t.tap("Move", AccessRole.Button)
+    t.settle()
+    expect(Os.exists(Picked.docs .. "/Old/notes.txt")).toBeTrue()
+    expect(Os.exists(Picked.docs .. "/Old/photo.png")).toBeTrue()
+    expect(Os.exists(Picked.docs .. "/notes.txt")).toBeFalse()
+    expect(t.has("Move 2 Items", AccessRole.Heading)).toBeFalse()
+    t.close()
+  end
+
+  test "Move: back out of a folder by its button, and a folder picked is not offered" do
+    local t = opened(Device.tabletUpright())
+    pick(t, {"Letters"})
+    t.tap("Move", AccessRole.Button)
+    expect(t.has("Move “Letters”", AccessRole.Heading)).toBeTrue()
+    expect(t.has("Letters", AccessRole.Button)).toBeFalse()
+    t.tap("Back", AccessRole.Button)
+    expect(t.has("Home", AccessRole.Heading)).toBeTrue()
+    t.tap("Cancel", AccessRole.Button)
+    expect(Os.exists(Picked.docs .. "/Letters")).toBeTrue()
+    t.close()
+  end
+
+  test "Share: the apps that open what is picked, and Copy to Folder" do
+    local t = opened(Device.tabletUpright())
+    pick(t, {"notes.txt"})
+    t.tap("Share", AccessRole.Button)
+    expect(t.has("Open in Editor", AccessRole.Button)).toBeTrue()
+    expect(t.has("Open in Preview", AccessRole.Button)).toBeFalse()
+    t.tap("Copy to Folder…", AccessRole.Button)
+    expect(t.has("Copy “notes.txt”", AccessRole.Heading)).toBeTrue()
+    t.tap("Letters", AccessRole.Button)
+    t.tap("Copy", AccessRole.Button)
+    t.settle()
+    expect(Os.exists(Picked.docs .. "/Letters/notes.txt")).toBeTrue()
+    expect(Os.exists(Picked.docs .. "/notes.txt")).toBeTrue()
+    t.close()
+  end
+
+  test "Share: a picture opens in Preview" do
+    local t = opened(Device.tabletUpright())
+    pick(t, {"photo.png"})
+    t.tap("Share", AccessRole.Button)
+    expect(t.has("Open in Preview", AccessRole.Button)).toBeTrue()
+    expect(t.has("Open in Editor", AccessRole.Button)).toBeFalse()
+    t.close()
+  end
+
+  test "on a phone too" do
+    local t = opened(Device.phoneUpright())
+    pick(t, {"notes.txt"})
+    t.tap("Move", AccessRole.Button)
+    expect(t.has("Move “notes.txt”", AccessRole.Heading)).toBeTrue()
+    t.tap("Old", AccessRole.Button)
+    t.tap("Move", AccessRole.Button)
+    t.settle()
+    expect(Os.exists(Picked.docs .. "/Old/notes.txt")).toBeTrue()
+    t.close()
+  end
+
+  test "pictures" do
+    local t = opened(Device.tabletUpright())
+    pick(t, {"notes.txt", "photo.png"})
+    t.snapshot("files-tablet-select")
+    t.tap("Move", AccessRole.Button)
+    t.snapshot("files-tablet-move")
+    t.tap("Cancel", AccessRole.Button)
+    t.tap("Share", AccessRole.Button)
+    t.snapshot("files-tablet-share")
+    t.close()
+    local phone = opened(Device.phoneUpright())
+    pick(phone, {"notes.txt"})
+    phone.snapshot("files-phone-select")
+    phone.close()
+  end
+end
