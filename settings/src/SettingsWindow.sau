@@ -164,36 +164,62 @@ export class SettingsWindow extends View
     BackLink.onInside = refresh
 
     SettingsMenus.give(groups, open, openPane)
-    local pane = self.pane(open, changed, refresh, openPane)
-    local parent = open.parent()
     -- Before the first tick has measured it, from the window: laid out
     -- the first time as it stays.
     local narrow = (context.data().scratch.narrow as boolean?) ?? (Display.width() < Style.narrowBelow)
-    if parent != nil then
-      -- The way back as far under the toolbar as the list's first row
-      -- is under it: the list keeps its margin inside it (`Style.scrollInset`),
-      -- so that it fades out right under the way back.
-      pane = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
-        SettingsWindow.back(parent!, openPane).padding(insets: EdgeInsets.only(top: Style.padding))
-        pane.expanded()
+    -- A pane as it is shown, with the way back to the one it was opened
+    -- from: "‹ General"; or, narrow, to the list: "‹ Settings".
+    local shown = fn(at: Pane) -> View
+      local view = self.pane(at, changed, refresh, openPane)
+      local parent = at.parent()
+      if parent != nil then
+        -- The way back as far under the toolbar as the list's first row
+        -- is under it: the list keeps its margin inside it (`Style.scrollInset`),
+        -- so that it fades out right under the way back.
+        return VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+          SettingsWindow.back(parent!, openPane).padding(insets: EdgeInsets.only(top: Style.padding))
+          view.expanded()
+        end
+      elseif narrow then
+        -- Back to the list, as iPhone's and a narrow iPad window's
+        -- Settings go back; not while the pane shows a page of its own,
+        -- which has its own way back. The stack stays either way, only
+        -- its first child changes: the pane keeps its place in the tree,
+        -- and with it the page it shows.
+        local way: View = Spacer().frame(height: 0.0)
+        if not BackLink.within then
+          way = BackLink("Settings", fn()
+            listing.set(true)
+          end).padding(insets: EdgeInsets.only(bottom: 10.0))
+        end
+        return VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+          show(way)
+          view.expanded()
+        end
       end
-    elseif narrow then
-      -- Back to the list, as iPhone's and a narrow iPad window's
-      -- Settings go back; not while the pane shows a page of its own,
-      -- which has its own way back. The stack stays either way, only
-      -- its first child changes: the pane keeps its place in the tree,
-      -- and with it the page it shows.
-      local way: View = Spacer().frame(height: 0.0)
-      if not BackLink.within then
-        way = BackLink("Settings", fn()
-          listing.set(true)
-        end).padding(insets: EdgeInsets.only(bottom: 10.0))
-      end
-      pane = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
-        show(way)
-        pane.expanded()
+      return view
+    end
+    -- From the pane the sidebar has down to the one open: General,
+    -- Software Update, Program Updates.
+    local chain: table<Pane> = {open}
+    while chain[1]!.parent() != nil do
+      Table.insert(chain, chain[1]!.parent()!, 1)
+    end
+    -- Each pane pushed over the one that opened it, and taken back off
+    -- it, as iPhone's Settings has them: a stack for each pane that opens
+    -- others, there with nothing on it too, for the way back to slide.
+    local on: View? = nil
+    for i = #chain, 1, -1 do
+      local at = chain[i]!
+      if at.opensPanes() then
+        on = NavigationStack(root: shown(at), top: on, onBack: fn() -> nil
+          openPane(at)
+        end, key: "panes " .. at.title())
+      else
+        on = shown(at)
       end
     end
+    local pane: View = on!
     if not settings.connected() then
       pane = OfflinePane(settings, refresh)
     end
@@ -205,7 +231,7 @@ export class SettingsWindow extends View
     local strip = TitleStrip.on and not narrow
     PaneTitle.inStrip = strip
     local page: View = Focus(
-      child: Appear(pane, id: open.title()).padding(insets: EdgeInsets.only(left: Style.padding, right: Style.padding)),
+      child: SettingsWindow.arriving(pane, chain[1]!, narrow).padding(insets: EdgeInsets.only(left: Style.padding, right: Style.padding)),
       node: SettingsWindow.paneNode,
       tabStop: false
     )
@@ -227,12 +253,25 @@ export class SettingsWindow extends View
       if not (listing.flag(true) and settings.connected()) then
         over = pane.padding(Style.padding / 2.0)
       end
-      layout = NavigationStack(root: Sidebar(open, machine, openPane, stacked: true), top: over, key: "stack")
+      layout = NavigationStack(root: Sidebar(open, machine, openPane, stacked: true), top: over, onBack: fn() -> nil
+        listing.set(true)
+      end, key: "stack")
     end
     return Theme(
       data: Style.theme(SystemLook.accent),
       child: layout.background(SystemLook.window)
     )
+  end
+
+  -- A pane the sidebar opened, beside the sidebar: coming in as uikit's
+  -- `Appear` brings it. Narrow, it is pushed over the list instead, and
+  -- that is all the motion it has: faded as well, it slid in faint. The
+  -- panes it opens are pushed over it (`NavigationStack`), not faded.
+  static fn arriving(pane: View, top: Pane, narrow: boolean) -> View
+    if narrow then
+      return pane
+    end
+    return Appear(pane, id: top.title())
   end
 
   -- `pane` opened: About and Displays show the system as it is now, not

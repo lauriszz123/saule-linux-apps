@@ -1,0 +1,105 @@
+from uikit import *
+from "wmapi" import FakeWm, WmSettings
+from model import SystemSettings
+from views import BackLink
+from SettingsWindow import SettingsWindow
+from support.Service import service, laptop
+
+-- A pane pushed over the one it was opened from, as iPhone's Settings has
+-- them: sliding in from the right and back off the same way, on a
+-- computer, a tablet and a phone alike, not faded.
+describe "Panes pushed" do
+  local fake: WmSettings? = nil
+  local t: Tester? = nil
+
+  local open = fn(width: integer) -> nil
+    t = Tester(SettingsWindow(SystemSettings(fake!)), width: width, height: 700)
+  end
+
+  -- Where the heading `name` is across the window.
+  local across = fn(name: string) -> float
+    return t!.find(name, AccessRole.Heading).frame.x
+  end
+
+  before do
+    SettingsWindow.wanted = 0
+    BackLink.within = false
+    FakeWm.install()
+    fake = service(laptop())
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "a pane General opens slides in over it, and back off it" do
+    open(900)
+    t!.tap("General", AccessRole.ListItem)
+    t!.settle()
+    t!.tap("Software Update", settles: false)
+    t!.pump(5)
+    local moving = across("Software Update")
+    t!.wait(1.0)
+    local still = across("Software Update")
+    expect(moving > still + 20.0).toBeTrue()
+    expect(t!.has("Back to General", AccessRole.Button)).toBeTrue()
+
+    t!.tap("Back to General", AccessRole.Button, settles: false)
+    t!.pump(5)
+    expect(t!.has("Software Update", AccessRole.Heading)).toBeTrue()
+    expect(across("Software Update") > still + 20.0).toBeTrue()
+    t!.wait(1.0)
+    expect(t!.has("Software Update", AccessRole.Heading)).toBeFalse()
+    expect(t!.has("General", AccessRole.Heading)).toBeTrue()
+  end
+
+  test "a pane opened from one General opened goes back to that one, sliding" do
+    t = Tester(SettingsWindow(SystemSettings(fake!), first: SettingsWindow.place("Program Updates")), width: 900, height: 700)
+    t!.settle()
+    expect(t!.has("Program Updates", AccessRole.Heading)).toBeTrue()
+    t!.tap("Back to Software Update", AccessRole.Button, settles: false)
+    t!.pump(5)
+    expect(t!.has("Program Updates", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("Software Update", AccessRole.Heading)).toBeTrue()
+    t!.wait(1.0)
+    expect(t!.has("Program Updates", AccessRole.Heading)).toBeFalse()
+    expect(t!.has("Back to General", AccessRole.Button)).toBeTrue()
+  end
+
+  test "narrow, a pane slides in over the list, and back off it" do
+    open(400)
+    t!.tap("Appearance", AccessRole.ListItem, settles: false)
+    t!.pump(5)
+    local moving = across("Appearance")
+    t!.wait(1.0)
+    local still = across("Appearance")
+    expect(moving > still + 20.0).toBeTrue()
+    expect(t!.has("Wi-Fi", AccessRole.ListItem)).toBeFalse()
+
+    t!.tap("Back to Settings", AccessRole.Button, settles: false)
+    t!.pump(5)
+    expect(t!.has("Wi-Fi", AccessRole.ListItem)).toBeTrue()
+    t!.wait(1.0)
+    expect(t!.has("Appearance", AccessRole.Heading)).toBeFalse()
+  end
+
+  test "an app's page in Notifications slides in over the list, and back off it" do
+    Mock.on(fake!, "appNames", fn() -> table<string>
+      return {"Editor", "Web"}
+    end)
+    t = Tester(SettingsWindow(SystemSettings(fake!), first: SettingsWindow.place("Notifications")), width: 900, height: 700)
+    t!.settle()
+    t!.tap("Web", settles: false)
+    t!.pump(5)
+    expect(t!.has("Notifications", AccessRole.Heading)).toBeTrue()
+    t!.wait(1.0)
+    expect(t!.has("Back to Notifications", AccessRole.Button)).toBeTrue()
+    expect(t!.has("Do Not Disturb")).toBeFalse()
+    t!.tap("Back to Notifications", AccessRole.Button, settles: false)
+    t!.pump(5)
+    expect(t!.has("Do Not Disturb")).toBeTrue()
+    t!.wait(1.0)
+    expect(t!.has("Back to Notifications", AccessRole.Button)).toBeFalse()
+  end
+end

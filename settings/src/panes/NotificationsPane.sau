@@ -42,11 +42,14 @@ export class NotificationsPane extends View
 
   fn body(context: BuildContext) -> View
     local app = context.state("app", "")
+    local back = fn() -> nil
+      app.set("")
+      BackLink.inside(false)
+    end
+    -- An app's page, pushed over the list (`NavigationStack`).
+    local page: View? = nil
     if app.text("") != "" then
-      return self.appPage(app.text(""), fn()
-        app.set("")
-        BackLink.inside(false)
-      end)
+      page = self.appPage(app.text(""), back)
     end
     local options = self.settings.options
     local changed = self.changed
@@ -90,7 +93,7 @@ export class NotificationsPane extends View
     if #apps > 0 then
       Table.insert(items, Group("Apps", apps))
     end
-    return Said.pane(items)
+    return NavigationStack(root: Said.pane(items), top: page, onBack: back, key: "apps")
   end
 
   -- One app's page.

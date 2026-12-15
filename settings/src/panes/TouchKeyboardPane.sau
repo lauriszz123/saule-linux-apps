@@ -45,10 +45,13 @@ export class TouchKeyboardPane extends View
     local again = fn()
       tick.set(tick.int(0) + 1)
     end
+    -- A layout's editor, pushed over the list (`NavigationStack`).
+    local list = self.list(context, again)
     if TouchKeyEditor.editing != nil then
-      return self.editor(context, again)
+      local editor, close = self.editor(context, again)
+      return NavigationStack(root: list, top: editor, onBack: close, key: "editor")
     end
-    return self.list(context, again)
+    return NavigationStack(root: list, key: "editor")
   end
 
   -- ---- the list --------------------------------------------------
@@ -233,7 +236,8 @@ export class TouchKeyboardPane extends View
     return page.rows[TouchKeyEditor.row]!.keys[TouchKeyEditor.index]
   end
 
-  local fn editor(context: BuildContext, again: Action) -> View
+  -- The editor, and the way back from it to the list.
+  local fn editor(context: BuildContext, again: Action) -> (View, Action)
     local layout = TouchKeyEditor.editing!
     local page = layout.page(TouchKeyEditor.page)
     local name = context.state("name", layout.name)
@@ -390,7 +394,7 @@ export class TouchKeyboardPane extends View
     end
     Table.insert(items, buttons)
     local column = VStack(alignment: StackAlignment.Fill, spacing: 18.0, children: items)
-    return ScrollView(child: column.padding(insets: Style.scrollInset()))
+    return ScrollView(child: column.padding(insets: Style.scrollInset())), close
   end
 
   -- The settings told of a layout renamed (or deleted, `to` "").

@@ -55,11 +55,15 @@ export class KeyboardPane extends View
       return TouchKeyboardPane(key: "touchOnly")
     end
     local touch = context.state("touch", false)
+    -- The touch keyboard's layouts, pushed over the pane
+    -- (`NavigationStack`).
+    local back = fn() -> nil
+      touch.set(false)
+      BackLink.inside(false)
+    end
+    local page: View? = nil
     if touch.flag(false) then
-      return TouchKeyboardPane(fn()
-        touch.set(false)
-        BackLink.inside(false)
-      end, key: "touch")
+      page = TouchKeyboardPane(back, key: "touch")
     end
     local recording = context.state("recording", "")
     local note = context.state("note", "")
@@ -201,7 +205,7 @@ export class KeyboardPane extends View
     local column = VStack(alignment: fill, spacing: 18.0, children: groups)
     local inset = Style.scrollInset()
     local scroll = ScrollView(child: column.padding(insets: inset))
-    return KeyboardListener(onKeyDown: typed, child: scroll)
+    return NavigationStack(root: KeyboardListener(onKeyDown: typed, child: scroll), top: page, onBack: back, key: "layouts")
   end
 
   -- How many layouts can be chosen, and how many a search lists.

@@ -127,4 +127,10 @@ export enum Pane
         return nil
     end
   end
+
+  -- Whether it opens panes of its own (`parent`): General, and Software
+  -- Update. Each is pushed over it, and slides back off it.
+  fn opensPanes() -> boolean
+    return self == Pane.General or self == Pane.Update
+  end
 end
