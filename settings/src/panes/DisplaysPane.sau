@@ -79,6 +79,7 @@ export class DisplaysPane extends View
       end
       Table.insert(items, Said.note("Reason: " .. why))
     end
+    DisplaysPane.driverChoice(settings, items)
 
     -- How large everything is drawn: on Saule Linux's own screen. Nested
     -- in another desktop, that desktop decides.
@@ -189,5 +190,38 @@ export class DisplaysPane extends View
       Table.insert(items, Said.note(said))
     end
     return Said.pane(items)
+  end
+
+  -- The driver of an NVIDIA chip: NVIDIA's own or the open one, or the
+  -- one chosen for the machine. Only where NVIDIA's driver runs the chip.
+  static fn driverChoice(settings: SystemSettings, items: table<View>) -> nil
+    local info = settings.machine
+    if info.nvidiaDriver == "" then
+      return
+    end
+    local driver = Segmented(
+      {"automatic", "nvidia", "open"},
+      {"Automatic", "NVIDIA", "Open Source"},
+      info.graphicsChoice,
+      fn(choice: string)
+        settings.tell(fn(wm: WmSettings)
+          wm.chooseGraphicsDriver(choice)
+        end)
+      end
+    )
+    local using = "Open Source"
+    if info.nvidiaDriver == "nvidia" then
+      using = "NVIDIA"
+    end
+    Table.insert(items, Group("NVIDIA Graphics", {Row("Driver", driver), Row("In use", Said(using))}))
+    local said = "Automatic uses NVIDIA's driver where it supports this computer, and the open source driver on laptops where it saves battery life."
+    if info.graphicsState == "restart" then
+      said = "Changes take effect after restarting."
+    elseif info.graphicsState == "downloading" then
+      said = "Downloading the NVIDIA driver…"
+    elseif info.graphicsState == "failed" then
+      said = "The NVIDIA driver couldn't be downloaded. It will be tried again after restarting."
+    end
+    Table.insert(items, Said.note(said, warning: info.graphicsState == "failed"))
   end
 end

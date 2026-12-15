@@ -1,0 +1,71 @@
+from uikit import *
+from "wmapi" import FakeWm, WmSettings, MachineInfo
+from model import SystemSettings
+from views import BackLink
+from SettingsWindow import SettingsWindow
+from support.Service import service, laptop
+
+-- Displays' choice of an NVIDIA chip's driver: shown only where NVIDIA's
+-- own driver runs the chip, and sent to the window manager when changed.
+describe "NVIDIA graphics driver" do
+  local fake: WmSettings? = nil
+  local machine: MachineInfo? = nil
+  local t: Tester? = nil
+
+  local open = fn() -> nil
+    local at = SettingsWindow.place("Displays")
+    t = Tester(SettingsWindow(SystemSettings(fake!), first: at), width: 900, height: 900)
+  end
+
+  before do
+    SettingsWindow.wanted = 0
+    BackLink.within = false
+    FakeWm.install()
+    machine = laptop()
+    fake = service(machine!)
+    Mock.stub(fake!, "chooseGraphicsDriver", nil)
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "a machine without an NVIDIA chip has no choice" do
+    open()
+    expect(t!.has("NVIDIA Graphics")).toBeFalse()
+  end
+
+  test "the driver in use, and the choice sent when changed" do
+    machine!.nvidiaDriver = "nouveau"
+    open()
+    expect(t!.has("NVIDIA Graphics")).toBeTrue()
+    expect(t!.has("Open Source")).toBeTrue()
+    expect(t!.find("Automatic", AccessRole.Radio).semantics.checked).toBe(true)
+    t!.tap("NVIDIA", AccessRole.Radio)
+    expect(Mock.calls(fake!, "chooseGraphicsDriver")).toEqual({{"nvidia"}})
+  end
+
+  test "a change waiting for a restart says so" do
+    machine!.nvidiaDriver = "nvidia"
+    machine!.graphicsChoice = "open"
+    machine!.graphicsState = "restart"
+    open()
+    expect(t!.find("Open Source", AccessRole.Radio).semantics.checked).toBe(true)
+    expect(t!.has("Changes take effect after restarting.")).toBeTrue()
+    t!.scroll("Renderer", 300.0)
+    t!.snapshot("nvidia graphics driver", tolerance: 8)
+  end
+
+  test "NVIDIA's files downloading, and failing to" do
+    machine!.nvidiaDriver = "nouveau"
+    machine!.graphicsChoice = "nvidia"
+    machine!.graphicsState = "downloading"
+    open()
+    expect(t!.has("Downloading the NVIDIA driver…")).toBeTrue()
+    t!.close()
+    machine!.graphicsState = "failed"
+    open()
+    expect(t!.has("The NVIDIA driver couldn't be downloaded. It will be tried again after restarting.")).toBeTrue()
+  end
+end
