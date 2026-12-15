@@ -86,7 +86,9 @@ export class Browser extends Picking
   -- look, only when it says it changed, and now and then besides.
   static few: integer = 400
 
-  fn init(folder: string)
+  -- `measured` false: the room on its disk is not asked for (a folder
+  -- shown as it was, sliding).
+  fn init(folder: string, measured: boolean = true)
     self.folder = folder
     self.super()
     self.readable = true
@@ -114,7 +116,9 @@ export class Browser extends Picking
     self.stamp = 0
     self.looks = 0
     self.reload()
-    self.measure()
+    if measured then
+      self.measure()
+    end
   end
 
   -- When the folder itself was last changed, as the system has it.

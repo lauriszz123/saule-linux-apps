@@ -14,6 +14,7 @@ export from Carry import *
 export from FolderPicker import *
 export from ShareSheet import *
 export from PickBar import *
+export from FolderSlide import *
 export from NameField import *
 export from FileRow import *
 export from FileList import *

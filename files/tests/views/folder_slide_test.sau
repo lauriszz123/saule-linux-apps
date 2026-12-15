@@ -1,0 +1,132 @@
+from uikit import *
+from "wmapi" import FakeWm, SystemLook
+from model import Browser
+from views import FilesWindow, FolderSlide, Look, Sidebar
+from support.Home import home
+
+-- On a tablet and a phone, a folder gone into slides in over the one it
+-- is in, and off it going back (by the button, or a finger from the
+-- left edge), as iPadOS Files has it. The one going off shows what it
+-- held to the end; a place chosen in the sidebar changes in place.
+class Slid
+  static docs: string = ""
+end
+
+fn opened(device: Device) -> Tester
+  local at = home()
+  Slid.docs = at .. "/Documents"
+  for name in {"Letters", "Old"} do
+    Os.capture("touch -d @1700003000 '${at}/Documents/${name}'")
+  end
+  Touch.setOn(device.touch)
+  Look.fit()
+  Look.useTablet()
+  FolderSlide.reset()
+  local browser = Browser(Slid.docs)
+  browser.layout = "list"
+  return Tester(FilesWindow(browser).background(SystemLook.window), device: device)
+end
+
+-- A few frames on: well into a slide, not through it.
+fn partWay(t: Tester) -> nil
+  t.pump(4)
+end
+
+describe "Folders sliding on a tablet and a phone" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+    Look.tablet = false
+    Sidebar.browsing = false
+    Touch.setOn(false)
+    FolderSlide.reset()
+    Look.fit()
+  end
+
+  test "a folder gone into slides in over the one it is in" do
+    local t = opened(Device.tabletUpright())
+    t.tap("Letters", AccessRole.ListItem, settles: false)
+    partWay(t)
+    -- Both there as it moves: the folder coming in, the one under it.
+    expect(t.has("Letters", AccessRole.Heading)).toBeTrue()
+    expect(t.has("Documents", AccessRole.Heading)).toBeTrue()
+    expect(t.has("to Ann.txt", AccessRole.ListItem)).toBeTrue()
+    expect(t.has("notes.txt", AccessRole.ListItem)).toBeTrue()
+    t.settle()
+    expect(t.has("Letters", AccessRole.Heading)).toBeTrue()
+    expect(t.has("Documents", AccessRole.Heading)).toBeFalse()
+    t.close()
+  end
+
+  test "Back slides it off, still showing what it held" do
+    local t = opened(Device.tabletUpright())
+    t.tap("Letters", AccessRole.ListItem)
+    t.tap("Back", AccessRole.Button, settles: false)
+    partWay(t)
+    expect(t.has("Letters", AccessRole.Heading)).toBeTrue()
+    expect(t.has("to Ann.txt", AccessRole.ListItem)).toBeTrue()
+    expect(t.has("Documents", AccessRole.Heading)).toBeTrue()
+    expect(t.has("notes.txt", AccessRole.ListItem)).toBeTrue()
+    t.settle()
+    expect(t.has("Letters", AccessRole.Heading)).toBeFalse()
+    expect(t.has("notes.txt", AccessRole.ListItem)).toBeTrue()
+    t.close()
+  end
+
+  test "two folders in and back out, each slides" do
+    local t = opened(Device.tabletUpright())
+    t.tap("Old", AccessRole.ListItem)
+    t.tap("Letters", AccessRole.ListItem, settles: false)
+    partWay(t)
+    expect(t.has("Old", AccessRole.Heading)).toBeTrue()
+    t.settle()
+    t.tap("Back", AccessRole.Button, settles: false)
+    partWay(t)
+    expect(t.has("Letters", AccessRole.Heading)).toBeTrue()
+    expect(t.has("Old", AccessRole.Heading)).toBeTrue()
+    t.settle()
+    t.tap("Back", AccessRole.Button, settles: false)
+    partWay(t)
+    expect(t.has("Old", AccessRole.Heading)).toBeTrue()
+    expect(t.has("Documents", AccessRole.Heading)).toBeTrue()
+    t.settle()
+    expect(t.has("Documents", AccessRole.Heading)).toBeTrue()
+    expect(t.has("Old", AccessRole.Heading)).toBeFalse()
+    t.close()
+  end
+
+  test "a finger from the left edge takes it back" do
+    local t = opened(Device.tabletUpright())
+    t.tap("Letters", AccessRole.ListItem)
+    t.dragAt(2.0, 500.0, 400.0, 0.0)
+    t.settle()
+    expect(t.has("Documents", AccessRole.Heading)).toBeTrue()
+    expect(t.has("Letters", AccessRole.Heading)).toBeFalse()
+    t.close()
+  end
+
+  test "a place chosen in the sidebar changes in place" do
+    local t = opened(Device.tabletOnItsSide())
+    t.tap("Downloads", settles: false)
+    t.pump(2)
+    expect(t.has("Documents", AccessRole.Heading)).toBeFalse()
+    expect(t.has("Downloads", AccessRole.Heading)).toBeTrue()
+    t.close()
+  end
+
+  test "on a phone too, Back by the folder's name" do
+    local t = opened(Device.phoneUpright())
+    t.tap("Letters", AccessRole.ListItem, settles: false)
+    partWay(t)
+    expect(t.has("Documents", AccessRole.Heading)).toBeTrue()
+    expect(t.has("Letters", AccessRole.Heading)).toBeTrue()
+    t.settle()
+    t.tap("Documents", AccessRole.Button)
+    expect(t.has("Documents", AccessRole.Heading)).toBeTrue()
+    expect(t.has("Letters", AccessRole.Heading)).toBeFalse()
+    t.close()
+  end
+end

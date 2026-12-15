@@ -1,0 +1,119 @@
+-- On a tablet or a phone, a folder gone into slides in over the one it
+-- is in, and off it again going back, as iPadOS Files and Settings have
+-- it (uikit's `NavigationStack`); a finger drawn in from the left edge
+-- takes it back too. Between folders not one inside the other (a place
+-- chosen in the sidebar) the folder changes in place.
+--
+-- The window has one `Browser`, already in the next folder when the
+-- slide starts. So the folder under one coming in is shown from a
+-- `Browser` of its own, as it was (`still`), and one going off is kept
+-- as it was last drawn: each build's folder is in a `Memo` of its own.
+--
+-- A stack made for a slide is first built as the screen was, and the
+-- build after (`due`, from the window's tick) moves: a stack first built
+-- with something on top shows it in place.
+
+from uikit import *
+from "fileskit" import Way
+from model import Browser
+
+export class FolderSlide
+  -- The folder the last build showed.
+  static shown: string = ""
+  -- The stack's number: a new stack for each slide that needs one.
+  static number: integer = 0
+  -- "rest": the folder alone; "coming": the one it was in alone, for one
+  -- build, the folder sliding in over it from the next ("pushed");
+  -- "going": the folder it was in over this one, for one build, then
+  -- sliding off ("rest").
+  static mode: string = "rest"
+  -- The still folder: under the one coming in, or over the one going.
+  static still: View? = nil
+  -- Builds of the window: each build's folder is new, the one before
+  -- kept as it was.
+  static builds: integer = 0
+  -- The room on the folder's disk, last known: the still one says it.
+  static available: integer = -1
+
+  -- Back where it was, for a new window (and each test).
+  static fn reset() -> nil
+    FolderSlide.shown = ""
+    FolderSlide.mode = "rest"
+    FolderSlide.still = nil
+  end
+
+  -- `path`, shown as `browser` would, in a `Browser` of its own.
+  static fn copy(browser: Browser, path: string) -> Browser
+    local shown = Browser(path, measured: false)
+    shown.layout = browser.layout
+    shown.by = browser.by
+    shown.ascending = browser.ascending
+    shown.hidden = browser.hidden
+    shown.width = browser.width
+    shown.compact = browser.compact
+    shown.available = FolderSlide.available
+    shown.reload()
+    return shown
+  end
+
+  -- The folder (`live`, built from `browser`) as it is to be shown:
+  -- sliding, where it has just been gone into or back out of. `build`
+  -- makes another folder's screen; `back` goes back out of this one.
+  static fn of(browser: Browser, live: View, build: fn(Browser) -> View, back: Action) -> View
+    FolderSlide.builds += 1
+    local now = Memo(stamp: tostring(FolderSlide.builds), child: live)
+    local was = FolderSlide.shown
+    local here = browser.folder
+    FolderSlide.shown = here
+    if was != "" and was != here then
+      if Way.within(here, was) then
+        -- In: the one it was in under it.
+        FolderSlide.number += 1
+        FolderSlide.still = build(FolderSlide.copy(browser, was))
+        FolderSlide.mode = "coming"
+      elseif Way.within(was, here) and FolderSlide.mode == "pushed" then
+        -- Out of one that slid in: it slides off this stack as it was
+        -- last drawn.
+        FolderSlide.mode = "rest"
+        FolderSlide.still = nil
+      elseif Way.within(was, here) then
+        FolderSlide.number += 1
+        FolderSlide.still = build(FolderSlide.copy(browser, was))
+        FolderSlide.mode = "going"
+      else
+        FolderSlide.number += 1
+        FolderSlide.mode = "rest"
+        FolderSlide.still = nil
+      end
+    end
+    FolderSlide.available = browser.available
+
+    local key = "folders " .. tostring(FolderSlide.number)
+    local still = FolderSlide.still
+    match FolderSlide.mode
+      case "coming" then
+        return NavigationStack(root: still!, onBack: back, key: key)
+      case "pushed" then
+        return NavigationStack(root: still!, top: now, onBack: back, key: key)
+      case "going" then
+        return NavigationStack(root: now, top: still!, onBack: back, key: key)
+      case _ then
+        return NavigationStack(root: now, onBack: back, key: key)
+    end
+  end
+
+  -- A slide's first build drawn: true when the window is to be built
+  -- again, for it to move.
+  static fn due() -> boolean
+    if FolderSlide.mode == "coming" then
+      FolderSlide.mode = "pushed"
+      return true
+    end
+    if FolderSlide.mode == "going" then
+      FolderSlide.mode = "rest"
+      FolderSlide.still = nil
+      return true
+    end
+    return false
+  end
+end

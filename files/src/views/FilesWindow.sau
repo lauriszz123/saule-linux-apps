@@ -33,6 +33,7 @@ from Sidebar import Sidebar
 from PlaceList import PlaceList
 from Phone import Phone
 from TagViews import TagSheet
+from FolderSlide import FolderSlide
 from ShareSheet import ShareSheet
 from FolderPicker import FolderPicker
 from FilesBar import FilesBar
@@ -105,6 +106,10 @@ export class FilesWindow extends View
     local bag: table = el.data.scratch
     if FilesWindow.stale then
       FilesWindow.stale = false
+      el.markNeedsBuild()
+    end
+    -- A folder's slide, its first build drawn: built again to move.
+    if FolderSlide.due() then
       el.markNeedsBuild()
     end
 
@@ -229,6 +234,51 @@ export class FilesWindow extends View
       FilesWindow.noticeAt = Os.clock()
     end
 
+    local folder = FilesWindow.screen(browser, refresh, context)
+    -- On a tablet or a phone, a folder gone into slides in over the one
+    -- it is in, and off it going back (`FolderSlide`).
+    if Look.tablet then
+      folder = FolderSlide.of(browser, folder, fn(shown: Browser) -> View
+        return FilesWindow.screen(shown, fn() end, context)
+      end, fn()
+        browser.up()
+        refresh()
+      end)
+    end
+    local window: View = HStack(alignment: StackAlignment.Fill) do
+      PlaceList(browser, refresh).frame(width: Look.sidebar(browser.compact))
+      folder.expanded()
+    end
+    if Sidebar.overlay then
+      window = FilesWindow.over(folder, PlaceList(browser, refresh, key: "places"))
+    end
+    -- On a phone, the places, and the folder pushed over them.
+    if Sidebar.phone() then
+      window = Phone.screen(browser, refresh, folder)
+    end
+
+    local layers: table<View> = {window}
+    local sheet: View? = nil
+    if browser.asking != "" then
+      sheet = FilesWindow.question(browser, refresh)
+    end
+    Table.insert(layers, Presence(sheet, key: "sheet"))
+
+    local keys = fn(e: KeyEvent) -> boolean
+      local handled = FilesWindow.key(browser, e)
+      if handled then
+        refresh()
+      end
+      return handled
+    end
+    local all = ZStack(children: layers)
+    local listening = KeyboardListener(onKeyDown: keys, child: all)
+    return Theme(data: Look.theme(), child: listening)
+  end
+
+  -- The folder `browser` is in, as the window shows it: its bar at the
+  -- top, what is in it, and the bar along its foot.
+  static fn screen(browser: Browser, refresh: Action, context: BuildContext) -> View
     local content: View = FileList(browser, refresh)
     if browser.layout == "icons" then
       content = FileTiles(browser, refresh)
@@ -318,35 +368,7 @@ export class FilesWindow extends View
         Spacer().frame(height: DeviceForm.homeBar).background(PathBar.ground())
       end
     end
-    local window: View = HStack(alignment: StackAlignment.Fill) do
-      PlaceList(browser, refresh).frame(width: Look.sidebar(browser.compact))
-      folder.expanded()
-    end
-    if Sidebar.overlay then
-      window = FilesWindow.over(folder, PlaceList(browser, refresh, key: "places"))
-    end
-    -- On a phone, the places, and the folder pushed over them.
-    if Sidebar.phone() then
-      window = Phone.screen(browser, refresh, folder)
-    end
-
-    local layers: table<View> = {window}
-    local sheet: View? = nil
-    if browser.asking != "" then
-      sheet = FilesWindow.question(browser, refresh)
-    end
-    Table.insert(layers, Presence(sheet, key: "sheet"))
-
-    local keys = fn(e: KeyEvent) -> boolean
-      local handled = FilesWindow.key(browser, e)
-      if handled then
-        refresh()
-      end
-      return handled
-    end
-    local all = ZStack(children: layers)
-    local listening = KeyboardListener(onKeyDown: keys, child: all)
-    return Theme(data: Look.theme(), child: listening)
+    return folder
   end
 
   -- The folder with the sidebar over it, slid in from the left as far
