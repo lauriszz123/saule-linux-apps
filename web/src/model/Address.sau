@@ -43,19 +43,22 @@ export class Address
   end
 
   -- For a search's query: letters, digits and "-_.~" as they are, a
-  -- space a "+", every other byte as %XX.
+  -- space a "+", every other byte as %XX: a letter outside English
+  -- ("ą") is two or more bytes, each its own %XX, as a web address has
+  -- them.
   static fn encode(text: string) -> string
     local kept = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~"
     local hex = "0123456789ABCDEF"
+    local raw = Bytes.fromString(text)
     local out: table<string> = {}
-    for i = 1, String.len(text) do
-      local c = String.sub(text, i, i)
-      if c == " " then
+    for i = 1, Bytes.len(raw) do
+      local byte = Bytes.byte(raw, i) ?? 0
+      local c = String.char(byte)
+      if byte == 32 then
         Table.insert(out, "+")
-      elseif String.indexOf(kept, c) != nil then
+      elseif byte < 128 and String.indexOf(kept, c) != nil then
         Table.insert(out, c)
       else
-        local byte = String.byte(c) ?? 0
         local low = byte % 16
         local high = Math.floor((byte - low) / 16)
         Table.insert(out, "%" .. String.sub(hex, high + 1, high + 1) .. String.sub(hex, low + 1, low + 1))
@@ -99,31 +102,39 @@ export class Address
     return Address.decode(query)
   end
 
+  -- The other way: "+" a space, %XX a byte, the bytes read as UTF-8
+  -- text (as they are, where they are not).
   static fn decode(text: string) -> string
     local hex = "0123456789abcdef"
-    local out: table<string> = {}
+    local out: table<integer, byte> = {}
     local i = 1
     local n = String.len(text)
     while i <= n do
       local c = String.sub(text, i, i)
+      local high: integer? = nil
+      local low: integer? = nil
+      if c == "%" and i + 2 <= n then
+        high = String.indexOf(hex, String.lower(String.sub(text, i + 1, i + 1)))
+        low = String.indexOf(hex, String.lower(String.sub(text, i + 2, i + 2)))
+      end
       if c == "+" then
-        Table.insert(out, " ")
+        Table.insert(out, (32 as byte) ?? 0)
         i += 1
-      elseif c == "%" and i + 2 <= n then
-        local high = String.indexOf(hex, String.lower(String.sub(text, i + 1, i + 1)))
-        local low = String.indexOf(hex, String.lower(String.sub(text, i + 2, i + 2)))
-        if high != nil and low != nil then
-          Table.insert(out, String.char((high! - 1) * 16 + low! - 1))
-          i += 3
-        else
-          Table.insert(out, c)
-          i += 1
-        end
+      elseif high != nil and low != nil then
+        Table.insert(out, (((high! - 1) * 16 + low! - 1) as byte) ?? 0)
+        i += 3
       else
-        Table.insert(out, c)
+        local raw = Bytes.fromString(c)
+        for k = 1, Bytes.len(raw) do
+          Table.insert(out, Bytes.byte(raw, k) ?? 0)
+        end
         i += 1
       end
     end
-    return String.join("", out)
+    local made = Bytes.fromArray(out)
+    if made == nil then
+      return text
+    end
+    return Bytes.toString(made!) ?? text
   end
 end
