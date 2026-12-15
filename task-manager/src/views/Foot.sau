@@ -32,7 +32,7 @@ export class Foot
     end
     Table.insert(held, figures)
     Table.insert(held, Spacer())
-    return VStack(alignment: StackAlignment.Fill, children: held).frame(width: width * Sizes.grown())
+    return VStack(alignment: StackAlignment.Fill, children: held).frame(width: width * Look.textGrown())
   end
 
   -- A graph under its title, `width` wide: a box of its own, as a
@@ -43,7 +43,7 @@ export class Foot
       heading.centered()
       graph.expanded()
     end
-    return column.frame(width: width * Sizes.grown())
+    return column.frame(width: width * Look.textGrown())
   end
 
   -- A small heading over a few lines.
@@ -89,7 +89,8 @@ export class Foot
     local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0)
     return VStack(alignment: StackAlignment.Fill) do
       show(line)
-      row.padding(insets: inset).frame(height: Look.footHeight()).background(SystemLook.bar)
+      -- At least its height, and as tall as its figures are.
+      row.padding(insets: inset).frame(minHeight: Look.footHeight()).background(SystemLook.bar)
     end
   end
 end

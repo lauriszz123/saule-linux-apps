@@ -29,7 +29,13 @@ export class Look
 
   -- The panel along the foot, and how far in a row's children sit.
   static fn footHeight() -> float
-    return 104.0 * Sizes.grown()
+    return 104.0 * Look.textGrown()
+  end
+
+  -- As much as its text is drawn larger: as chosen, and as a tablet or
+  -- phone draws it.
+  static fn textGrown() -> float
+    return Math.max(Touch.text(), Sizes.grown())
   end
 
   static fn indent() -> float
