@@ -1,0 +1,52 @@
+from uikit import *
+from "wmapi" import FakeWm
+from EditorApp import EditorApp
+from views import EditorWindow
+from support.Files import home, write
+
+-- Files dragged to Editor from Files (or onto its icon in the Dock): the
+-- window manager hands their paths to the app (`WmApp.onDrop`).
+describe "Files dropped on Editor" do
+  after do
+    FakeWm.remove()
+  end
+
+  test "each opens in a tab of its own, a folder left aside" do
+    local wm = FakeWm.install()
+    local docs = home() .. "/Documents"
+    write(docs .. "/one.txt", "one")
+    write(docs .. "/two.md", "two")
+    local app = EditorApp()
+    expect(wm.drops).toBe(true)
+    EditorWindow.state.stale = false
+    wm.drop({docs .. "/one.txt", docs, docs .. "/two.md"}, 40.0, 60.0)
+    local paths: table<string> = {}
+    for document in app.tabs.documents do
+      if document.path != "" then
+        Table.insert(paths, document.path)
+      end
+    end
+    expect(paths).toEqual({docs .. "/one.txt", docs .. "/two.md"})
+    expect(EditorWindow.state.stale).toBe(true)
+  end
+
+  test "one already open is shown, not opened again" do
+    local wm = FakeWm.install()
+    local docs = home() .. "/Documents"
+    write(docs .. "/one.txt", "one")
+    local app = EditorApp()
+    wm.drop({docs .. "/one.txt"})
+    local before = #app.tabs.documents
+    wm.drop({docs .. "/one.txt"})
+    expect(#app.tabs.documents).toBe(before)
+  end
+
+  test "what is no longer there opens nothing" do
+    local wm = FakeWm.install()
+    local docs = home() .. "/Documents"
+    local app = EditorApp()
+    local before = #app.tabs.documents
+    wm.drop({docs .. "/gone.txt"})
+    expect(#app.tabs.documents).toBe(before)
+  end
+end

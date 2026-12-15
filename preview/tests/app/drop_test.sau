@@ -1,0 +1,40 @@
+from uikit import *
+from "wmapi" import FakeWm
+from PreviewApp import PreviewApp
+
+-- Files dragged to Preview from Files (or onto its icon in the Dock): the
+-- window manager hands their paths to the app (`WmApp.onDrop`).
+fn written(path: string) -> string
+  local file = Io.open(path, IoMode.Write)!
+  file.write("# Notes\n")
+  file.close()
+  return path
+end
+
+describe "Files dropped on Preview" do
+  after do
+    FakeWm.remove()
+  end
+
+  test "the first that is not a folder takes the place of the one shown" do
+    local wm = FakeWm.install()
+    local home = Fake.home()
+    Os.mkdir(home .. "/Pictures", true)
+    local first = written(home .. "/notes.md")
+    written(home .. "/other.md")
+    local app = PreviewApp()
+    expect(wm.drops).toBe(true)
+    wm.drop({home .. "/Pictures", first, home .. "/other.md"}, 10.0, 10.0)
+    expect(app.document.pending).toBe(first)
+  end
+
+  test "folders alone, or what is gone, change nothing" do
+    local wm = FakeWm.install()
+    local home = Fake.home()
+    Os.mkdir(home .. "/Pictures", true)
+    local app = PreviewApp()
+    app.document.pending = ""
+    wm.drop({home .. "/Pictures", home .. "/gone.png"})
+    expect(app.document.pending).toBe("")
+  end
+end
