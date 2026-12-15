@@ -115,4 +115,26 @@ describe "Panes pushed" do
     expect(t!.has("Notifications")).toBeTrue()
     expect(t!.has("Back to Settings", AccessRole.Button)).toBeFalse()
   end
+
+  -- A finger drawn from the left edge on a page inside General: back to
+  -- General, not to the list (both stacks share that edge).
+  test "a swipe back from a page inside General goes back to General" do
+    Touch.setOn(true)
+    t = Tester(SettingsWindow(SystemSettings(fake!)), width: 420, height: 700)
+    t!.settle()
+    t!.tap("General")
+    t!.tap("Software Update")
+    expect(t!.has("Back to General", AccessRole.Button)).toBeTrue()
+    t!.dragAt(2.0, 400.0, 300.0, 0.0)
+    t!.settle()
+    expect(t!.has("Back to General", AccessRole.Button)).toBeFalse()
+    expect(t!.has("Back to Settings", AccessRole.Button)).toBeTrue()
+    expect(t!.has("Software Update")).toBeTrue()
+    -- And from General, back to the list.
+    t!.dragAt(2.0, 400.0, 300.0, 0.0)
+    t!.settle()
+    expect(t!.has("Back to Settings", AccessRole.Button)).toBeFalse()
+    expect(t!.has("Notifications")).toBeTrue()
+    Touch.setOn(false)
+  end
 end
