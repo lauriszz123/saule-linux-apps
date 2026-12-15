@@ -4,7 +4,7 @@
 from uikit import *
 from "wmapi" import AppJob, InstalledApp, SystemLook
 from Catalog import CatalogApp
-from GetButton import GetButton
+from GetButton import GetButton, WideButton
 from Pictures import Pictures
 from Store import Store
 from Style import Style
@@ -14,7 +14,9 @@ export class Parts
   -- colour of its own until then.
   static fn icon(app: CatalogApp, size: float) -> View
     local path = Pictures.path(app.icon)
-    if path != nil then
+    -- A picture that doesn't load (not whole yet, or broken): the tile,
+    -- never a blank.
+    if path != nil and Images.has(path!) then
       return Image(path: path!, width: size, height: size, fit: ContentMode.Contain).accessibilityHidden()
     end
     return Parts.tile(app.name, size)
@@ -173,29 +175,13 @@ export class Parts
 
   -- Get, Open or Delete: a pill, its words in `tint`; dimmed while
   -- something else is being done.
+  -- A pill button (Open, Delete, OK), as Get is: lit under the pointer.
   static fn pill(label: string, onTap: Action, dim: boolean = false, tint: Color? = nil) -> View
-    local colour = tint ?? SystemLook.accent
-    if dim then
-      colour = SystemLook.dimText
-    end
-    local words = Text(label).role(TextRole.Body).bold().foregroundStyle(colour)
-    local shown = words.padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 5.0)).background(SystemLook.button, 14.0)
-    -- The pill as an iPhone's is, pressed over a finger's height round it.
-    local reach = shown.padding(insets: EdgeInsets.symmetric(horizontal: 0.0, vertical: Touch.pick(0.0, 4.0)))
-    return Accessible(Semantics(role: AccessRole.Button, label: label, disabled: dim), GestureArea(child: reach, onTap: onTap))
+    return GetButton(label, onTap, dim: dim, tint: tint)
   end
 
   static fn wideButton(label: string, colour: Color, onTap: Action) -> View
-    -- White on the accent, as a default button's words are; the look's
-    -- own text on the quiet grey.
-    local ink = SystemLook.text
-    if colour == SystemLook.accent or colour == SystemLook.danger then
-      ink = Color(1.0, 1.0, 1.0)
-    end
-    local words = Text(label).role(TextRole.Body).foregroundStyle(ink).centered()
-    return GestureArea(child: words.background(colour, SystemLook.corner(8.0)), onTap: onTap)
-      .accessibility(role: AccessRole.Button, label: label)
-      .expanded()
+    return WideButton(label, colour, onTap).expanded()
   end
 
   static fn note(words: string, warning: boolean = false) -> View

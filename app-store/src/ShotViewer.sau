@@ -1,0 +1,67 @@
+-- A screenshot shown over the whole window, as a Mac's App Store shows
+-- one clicked: on black, as large as it fits, with the others a press of
+-- an arrow (or a tap at either side) away. Escape, the close button or a
+-- tap on the black puts it away.
+
+from uikit import *
+from "wmapi" import SystemLook
+from Store import Store
+
+export class ShotViewer
+  static fn view(store: Store) -> View
+    local count = #store.shots
+    local at = store.shot
+    local path = store.shots[at] ?? ""
+    local close = fn()
+      store.shots = {}
+      store.dirty = true
+    end
+    local go = fn(step: integer)
+      local next = at + step
+      if next >= 1 and next <= count then
+        store.shot = next
+        store.dirty = true
+      end
+    end
+    local black = GestureArea(child: Spacer().background(Color(0.0, 0.0, 0.0, 0.92)), onTap: close)
+    local picture = Image(path: path, fit: ContentMode.Contain)
+      .accessibility(role: AccessRole.Image, label: "Screenshot " .. tostring(at) .. " of " .. tostring(count))
+    local layers: table<View> = {
+      Positioned(child: black, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0),
+      Positioned(child: picture, left: 64.0, top: 56.0, right: 64.0, bottom: 56.0),
+      Positioned(child: ShotViewer.round(Icons.close, "Close", close), left: 16.0, top: 14.0),
+    }
+    if at > 1 then
+      Table.insert(layers, Positioned(child: Center(child: ShotViewer.round(Icons.chevronLeft, "Previous Screenshot", fn() go(-1) end)).frame(width: Touch.pick(36.0, 44.0)), left: 12.0, top: 0.0, bottom: 0.0))
+    end
+    if at < count then
+      Table.insert(layers, Positioned(child: Center(child: ShotViewer.round(Icons.chevronRight, "Next Screenshot", fn() go(1) end)).frame(width: Touch.pick(36.0, 44.0)), right: 12.0, top: 0.0, bottom: 0.0))
+    end
+    -- Modal, as an alert is: Escape is its, not the page's under it.
+    return Focus(child: ZStack(alignment: Alignment.center(), children: layers), global: true, tabStop: false, modal: true, onKeyDown: fn(event: KeyEvent) -> boolean
+      if event.key == "left" then
+        go(-1)
+        return true
+      end
+      if event.key == "right" then
+        go(1)
+        return true
+      end
+      -- Before the page's own way back, which is under it.
+      if event.key == "escape" then
+        close()
+        return true
+      end
+      return false
+    end)
+  end
+
+  -- A round button on the black: close, or the way to another.
+  static fn round(glyph: integer, label: string, onTap: Action) -> View
+    local size = Touch.pick(36.0, 44.0)
+    return GestureArea(child: Icon(glyph, size: 22.0, color: Color(1.0, 1.0, 1.0)).centered()
+      .frame(width: size, height: size).background(Color(1.0, 1.0, 1.0, 0.16), size / 2.0), onTap: onTap)
+      .cursor("pointer")
+      .accessibility(role: AccessRole.Button, label: label)
+  end
+end

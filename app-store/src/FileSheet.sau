@@ -4,16 +4,22 @@
 
 from uikit import *
 from "wmapi" import InstalledApp, SystemLook
+from PackageFacts import PackageFacts
 from Parts import Parts
 from Store import Store
 
 export class FileSheet
   -- Opened with a file: install it?, then how that goes.
   static fn fileSheet(store: Store) -> View
+    local facts = store.fileFacts()
     local name = store.fileName()
+    if facts.name != "" then
+      name = facts.name
+    end
     local state = store.machine.appsState
     local title = "Install “" .. name .. "”?"
     local said = "The app will be added to the home screen and Spotlight."
+    local asking = not store.fileAsked
     local buttons: table<View> = {
       Parts.wideButton("Cancel", SystemLook.buttonOn, fn()
         store.file = ""
@@ -60,6 +66,11 @@ export class FileSheet
         .accessibility(role: AccessRole.Heading, label: title, level: 1),
       Text(said).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).multilineTextAlignment(TextAlign.Center).lineLimit(3),
     }
+    -- Asked first: what it is and who made it, as a Mac shows an app
+    -- downloaded from the internet before it is opened.
+    if asking then
+      FileSheet.about(items, facts, store.fileName())
+    end
     -- Not asked yet: the password, as a Mac asks for it before a
     -- package is installed.
     if not store.fileAsked and store.machine.hasPassword then
@@ -86,6 +97,35 @@ export class FileSheet
     Table.insert(items, Spacer().frame(height: 6.0))
     Table.insert(items, row.frame(width: 300.0, height: 36.0))
     local column = VStack(alignment: StackAlignment.Center, spacing: 10.0, sizing: StackSize.Fit, children: items)
-    return column.padding(24.0).centered()
+    return ScrollView(child: column.padding(24.0).centered())
+  end
+
+  -- The package's details, then the warning a downloaded app has.
+  static fn about(items: table<View>, facts: PackageFacts, file: string) -> nil
+    if facts.summary != "" then
+      Table.insert(items, Text(facts.summary).role(TextRole.Body).foregroundStyle(SystemLook.text)
+        .multilineTextAlignment(TextAlign.Center).lineLimit(2).frame(width: 420.0))
+    end
+    local rows: table<View> = {}
+    if facts.maker != "" then
+      Table.insert(rows, Row.value("Developer", facts.maker))
+    end
+    if facts.version != "" then
+      Table.insert(rows, Row.value("Version", facts.version))
+    end
+    if facts.size() != "" then
+      Table.insert(rows, Row.value("Size", facts.size()))
+    end
+    Table.insert(rows, Row.value("File", file))
+    if facts.website != "" then
+      Table.insert(rows, Row.value("Website", facts.website))
+    end
+    Table.insert(items, Group("Information", rows, prominent: true).frame(width: 420.0))
+    if facts.description != "" then
+      Table.insert(items, Text(facts.description).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
+        .lineLimit(8).frame(width: 420.0))
+    end
+    Table.insert(items, Parts.note("Downloaded from the internet, not the App Store. Install it only if it comes from a developer you trust.", warning: true)
+      .frame(width: 420.0))
   end
 end

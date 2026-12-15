@@ -2,7 +2,10 @@
 -- circle, which turns while the app waits its turn, then fills as a ring
 -- while it downloads and installs; installed, it opens out again as
 -- Open. The words saying which (Waiting, Downloading, Installing) are
--- the row's (`Parts.status`).
+-- the row's (`Parts.under`).
+--
+-- Under the pointer the pill brightens and the pointer is a hand; it is
+-- also the App Store's other buttons (Open, Delete, OK: `Parts.pill`).
 
 from shine import Graphics, Timer
 from uikit import *
@@ -20,13 +23,15 @@ export class GetButton extends View
   said: string
   -- The app's name: "Get GIMP", to a screen reader.
   name: string
+  -- The words' colour: the accent unless given (Delete's red).
+  tint: Color?
 
   -- The pill's size, and the circle's.
   static width: float = Touch.pick(72.0, 80.0)
   static height: float = Touch.pick(28.0, 32.0)
 
   fn init(label: string, onTap: Action, getting: boolean = false, fraction: float = -1.0,
-      dim: boolean = false, said: string = "", name: string = "", key: string? = nil)
+      dim: boolean = false, said: string = "", name: string = "", tint: Color? = nil, key: string? = nil)
     self.super(key)
     self.label = label
     self.onTap = onTap
@@ -35,10 +40,15 @@ export class GetButton extends View
     self.dim = dim
     self.said = said
     self.name = name
+    self.tint = tint
   end
 
   fn body(context: BuildContext) -> View
-    local round = motionOn(context.data().scratch, "round", self.getting, duration: 0.3, easing: EasingTypes.OutCubic)
+    local scratch: table = context.data().scratch
+    local round = motionOn(scratch, "round", self.getting, duration: 0.3, easing: EasingTypes.OutCubic)
+    -- Under the pointer the pill brightens, as fast as a Mac's does.
+    local lit = motionOn(scratch, "lit", scratch.hover == true and not self.dim, duration: 0.12)
+    local tint = self.tint
     local label = self.label
     local getting = self.getting
     local fraction = self.fraction
@@ -50,14 +60,16 @@ export class GetButton extends View
       named = label .. " " .. self.name
     end
     local shown = AnimatedBuilder(round, fn(t: float) -> View
-      local ink = SystemLook.accent
+      local ink = tint ?? SystemLook.accent
       if dim then
         ink = SystemLook.dimText
       end
       -- The words go as the pill draws in, faster than it does.
       local words = Math.max(0.0, 1.0 - t * 2.5)
       return ZStack(alignment: Alignment.center()) do
-        GetRing(t, fraction)
+        AnimatedBuilder(lit, fn(glow: float) -> View
+          return GetRing(t, fraction, glow)
+        end)
         if words > 0.0 then
           Text(label).role(TextRole.Body).bold().foregroundStyle(ink).opacity(words).accessibilityHidden()
         end
@@ -72,7 +84,17 @@ export class GetButton extends View
       end
       return Accessible(Semantics(role: AccessRole.ProgressBar, label: said .. " " .. self.name, value: value), reach)
     end
-    return Accessible(Semantics(role: AccessRole.Button, label: named, disabled: dim), GestureArea(child: reach, onTap: onTap))
+    local area = GestureArea(child: reach, onTap: onTap, onHover: fn(over: boolean)
+      if (scratch.hover == true) != over then
+        scratch.hover = over
+        context.markNeedsBuild()
+      end
+    end)
+    local pressable: View = area
+    if not dim then
+      pressable = area.cursor("pointer")
+    end
+    return Accessible(Semantics(role: AccessRole.Button, label: named, disabled: dim), pressable)
   end
 end
 
@@ -82,11 +104,14 @@ end
 export class GetRing extends View
   t: float
   fraction: float
+  -- Under the pointer, 0 to 1: the pill brighter.
+  lit: float
 
-  fn init(t: float, fraction: float, key: string? = nil)
+  fn init(t: float, fraction: float, lit: float = 0.0, key: string? = nil)
     self.super(key)
     self.t = t
     self.fraction = fraction
+    self.lit = lit
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -103,7 +128,8 @@ export class GetRing extends View
     local cy = y + h / 2.0
     -- The pill, fading as it becomes the circle: the circle is a ring.
     if t < 1.0 then
-      SystemLook.button.withAlpha(SystemLook.button.a * (1.0 - t)).apply()
+      local fill = SystemLook.button.lerp(SystemLook.buttonOn, self.lit)
+      fill.withAlpha(fill.a * (1.0 - t)).apply()
       Graphics.rectangle("fill", cx - width / 2.0, cy - h / 2.0, width, h, h / 2.0)
     end
     if t <= 0.5 then
@@ -143,5 +169,43 @@ export class GetRing extends View
       bag.at = now
     end
     Graphics.setLineWidth(1.0)
+  end
+end
+
+-- A wide button in an alert (Cancel, Delete): `colour` filled, lit
+-- under the pointer as Get is.
+export class WideButton extends View
+  label: string
+  colour: Color
+  onTap: Action
+
+  fn init(label: string, colour: Color, onTap: Action, key: string? = nil)
+    self.super(key)
+    self.label = label
+    self.colour = colour
+    self.onTap = onTap
+  end
+
+  fn body(context: BuildContext) -> View
+    local scratch: table = context.data().scratch
+    local lit = motionOn(scratch, "lit", scratch.hover == true, duration: 0.12)
+    -- White on the accent, as a default button's words are; the look's
+    -- own text on the quiet grey.
+    local ink = SystemLook.text
+    if self.colour == SystemLook.accent or self.colour == SystemLook.danger then
+      ink = Color(1.0, 1.0, 1.0)
+    end
+    local label = self.label
+    local colour = self.colour
+    local shown = AnimatedBuilder(lit, fn(glow: float) -> View
+      local fill = colour.lerp(Color(1.0, 1.0, 1.0, colour.a), 0.12 * glow)
+      return Text(label).role(TextRole.Body).foregroundStyle(ink).centered().background(fill, SystemLook.corner(8.0))
+    end)
+    return GestureArea(child: shown, onTap: self.onTap, onHover: fn(over: boolean)
+      if (scratch.hover == true) != over then
+        scratch.hover = over
+        context.markNeedsBuild()
+      end
+    end).cursor("pointer").accessibility(role: AccessRole.Button, label: label)
   end
 end

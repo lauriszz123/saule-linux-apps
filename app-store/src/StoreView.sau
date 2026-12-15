@@ -16,6 +16,7 @@ from Parts import Parts
 from Permissions import Permissions
 from Pictures import Pictures
 from Sidebar import Sidebar
+from ShotViewer import ShotViewer
 from Store import Store
 from Style import Style
 
@@ -141,6 +142,10 @@ export class StoreView extends View
         Sidebar(store).frame(width: Style.sidebarWidth)
         shown.expanded()
       end
+    end
+    if #store.shots > 0 then
+      local under = layout
+      layout = ZStack(alignment: Alignment.center(), children: {under, Positioned(child: ShotViewer.view(store), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0)})
     end
     if store.deleting != "" then
       local under = layout

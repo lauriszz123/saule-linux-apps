@@ -10,6 +10,7 @@
 -- With no window manager to ask (App Store run on its own) nothing is
 -- installed and nothing can be.
 
+from PackageFacts import PackageFacts
 from "wmapi" import AppJob, InstalledApp, MachineInfo, WmService, WmSettings
 from log import Logger
 from Catalog import Catalog, CatalogApp
@@ -43,6 +44,13 @@ export class Store
   asked: string = ""
   -- The installed app asked about before it is deleted (its id), or "".
   deleting: string = ""
+  -- The screenshots shown over the window (their files), and which;
+  -- none while the page is shown (`ShotViewer`).
+  shots: table<string> = {}
+  shot: integer = 1
+  -- What `file` says of itself (`fileFacts`).
+  facts: PackageFacts? = nil
+  factsFile: string = ""
   -- The failure put away (its words): not shown again.
   dismissed: string = ""
   -- Something changed here: the window is built again.
@@ -335,6 +343,15 @@ export class Store
   end
 
   -- The file's name, without the folders before it.
+  -- What the file opened with says of itself, read once.
+  fn fileFacts() -> PackageFacts
+    if self.factsFile != self.file or self.facts == nil then
+      self.factsFile = self.file
+      self.facts = PackageFacts.read(self.file)
+    end
+    return self.facts!
+  end
+
   fn fileName() -> string
     local parts = String.split(self.file, "/")
     return parts[#parts] ?? self.file

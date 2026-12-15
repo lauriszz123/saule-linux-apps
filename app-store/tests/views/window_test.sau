@@ -1,5 +1,6 @@
 from uikit import *
 from "wmapi" import FakeWm, MachineInfo, WmSettings
+from PackageFacts import PackageFacts
 from Store import Store
 from StoreView import StoreView
 from support.Service import app, catalog, job, machine, service
@@ -117,6 +118,81 @@ describe "The window" do
     expect(t!.has("Downloading… 73%")).toBeTrue()
     expect(t!.find("Downloading Steam", AccessRole.ProgressBar).semantics.value).toBe("Downloading 73%")
     t!.snapshot("page getting", tolerance: 8)
+  end
+
+  test "shows a screenshot over the window, the others an arrow away" do
+    -- GIMP's second screenshot here as well as its first.
+    local pictures = "tests/fixtures/pictures/https___dl.flathub.org_media_org_gimp_GIMP_800933a572869e1c8daee367dc2287cb_screenshots_"
+    local second = pictures .. "image-2_752x410_1.png"
+    Os.execute("cp '" .. pictures .. "image-1_752x423_1.png' '" .. second .. "'")
+    open("")
+    t!.tap("Graphics & Design")
+    t!.tap("GNU Image Manipulation Program", AccessRole.Button)
+    t!.settle()
+    local shots = t!.findAll("Screenshot", AccessRole.Button)
+    expect(#shots).toBe(2)
+    local first = shots[1]!.frame
+    t!.tapAt(first.x + first.width / 2.0, first.y + first.height / 2.0)
+    t!.settle()
+    expect(t!.has("Screenshot 1 of 2")).toBeTrue()
+    expect(t!.has("Previous Screenshot")).toBeFalse()
+    t!.snapshot("screenshot", tolerance: 8)
+    t!.press("right")
+    t!.settle()
+    expect(t!.has("Screenshot 2 of 2")).toBeTrue()
+    expect(t!.has("Next Screenshot")).toBeFalse()
+    t!.tap("Previous Screenshot", AccessRole.Button)
+    t!.settle()
+    expect(t!.has("Screenshot 1 of 2")).toBeTrue()
+    t!.press("escape")
+    t!.settle()
+    expect(t!.has("Screenshot 1 of 2")).toBeFalse()
+    expect(t!.has("Get GNU Image Manipulation Program")).toBeTrue()
+    Os.remove(second)
+  end
+
+  test "shows a downloaded package's details before it is installed" do
+    -- `pkg about`, as the system answers for a downloaded Stremio.
+    local folder = Os.tmpname() .. "-deb"
+    Os.mkdir(folder)
+    local said = folder .. "/pkg"
+    local script = Io.open(said, IoMode.Write)!
+    script.write("#!/bin/sh\nprintf 'Package: stremio\\nVersion: 4.4.168-1\\nMaintainer: Smart Code <ivo@strem.io>\\nInstalled-Size: 204800\\nHomepage: https://www.stremio.com\\nDescription: Watch videos, movies and series\\n Stremio brings videos from many places together.\\n'\n")
+    script.close()
+    Os.execute("chmod +x '" .. said .. "'")
+    local file = folder .. "/stremio_4.4.168-1_amd64.deb"
+    Io.open(file, IoMode.Write)!.close()
+    local kept = PackageFacts.pkg
+    PackageFacts.pkg = said
+    open(file)
+    expect(t!.has("Install “stremio”?")).toBeTrue()
+    expect(t!.has("Watch videos, movies and series")).toBeTrue()
+    expect(t!.has("Smart Code")).toBeTrue()
+    expect(t!.has("4.4.168-1")).toBeTrue()
+    expect(t!.has("209.7 MB")).toBeTrue()
+    expect(t!.has("stremio_4.4.168-1_amd64.deb")).toBeTrue()
+    expect(t!.find("Install", AccessRole.Button) != nil).toBeTrue()
+    t!.snapshot("package", tolerance: 8)
+    PackageFacts.pkg = kept
+    Os.remove(said)
+    Os.remove(file)
+    Os.remove(folder)
+  end
+
+  test "lights a button under the pointer" do
+    open("")
+    t!.tap("Games")
+    local get = t!.find("Get Steam", AccessRole.Button).frame
+    -- Inside the pill, clear of its word.
+    local x = get.x + 6.0
+    local y = get.y + get.height / 2.0
+    local before = t!.pixel(x, y)
+    t!.hover("Get Steam", AccessRole.Button)
+    t!.settle()
+    local lit = t!.pixel(x, y)
+    expect(lit != before).toBeTrue()
+    -- Brighter: more green, as of grey.
+    expect((lit >> 8) & 255 > (before >> 8) & 255).toBeTrue()
   end
 
   test "can't get apps on the USB drive" do

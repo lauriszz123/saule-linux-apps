@@ -1,0 +1,107 @@
+-- What a downloaded package says of itself, shown before it is
+-- installed: its name, version, maker, size and what it is. A `.deb`
+-- says it in its control file (`pkg about FILE`); an AppImage says
+-- nothing until it is unpacked, so it has its file's name and size.
+
+from Permissions import Permissions
+
+export class PackageFacts
+  name: string = ""
+  version: string = ""
+  maker: string = ""
+  website: string = ""
+  -- The first line of its description, and the rest.
+  summary: string = ""
+  description: string = ""
+  -- Installed, in bytes; 0 when not said.
+  installed: integer = 0
+  -- The file's own size, in bytes.
+  fileSize: integer = 0
+
+  static pkg: string = "/bin/pkg"
+
+  static fn read(path: string) -> PackageFacts
+    local facts = PackageFacts()
+    if String.ends(String.lower(path), ".deb") and Os.exists(PackageFacts.pkg) then
+      local code, out, _ = Os.capture(PackageFacts.quote(PackageFacts.pkg) .. " about " .. PackageFacts.quote(path))
+      if code == 0 then
+        facts = PackageFacts.parse(out)
+      end
+    end
+    local file = Io.open(path, IoMode.Read)
+    if file != nil then
+      facts.fileSize = file!.seek(IoSeek.End) ?? 0
+      file!.close()
+    end
+    return facts
+  end
+
+  -- A control file's fields ("Package: stremio", a description's later
+  -- lines each starting with a space, " ." an empty one).
+  static fn parse(text: string) -> PackageFacts
+    local facts = PackageFacts()
+    local field = ""
+    local more: table<string> = {}
+    for line in String.split(text, "\n") do
+      if String.starts(line, " ") or String.starts(line, "\t") then
+        if field == "Description" then
+          local said = String.trim(line)
+          if said == "." then
+            said = ""
+          end
+          Table.insert(more, said)
+        end
+      elseif String.contains(line, ":") then
+        local at = String.indexOf(line, ":") ?? 0
+        field = String.sub(line, 1, at - 1)
+        local value = String.trim(String.sub(line, at + 1))
+        match field
+          case "Package" then facts.name = value
+          case "Version" then facts.version = value
+          case "Maintainer" then facts.maker = PackageFacts.withoutAddress(value)
+          case "Homepage" then facts.website = value
+          case "Description" then facts.summary = value
+          case "Installed-Size" then facts.installed = PackageFacts.whole(value) * 1024
+          case _ then nil
+        end
+      end
+    end
+    facts.description = String.trim(String.join("\n", more))
+    return facts
+  end
+
+  -- "Smart Code <a@b.c>" is "Smart Code".
+  static fn withoutAddress(maker: string) -> string
+    local at = String.indexOf(maker, "<")
+    if at == nil then
+      return maker
+    end
+    return String.trim(String.sub(maker, 1, at! - 1))
+  end
+
+  static fn whole(text: string) -> integer
+    local value = 0
+    for i = 1, String.len(text) do
+      local code = String.byte(text, i) ?? 0
+      if code < 48 or code > 57 then
+        return value
+      end
+      value = value * 10 + (code - 48)
+    end
+    return value
+  end
+
+  static fn quote(text: string) -> string
+    return "'" .. String.replace(text, "'", "'\\''") .. "'"
+  end
+
+  fn size() -> string
+    if self.installed > 0 then
+      return Permissions.size(self.installed)
+    end
+    if self.fileSize > 0 then
+      return Permissions.size(self.fileSize)
+    end
+    return ""
+  end
+end

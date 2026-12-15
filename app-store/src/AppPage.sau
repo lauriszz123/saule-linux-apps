@@ -25,7 +25,7 @@ export class AppPage
     end
     local items: table<View> = {AppPage.header(store, app, width)}
     if #details.screenshots > 0 then
-      Table.insert(items, AppPage.screenshots(details))
+      Table.insert(items, AppPage.screenshots(store, details))
     end
     if #details.paragraphs > 0 then
       local words: table<View> = {}
@@ -77,20 +77,41 @@ export class AppPage
     end
   end
 
-  -- The screenshots, in a row across, each in a box of the same size.
-  static fn screenshots(details: AppDetails) -> View
+  -- The screenshots, in a row across, each in a box of the same size;
+  -- one tapped is shown over the window (`ShotViewer`).
+  static fn screenshots(store: Store, details: AppDetails) -> View
     local shots: table<View> = {}
+    local files: table<string> = {}
+    for address in details.screenshots do
+      local file = Pictures.path(address)
+      if file != nil then
+        Table.insert(files, file!)
+      end
+    end
     for address in details.screenshots do
       -- Made only as it is shown: a view made inside a builder's block
       -- (the window's) and not used would be taken into it.
       local path = Pictures.path(address)
       local shot: View? = nil
       if path != nil then
-        shot = Image(path: path!, width: AppPage.shot * 1.6, height: AppPage.shot, fit: ContentMode.Contain)
+        local which = 1
+        for i = 1, #files do
+          if files[i] == path! then
+            which = i
+          end
+        end
+        local picture = Image(path: path!, width: AppPage.shot * 1.6, height: AppPage.shot, fit: ContentMode.Contain)
+        shot = GestureArea(child: picture, onTap: fn()
+          store.shots = files
+          store.shot = which
+          store.dirty = true
+        end).cursor("pointer").accessibility(role: AccessRole.Button, label: "Screenshot")
       else
+        -- Still arriving: a box, nothing to press.
         shot = Spacer().frame(width: AppPage.shot * 1.6, height: AppPage.shot).background(SystemLook.card, Style.radius)
+          .accessibility(role: AccessRole.Image, label: "Screenshot")
       end
-      Table.insert(shots, shot!.accessibility(role: AccessRole.Image, label: "Screenshot"))
+      Table.insert(shots, shot!)
     end
     local row = HStack(alignment: StackAlignment.Center, spacing: 14.0, sizing: StackSize.Fit, children: shots)
     return ScrollView(child: row.padding(insets: EdgeInsets.only(bottom: 10.0)), axis: ScrollAxis.Horizontal)
