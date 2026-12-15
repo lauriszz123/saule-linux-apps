@@ -1,0 +1,115 @@
+from shine import Clipboard, Headless
+from uikit import *
+from "wmapi" import FakeWm
+from model import Settings, Tabs
+from views import EditorWindow, Look
+from support.Files import home, write
+
+-- The page edited with a finger on a tablet, as on an iPad: the edit
+-- menu over a word double-tapped and over the caret, its items doing
+-- what they say.
+class Touching
+  static words: string = "ybh bybyvtvtvyvy y hhby"
+  static file: string = ""
+end
+
+fn tablet() -> Tester
+  local tabs = Tabs()
+  tabs.open(Touching.file)
+  EditorWindow.state.settings = Settings()
+  local t = Tester(EditorWindow(tabs), width: 800, height: 1280, device: Device.tabletUpright())
+  -- Emptied once the window is open: before, it is the desktop's own.
+  Clipboard.set("")
+  t.useFinger()
+  return t
+end
+
+-- The point over the middle of the second word, on the page.
+fn overWord(t: Tester) -> (float, float)
+  local box = t.find(nil, AccessRole.TextArea).frame
+  local style = TextStyle(size: EditorWindow.state.settings.size)
+  return box.x + Look.margin + style.measure("ybh bybyv").width, box.y + Look.margin + style.measure("y").height / 2.0
+end
+
+fn tapAt(t: Tester, x: float, y: float) -> nil
+  Headless.moveMouse(Display.toPhysical(x), Display.toPhysical(y))
+  Headless.pressMouse(1)
+  t.pump()
+  Headless.releaseMouse(1)
+  t.pump()
+end
+
+fn buttons(node: AccessNode, out: table<string>) -> nil
+  if node.semantics.role == AccessRole.Button and node.semantics.label != nil then
+    Table.insert(out, node.semantics.label!)
+  end
+  for child in node.children do
+    buttons(child, out)
+  end
+end
+
+-- The edit menu's items, by name, as shown.
+fn menu(t: Tester) -> table<string>
+  local out: table<string> = {}
+  for node in t.findAll("Edit", AccessRole.Menu) do
+    buttons(node, out)
+  end
+  return out
+end
+
+fn value(t: Tester) -> string
+  return t.find(nil, AccessRole.TextArea).semantics.value ?? ""
+end
+
+describe "The page with a finger" do
+  before do
+    FakeWm.install()
+    Touching.file = home() .. "/Documents/touch.txt"
+    write(Touching.file, Touching.words)
+  end
+
+  after do
+    TouchText.dismiss()
+    FakeWm.remove()
+  end
+
+  test "has the edit menu over a word double-tapped, and Copy copies it" do
+    local t = tablet()
+    local x, y = overWord(t)
+    tapAt(t, x, y)
+    tapAt(t, x, y)
+    t.settle()
+    expect(menu(t)).toEqual({"Cut", "Copy", "Select All"})
+    expect(t.has("Selection End", AccessRole.Button)).toBeTrue()
+    t.tap("Copy", AccessRole.Button)
+    expect(Clipboard.get()).toBe("bybyvtvtvyvy")
+    expect(#menu(t)).toBe(0)
+    t.close()
+  end
+
+  test "pastes from the menu a tap on the caret brings" do
+    local t = tablet()
+    Clipboard.set("Z")
+    local x, y = overWord(t)
+    tapAt(t, x, y)
+    t.wait(0.6)
+    tapAt(t, x, y)
+    t.settle()
+    expect(menu(t)).toEqual({"Select", "Select All", "Paste"})
+    t.tap("Paste", AccessRole.Button)
+    expect(value(t)).toBe("ybh bybyvZtvtvyvy y hhby")
+    t.close()
+  end
+
+  test "keeps the keyboard through a tap on the menu" do
+    local t = tablet()
+    local x, y = overWord(t)
+    tapAt(t, x, y)
+    tapAt(t, x, y)
+    t.settle()
+    t.tap("Cut", AccessRole.Button)
+    t.typeText("Q")
+    expect(value(t)).toBe("ybh Q y hhby")
+    t.close()
+  end
+end

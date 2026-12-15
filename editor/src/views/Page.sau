@@ -172,6 +172,17 @@ export class Page extends View
       return map.indexAtPoint(x - Look.margin, y - Look.margin)
     end
 
+    -- Lent to the edit menu and handles a finger has (`TouchText`), in
+    -- the sheet's points.
+    local touch = fn() -> TouchText
+      return TouchText(editor, fn(index: integer, area: Size) -> Rect
+        local at = LineMap(editor.text(), style, width(), wrap).pointAt(index, width())
+        return Rect(Look.margin + at.dx, Look.margin + at.dy, 2.0, style.lineHeight())
+      end, fn(x: float, y: float, area: Size) -> integer
+        return seek(x, y)
+      end, scratch)
+    end
+
     -- Taps and drags on the sheet, inside the scrolling: a finger's
     -- press reaches it there (a scroll view takes the presses on itself),
     -- and a finger's drag still scrolls. The sheet is at least the page's
@@ -183,6 +194,7 @@ export class Page extends View
         -- Tapped while it has the focus (given as the window opened, or
         -- kept with the keyboard put away): text is asked for again, so
         -- the on-screen keyboard comes up, as for a field tapped.
+        scratch.hadFocus = Page.node.hasFocus()
         if Page.node.hasFocus() and Mouse.isTouch() then
           Keyboard.setTextInput(false)
           Keyboard.setTextInput(true)
@@ -190,10 +202,25 @@ export class Page extends View
         Page.node.requestFocus()
       end,
       onTapAt: fn(x: float, y: float)
+        -- A finger's tap on the caret brings the edit menu, and leaves
+        -- the caret where it is.
+        if TouchText.tapped(touch(), seek(x, y), scratch.hadFocus == true) then
+          return
+        end
         editor.placeCaret(seek(x, y), false)
       end,
       onDoubleTapAt: fn(x: float, y: float)
         editor.selectWord(seek(x, y))
+        TouchText.chose(touch())
+      end,
+      -- Held by a finger: the caret there and the edit menu; a
+      -- right-click: Cut, Copy, Paste and Select All.
+      onSecondaryTapAt: fn(x: float, y: float)
+        if Mouse.isTouch() then
+          TouchText.held(touch(), seek(x, y))
+        else
+          TouchText.rightClicked(touch(), context, x, y)
+        end
       end,
       -- By what the press chose, as on a Mac: a double-tapped word stays
       -- whole and grows a word at a time.
@@ -223,6 +250,9 @@ export class Page extends View
       end,
       onFocusChange: fn(gained: boolean)
         data.focused = gained
+        if not gained then
+          TouchText.lost(scratch)
+        end
         context.markNeedsBuild()
       end
     )
