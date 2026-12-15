@@ -1,0 +1,93 @@
+from shine import Graphics
+from uikit import *
+from "wmapi" import FakeWm, SystemLook
+from model import Browser
+from views import FilesWindow, Look, Sidebar
+from support.Home import home, file
+
+-- The foot of the folder (the count, or Select's bar) with the window
+-- drawn again only where it changed, as on the device: nothing of the
+-- rows or of the bar left behind there as they scroll or come and go.
+class Foot
+  static browser: Browser? = nil
+end
+
+fn opened(device: Device, layout: string) -> Tester
+  local at = home()
+  for i = 1, 40 do
+    file(at .. "/Documents/file " .. tostring(i) .. ".txt", 10, 1700000000)
+  end
+  Touch.setOn(device.touch)
+  Look.fit()
+  if device.touch then
+    Look.useTablet()
+  end
+  AppLoop.partial = true
+  Foot.browser = Browser(at .. "/Documents")
+  Foot.browser!.layout = layout
+  return Tester(FilesWindow(Foot.browser!).background(SystemLook.window), device: device)
+end
+
+-- The window's lowest `tall` points, read across, as drawn now.
+fn foot(t: Tester, tall: float) -> table<integer>
+  local seen: table<integer> = {}
+  local w = Graphics.getWidth() as float
+  local h = Graphics.getHeight() as float
+  local y = h - tall
+  while y < h do
+    local x = w * 0.3
+    while x < w do
+      Table.insert(seen, t.pixel(x, y))
+      x += w * 0.2
+    end
+    y += 6.0
+  end
+  return seen
+end
+
+-- What it shows now is what it shows drawn whole.
+fn same(t: Tester) -> nil
+  local now = foot(t, 140.0)
+  Repaint.request()
+  t.pump(2)
+  expect(foot(t, 140.0)).toEqual(now)
+end
+
+describe "The foot of Files' window" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+    AppLoop.partial = false
+    Look.tablet = false
+    Sidebar.browsing = false
+    Touch.setOn(false)
+    Look.fit()
+  end
+
+  for named in {"tablet", "phone", "computer"} do
+    for layout in {"list", "icons"} do
+      test "on a ${named}, as ${layout}: scrolled, and Select coming and going" do
+        local device = Device.computer()
+        if named == "tablet" then
+          device = Device.tabletUpright()
+        elseif named == "phone" then
+          device = Device.phoneUpright()
+        end
+        local t = opened(device, layout)
+        t.scroll("file 1.txt", 300.0, role: AccessRole.ListItem)
+        t.settle()
+        same(t)
+        if device.touch then
+          t.tap("Select", AccessRole.Button)
+          same(t)
+          t.tap("Done", AccessRole.Button)
+          same(t)
+        end
+        t.close()
+      end
+    end
+  end
+end
