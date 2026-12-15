@@ -1,0 +1,105 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Address, Browser
+from views import BrowserWindow, Look
+
+-- The window as it is used: no page is drawn (none is given a size it
+-- can be made at headless), so what the engine does is not here; what
+-- the bar, the start page, the tabs and the address field do is.
+-- The browser of the window last opened.
+class Shown
+  static browser: Browser? = nil
+end
+
+local fn opened(device: Device? = nil) -> Tester
+  Look.follow()
+  Shown.browser = Browser()
+  return Tester(BrowserWindow(Shown.browser!), width: 1280, height: 800, device: device)
+end
+
+describe "Web's window" do
+  before do
+    FakeWm.install()
+    Fake.home()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "the start page has the favorites, and one tapped is gone to" do
+    local t = opened()
+    expect(t.has("Wikipedia", AccessRole.Button)).toBe(true)
+    t.tap("Wikipedia", AccessRole.Button)
+    expect(Shown.browser!.tab().address).toBe("https://www.wikipedia.org/")
+    t.close()
+  end
+
+  test "what is typed in the address field is searched for" do
+    local t = opened()
+    t.tap("Address")
+    t.typeText("saule linux")
+    t.press("return")
+    expect(Shown.browser!.tab().address).toBe(Address.searchPrefix .. "saule+linux")
+    t.close()
+  end
+
+  test "a site visited before is suggested as it is typed" do
+    local t = opened()
+    Shown.browser!.history.visited("https://news.example/", "Daily News")
+    t.tap("Address")
+    t.typeText("dai")
+    expect(t.has("Daily News", AccessRole.Button)).toBe(true)
+    t.tap("Daily News", AccessRole.Button)
+    expect(Shown.browser!.tab().address).toBe("https://news.example/")
+    t.close()
+  end
+
+  test "a new tab is shown, and closing it goes back to the one before" do
+    local t = opened()
+    t.tap("Wikipedia", AccessRole.Button)
+    t.tap("New Tab", AccessRole.Button)
+    expect(#Shown.browser!.tabs).toBe(2)
+    expect(Shown.browser!.current).toBe(2)
+    t.press("escape")
+    Shown.browser!.closeTab(2)
+    t.settle()
+    expect(#Shown.browser!.tabs).toBe(1)
+    expect(Shown.browser!.tab().address).toBe("https://www.wikipedia.org/")
+    t.close()
+  end
+
+  test "a page is added to the favorites, and taken away again" do
+    local t = opened()
+    t.tap("Address")
+    t.typeText("saule.example")
+    t.press("return")
+    t.tap("Add to Favorites", AccessRole.Button)
+    expect(Shown.browser!.favorites.has("https://saule.example")).toBe(true)
+    t.tap("Remove from Favorites", AccessRole.Button)
+    expect(Shown.browser!.favorites.has("https://saule.example")).toBe(false)
+    t.close()
+  end
+
+  test "all the tabs are shown, and one chosen there is shown" do
+    local t = opened()
+    t.tap("Wikipedia", AccessRole.Button)
+    Shown.browser!.openTab("https://b.example/", behind: true)
+    t.settle()
+    t.tap("Show All Tabs", AccessRole.Button)
+    expect(Shown.browser!.overview).toBe(true)
+    expect(t.has("Wikipedia", AccessRole.Button) or t.has("https://www.wikipedia.org/", AccessRole.Button)).toBe(true)
+    expect(t.has("https://b.example/", AccessRole.Button)).toBe(true)
+    t.tap("https://b.example/", AccessRole.Button)
+    expect(Shown.browser!.overview).toBe(false)
+    expect(Shown.browser!.current).toBe(2)
+    t.close()
+  end
+
+  test "on a tablet a page and the start page are reached by a finger" do
+    local t = opened(Device.tabletUpright())
+    t.tap("YouTube", AccessRole.Button)
+    expect(Shown.browser!.tab().address).toBe("https://www.youtube.com/")
+    t.close()
+  end
+end

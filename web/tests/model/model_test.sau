@@ -1,0 +1,246 @@
+from model import Address, Browser, Favorites, History, Kept, Tab
+
+-- What is typed in the address field, and what it shows.
+describe "Address" do
+  test "a name with a dot is a site, over https" do
+    expect(Address.of("example.com")).toBe("https://example.com")
+    expect(Address.of("  en.wikipedia.org/wiki/Saule  ")).toBe("https://en.wikipedia.org/wiki/Saule")
+  end
+
+  test "an address with its scheme is kept as it is" do
+    expect(Address.of("http://x.local/a")).toBe("http://x.local/a")
+    expect(Address.of("about:blank")).toBe("about:blank")
+    expect(Address.of("file:///home/a.html")).toBe("file:///home/a.html")
+  end
+
+  test "a site with a port is a site, not a scheme" do
+    expect(Address.hasScheme("localhost:8080")).toBe(false)
+    expect(Address.of("localhost:8080")).toBe("https://localhost:8080")
+  end
+
+  test "words are searched for" do
+    expect(Address.of("saule linux")).toBe(Address.searchPrefix .. "saule+linux")
+    expect(Address.of("weather")).toBe(Address.searchPrefix .. "weather")
+    -- A dot with a space is words.
+    expect(Address.of("what is 2.5")).toBe(Address.searchPrefix .. "what+is+2.5")
+  end
+
+  test "nothing typed goes nowhere" do
+    expect(Address.of("   ")).toBe("")
+  end
+
+  test "a search keeps what was searched, whatever its letters" do
+    for words in {"saule linux", "a&b=c", "100% sure?", "Kaunas ąčę"} do
+      expect(Address.searched(Address.of(words))).toBe(words)
+    end
+  end
+
+  test "an address not a search of ours has no search" do
+    expect(Address.searched("https://example.com/?q=x")).toBe("")
+  end
+
+  test "the field shows the site alone" do
+    expect(Address.site("https://www.youtube.com/watch?v=1")).toBe("youtube.com")
+    expect(Address.site("https://en.wikipedia.org/wiki/Saule")).toBe("en.wikipedia.org")
+    expect(Address.site("ftp://me@files.example.com/a")).toBe("files.example.com")
+    expect(Address.site("example.com")).toBe("example.com")
+  end
+end
+
+describe "History" do
+  before do
+    Fake.home()
+  end
+
+  test "a page visited again comes first, counted" do
+    local history = History()
+    history.visited("https://a.com/", "A")
+    history.visited("https://b.com/", "B")
+    history.visited("https://a.com/", "")
+    expect(history.visits[1].address).toBe("https://a.com/")
+    expect(history.visits[1].count).toBe(2)
+    -- A visit with no title keeps the one it had.
+    expect(history.visits[1].title).toBe("A")
+    expect(#history.visits).toBe(2)
+  end
+
+  test "the start page and blank pages are not visits" do
+    local history = History()
+    history.visited("about:blank", "")
+    history.visited("", "")
+    expect(#history.visits).toBe(0)
+  end
+
+  test "typing finds visits by address or title, the most visited first" do
+    local history = History()
+    history.visited("https://news.example/", "Daily News")
+    history.visited("https://shop.example/", "Shop")
+    history.visited("https://shop.example/", "Shop")
+    local found = history.matching("EXAMPLE", 5)
+    expect(#found).toBe(2)
+    expect(found[1].address).toBe("https://shop.example/")
+    expect(#history.matching("daily", 5)).toBe(1)
+    expect(#history.matching("   ", 5)).toBe(0)
+    expect(#history.matching("example", 1)).toBe(1)
+  end
+
+  test "frequently visited are those visited more than once" do
+    local history = History()
+    history.visited("https://once.example/", "Once")
+    history.visited("https://twice.example/", "Twice")
+    history.visited("https://twice.example/", "Twice")
+    local frequent = history.frequent(8)
+    expect(#frequent).toBe(1)
+    expect(frequent[1].title).toBe("Twice")
+  end
+
+  test "it is there when Web opens again, and gone once cleared" do
+    local history = History()
+    history.visited("https://a.com/", "A\twith a tab")
+    history.save()
+    local again = History()
+    expect(#again.visits).toBe(1)
+    expect(again.visits[1].title).toBe("A with a tab")
+    again.clear()
+    expect(#History().visits).toBe(0)
+  end
+end
+
+describe "Favorites" do
+  before do
+    Fake.home()
+  end
+
+  test "a first start has the usual three" do
+    local favorites = Favorites()
+    expect(#favorites.all).toBe(3)
+    expect(favorites.has("https://www.wikipedia.org/")).toBe(true)
+  end
+
+  test "one added is kept once, named by its address where it has no title" do
+    local favorites = Favorites()
+    favorites.add("", "https://saule.example/")
+    favorites.add("Saule", "https://saule.example/")
+    expect(#favorites.all).toBe(4)
+    expect(favorites.all[4].title).toBe("https://saule.example/")
+    expect(#Favorites().all).toBe(4)
+  end
+
+  test "all taken away stays empty, not the usual three again" do
+    local favorites = Favorites()
+    for address in {"https://www.google.com/", "https://www.wikipedia.org/", "https://www.youtube.com/"} do
+      favorites.remove(address)
+    end
+    expect(#Favorites().all).toBe(0)
+  end
+end
+
+describe "Tabs" do
+  before do
+    Fake.home()
+  end
+
+  test "a blank tab is the start page" do
+    local tab = Tab()
+    expect(tab.blank()).toBe(true)
+    expect(tab.label()).toBe("Start Page")
+    expect(Tab("https://a.com/").label()).toBe("https://a.com/")
+    expect(Tab("https://a.com/", "A").label()).toBe("A")
+  end
+
+  test "the tabs open and the one shown are there when Web opens again" do
+    Tab.save({Tab("https://a.com/", "A"), Tab(), Tab("https://c.com/", "C")}, 3)
+    local tabs, shown = Tab.restore()
+    expect(#tabs).toBe(3)
+    expect(shown).toBe(3)
+    expect(tabs[1].title).toBe("A")
+    expect(tabs[2].blank()).toBe(true)
+  end
+
+  test "with nothing kept there is one new tab" do
+    local tabs, shown = Tab.restore()
+    expect(#tabs).toBe(1)
+    expect(shown).toBe(1)
+    expect(tabs[1].blank()).toBe(true)
+  end
+
+  test "a tab shown past the end is the last" do
+    Kept.write("session.tsv", {{"shown", "9"}, {"tab", "https://a.com/", "A"}})
+    local _tabs, shown = Tab.restore()
+    expect(shown).toBe(1)
+  end
+
+  test "a page that stopped says why" do
+    local tab = Tab("https://a.com/")
+    tab.typing = true
+    tab.crash("memory")
+    expect(tab.crashed).toContain("too much memory")
+    expect(tab.typing).toBe(false)
+    tab.crash("crash")
+    expect(tab.crashed).toContain("problem repeatedly")
+  end
+end
+
+-- The browser's tabs, with no page drawn (no size yet), so no engine.
+describe "Browser" do
+  before do
+    Fake.home()
+  end
+
+  test "a new tab comes after the one shown, ready for typing" do
+    local browser = Browser()
+    browser.go("a.com")
+    browser.newTab()
+    expect(#browser.tabs).toBe(2)
+    expect(browser.current).toBe(2)
+    expect(browser.editing).toBe(true)
+    expect(browser.tab().blank()).toBe(true)
+  end
+
+  test "what is typed goes to its address in the tab shown" do
+    local browser = Browser()
+    browser.go("saule linux")
+    expect(browser.tab().address).toBe(Address.searchPrefix .. "saule+linux")
+    expect(browser.editing).toBe(false)
+    -- Typing again starts from the words searched, not the address.
+    browser.edit()
+    expect(browser.typed).toBe("saule linux")
+  end
+
+  test "a link opened behind stays behind" do
+    local browser = Browser()
+    browser.openTab("https://behind.example/", behind: true)
+    expect(#browser.tabs).toBe(2)
+    expect(browser.current).toBe(1)
+    browser.openTab("https://front.example/")
+    expect(browser.current).toBe(2)
+    expect(browser.tab().address).toBe("https://front.example/")
+  end
+
+  test "closing tabs shows the one beside, and the last closed leaves a new one" do
+    local browser = Browser()
+    browser.go("a.com")
+    browser.openTab("https://b.com/")
+    browser.openTab("https://c.com/")
+    expect(browser.current).toBe(3)
+    browser.closeTab(3)
+    expect(browser.current).toBe(2)
+    expect(browser.tab().address).toBe("https://b.com/")
+    browser.closeTab(1)
+    expect(browser.current).toBe(1)
+    expect(browser.tab().address).toBe("https://b.com/")
+    browser.closeTab(1)
+    expect(#browser.tabs).toBe(1)
+    expect(browser.tab().blank()).toBe(true)
+  end
+
+  test "its tabs are there when Web opens again" do
+    local browser = Browser()
+    browser.go("a.com")
+    browser.openTab("https://b.com/")
+    local again = Browser()
+    expect(#again.tabs).toBe(2)
+    expect(again.current).toBe(2)
+    expect(again.tab().address).toBe("https://b.com/")
+  end
+end
