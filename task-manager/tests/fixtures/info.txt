@@ -1,0 +1,25 @@
+name	settings
+state	R
+ppid	812
+uid	1000
+nice	0
+priority	20
+threads	6
+started	1797270990
+cputime	25
+command	/usr/lib/saule/apps/settings
+program	/usr/lib/saule/apps/settings
+cwd	/home/someone
+cgroup	/user.slice
+rss	108000
+virtual	900000
+swap	0
+anon	60000
+file	40000
+shared	8000
+switches	1200	30
+io	4096	8192
+fd	0	/dev/null
+fd	3	socket:[123]
+env	LANG=en_US.UTF-8
+env	

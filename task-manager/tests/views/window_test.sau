@@ -1,0 +1,171 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Listing, Monitor, Tab, Scope, SortBy, Asking
+from views import TaskWindow
+from support.Sample import sampled, asking, asked
+
+-- The window over the fuller sample (tests/fixtures/busy.txt), and what
+-- it lists, for each test to look at.
+class Shown
+  static monitor: Monitor? = nil
+  static listing: Listing? = nil
+end
+
+fn opened(device: Device? = nil) -> Tester
+  Shown.monitor = sampled("busy")
+  Shown.listing = Listing()
+  return Tester(TaskWindow(Shown.monitor!, Shown.listing!), width: 1280, height: 800, device: device)
+end
+
+fn closed(t: Tester) -> nil
+  t.close()
+  Shown.monitor!.stop()
+end
+
+describe "Task Manager's window" do
+  before do
+    FakeWm.install()
+    Fake.home()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "the apps are listed under their heading, with the machine's figures at the foot" do
+    local t = opened()
+    expect(t.has("Apps", AccessRole.Heading)).toBe(true)
+    expect(t.has("System Processes", AccessRole.Heading)).toBe(true)
+    expect(t.has("Web", AccessRole.ListItem)).toBe(true)
+    expect(t.has("Settings", AccessRole.ListItem)).toBe(true)
+    expect(t.find("System", AccessRole.Text).semantics.value).toBe("15.0%")
+    expect(t.find("User", AccessRole.Text).semantics.value).toBe("35.0%")
+    expect(t.find("Uptime", AccessRole.Text).semantics.value).toBe("1 day, 2:03")
+    closed(t)
+  end
+
+  test "each tab has its own columns and figures" do
+    local t = opened()
+    t.tap("Memory")
+    expect(Shown.listing!.tab).toBe(Tab.Memory)
+    expect(t.has("% Memory", AccessRole.ColumnHeader)).toBe(true)
+    expect(t.find("Physical Memory", AccessRole.Text).semantics.value).toBe("4 GB")
+    t.tap("Energy")
+    expect(t.has("Wake-ups/s", AccessRole.ColumnHeader)).toBe(true)
+    expect(t.find("Processor Use", AccessRole.Text).semantics.value).toBe("50.0%")
+    t.tap("Disk")
+    expect(t.find("Written", AccessRole.Text).semantics.value).toBe("1.0 MB/s")
+    t.tap("Network")
+    expect(t.find("Received in All", AccessRole.Text).semantics.value).toBe("1.86 GB")
+    t.tap("Services")
+    expect(t.has("Bluetooth", AccessRole.ListItem)).toBe(true)
+    expect(t.has("Web", AccessRole.ListItem)).toBe(false)
+    closed(t)
+  end
+
+  test "a search leaves in what it names" do
+    local t = opened()
+    t.tap("Search")
+    t.typeText("blue")
+    expect(Shown.listing!.query).toBe("blue")
+    expect(t.has("Bluetooth", AccessRole.ListItem)).toBe(true)
+    expect(t.has("Web", AccessRole.ListItem)).toBe(false)
+    closed(t)
+  end
+
+  test "a heading tapped orders by it, and again the other way" do
+    local t = opened()
+    t.tap("PID", AccessRole.ColumnHeader)
+    expect(Shown.listing!.by).toBe(SortBy.Pid)
+    expect(Shown.listing!.ascending).toBe(true)
+    t.tap("PID", AccessRole.ColumnHeader)
+    expect(Shown.listing!.ascending).toBe(false)
+    closed(t)
+  end
+
+  test "the arrow keys choose a row, and Return shows its info" do
+    local t = opened()
+    t.press("down")
+    expect(Shown.listing!.chosen != 0).toBe(true)
+    local first = Shown.listing!.chosen
+    t.press("down")
+    expect(Shown.listing!.chosen != first).toBe(true)
+    t.press("up")
+    expect(Shown.listing!.chosen).toBe(first)
+    t.press("return")
+    expect(Shown.listing!.asking).toBe(Asking.Info)
+    expect(Shown.listing!.about).toBe(first)
+    t.tap("Done", AccessRole.Button)
+    t.press("escape")
+    expect(Shown.listing!.chosen).toBe(0)
+    closed(t)
+  end
+
+  test "Get Info shows what is known of the process" do
+    local t = opened()
+    t.tap("Settings", AccessRole.ListItem)
+    expect(Shown.listing!.chosen).toBe(990)
+    t.tap("Get Info", AccessRole.Button)
+    expect(Shown.listing!.asking).toBe(Asking.Info)
+    expect(t.has("Done", AccessRole.Button)).toBe(true)
+    t.tap("Done", AccessRole.Button)
+    expect(Shown.listing!.asking).toBe(Asking.Nothing)
+    closed(t)
+  end
+
+  test "a process is quit after asking, or forced" do
+    local file = asking()
+    local t = opened()
+    t.tap("Settings", AccessRole.ListItem)
+    t.tap("Quit Process", AccessRole.Button)
+    expect(Shown.listing!.asking).toBe(Asking.Quit)
+    t.tap("Cancel", AccessRole.Button)
+    expect(Shown.listing!.asking).toBe(Asking.Nothing)
+    expect(asked(file)).toEqual({})
+    t.tap("Settings", AccessRole.ListItem)
+    t.tap("Quit Process", AccessRole.Button)
+    t.tap("Quit", AccessRole.Button)
+    t.tap("Web", AccessRole.ListItem)
+    t.tap("Quit Process", AccessRole.Button)
+    t.tap("Force Quit", AccessRole.Button)
+    expect(asked(file)).toEqual({"signal 990 TERM", "signal 1001 KILL"})
+    expect(Shown.listing!.chosen).toBe(0)
+    closed(t)
+  end
+
+  test "the system's processes may not be quit" do
+    local t = opened()
+    t.tap("System Startup", AccessRole.ListItem)
+    expect(t.find("Quit Process", AccessRole.Button).semantics.disabled).toBe(true)
+    expect(t.find("Get Info", AccessRole.Button).semantics.disabled).toBe(false)
+    closed(t)
+  end
+
+  test "the list is shown as a tree from the pull-down" do
+    local t = opened()
+    t.tap("Apps", AccessRole.Button)
+    t.tap("All Processes, Hierarchically", AccessRole.MenuItem)
+    expect(Shown.listing!.scope).toBe(Scope.Tree)
+    expect(t.has("Apps", AccessRole.Heading)).toBe(false)
+    expect(t.has("WPEWebProcess", AccessRole.ListItem)).toBe(true)
+    closed(t)
+  end
+
+  test "an app opens to show what it started" do
+    local t = opened()
+    expect(t.has("WPEWebProcess", AccessRole.ListItem)).toBe(false)
+    t.tap("Web", AccessRole.ListItem)
+    t.press("right")
+    expect(t.has("WPEWebProcess", AccessRole.ListItem)).toBe(true)
+    t.press("left")
+    expect(t.has("WPEWebProcess", AccessRole.ListItem)).toBe(false)
+    closed(t)
+  end
+
+  test "on a tablet a row is chosen by a tap" do
+    local t = opened(Device.tabletUpright())
+    t.tap("Web", AccessRole.ListItem)
+    expect(Shown.listing!.chosen).toBe(1001)
+    closed(t)
+  end
+end

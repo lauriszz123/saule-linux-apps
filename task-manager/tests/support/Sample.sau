@@ -1,0 +1,40 @@
+-- A sample from the stand-in for saule-tasks (tests/fixtures/tasks.sh):
+-- `sample.txt`, or with `named` another file there, `busy.txt`.
+
+from model import Monitor
+
+export fn sampled(named: string = "sample") -> Monitor
+  Os.setenv("SAULE_TASKS", "${Os.getenv("SAULE_TEST_ROOT") ?? "."}/tests/fixtures/tasks.sh")
+  Os.setenv("SAULE_TASKS_SAMPLE", named)
+  local monitor = Monitor()
+  monitor.start()
+  local began = Os.clock()
+  while not monitor.poll() and Os.clock() - began < 3.0 do
+  end
+  return monitor
+end
+
+-- Where the stand-in writes the signals and priorities it was asked
+-- for, in a fake home; and what it wrote there.
+export fn asking() -> string
+  local file = Fake.home() .. "/asked.txt"
+  Os.setenv("SAULE_TASKS_ASKED", file)
+  return file
+end
+
+export fn asked(file: string) -> table<string>
+  local opened = Io.open(file, IoMode.Read)
+  if opened == nil then
+    return {}
+  end
+  local out: table<string> = {}
+  while true do
+    local line = opened!.read("l")
+    if line == nil then
+      break
+    end
+    Table.insert(out, line)
+  end
+  opened!.close()
+  return out
+end

@@ -1,0 +1,423 @@
+from model import Monitor, Task, Listing, Tab, Scope, SortBy, Asking, Rows, Line, Details
+from views import Said
+from support.Sample import sampled, asking, asked
+
+-- The names on the rows, headings as "# Heading", helpers set in.
+fn named(lines: table<Line>) -> table<string>
+  local out: table<string> = {}
+  for line in lines do
+    local task = line.task
+    if task == nil then
+      Table.insert(out, "# " .. line.heading)
+    else
+      Table.insert(out, String.rep("  ", line.depth) .. task!.shown())
+    end
+  end
+  return out
+end
+
+fn task(pid: integer, name: string, kind: string = "p", cpu: float = 0.0, memory: integer = 0) -> Task
+  return Task(pid, 1, 1000, "someone", kind, cpu, memory, 1, name, name)
+end
+
+describe "A sample" do
+  test "the processors, memory and graphics are read" do
+    local m = sampled("busy")
+    expect(m.ready).toBe(true)
+    expect(m.me).toBe(1000)
+    expect(m.busy).toBe(50.0)
+    expect(m.inPrograms).toBe(35.0)
+    expect(m.inKernel).toBe(15.0)
+    expect(m.cores).toBe(4)
+    expect(m.load).toBe("1.25")
+    expect(m.perCore).toEqual({90.0, 50.0, 40.0, 20.0})
+    expect(m.memory).toBe(3900000)
+    expect(m.memoryUsed).toBe(2000000)
+    expect(m.swapUsed).toBe(500000)
+    expect(m.graphics).toBe(35.0)
+    expect(m.graphicsMemory).toBe(400000)
+    m.stop()
+  end
+
+  test "each process is read with all it says" do
+    local m = sampled("busy")
+    expect(#m.tasks).toBe(9)
+    local web = m.task(1001)!
+    expect(web.parent).toBe(812)
+    expect(web.kind).toBe("a")
+    expect(web.cpu).toBe(20.0)
+    expect(web.memory).toBe(150000)
+    expect(web.threads).toBe(9)
+    expect(web.cpuTime).toBe(700)
+    expect(web.readRate).toBe(1024)
+    expect(web.writeRate).toBe(2048)
+    expect(web.wakeups).toBe(30.0)
+    expect(web.sockets).toBe(12)
+    -- What may not be read stays unknown.
+    expect(m.task(1)!.readRate).toBe(-1)
+    expect(m.task(1)!.wakeups).toBe(-1.0)
+    expect(m.task(1500)!.nice).toBe(5)
+    expect(m.task(4242)).toBe(nil)
+    m.stop()
+  end
+
+  test "the machine's speeds, sensors, disks, network and battery are read" do
+    local m = sampled("busy")
+    local b = m.machine
+    expect(b.fastest()).toBe(2400)
+    expect(b.hottest()).toBe(61.5)
+    expect(#b.fans).toBe(1)
+    expect(b.reading()).toBe(3072)
+    expect(b.writing()).toBe(1048576)
+    expect(b.receiving()).toBe(5000)
+    expect(b.sending()).toBe(1000)
+    expect(b.receivedAll()).toBe(2000000000)
+    expect(b.sentAll()).toBe(300000000)
+    expect(#b.volumes).toBe(1)
+    expect(b.volumes[1].used).toBe(12000000)
+    expect(b.battery).toBe(80)
+    expect(b.charging).toBe("Discharging")
+    expect(b.watts).toBe(7.5)
+    expect(b.minutesLeft).toBe(150)
+    expect(b.uptime).toBe(93784)
+    m.stop()
+  end
+
+  test "the graphs start from the sample's shares" do
+    local m = sampled("busy")
+    expect(m.busyBefore).toEqual({0.5})
+    expect(m.userBefore).toEqual({0.35})
+    expect(#m.coresBefore).toBe(4)
+    expect(m.coresBefore[1]).toEqual({0.9})
+    expect(Math.abs(m.memoryBefore[1] - 2000000.0 / 3900000.0) < 0.0001).toBe(true)
+    expect(m.swapBefore).toEqual({0.25})
+    expect(m.graphicsBefore).toEqual({0.35})
+    expect(m.machine.batteryBefore).toEqual({0.8})
+    m.stop()
+  end
+
+  test "a machine with no battery and no graphics chip shows none" do
+    local m = sampled()
+    expect(m.machine.battery).toBe(-1)
+    expect(m.graphics).toBe(-1.0)
+    expect(#m.graphicsBefore).toBe(0)
+    expect(#m.machine.batteryBefore).toBe(0)
+    m.stop()
+  end
+
+  test "with no saule-tasks there is nothing to show" do
+    Os.setenv("SAULE_TASKS", "/nowhere/saule-tasks")
+    local m = Monitor()
+    m.start()
+    expect(m.available).toBe(false)
+    expect(m.poll()).toBe(false)
+    expect(m.ready).toBe(false)
+  end
+end
+
+describe "A process" do
+  test "only the account's own may be ended" do
+    local m = sampled("busy")
+    expect(m.mayEnd(m.task(990)!)).toBe(true)
+    expect(m.mayEnd(m.task(1)!)).toBe(false)
+    m.stop()
+  end
+
+  test "what it started is counted all the way down" do
+    local m = sampled("busy")
+    expect(m.under(1001)).toBe(2)
+    expect(m.under(812)).toBe(5)
+    expect(m.under(1003)).toBe(0)
+    m.stop()
+  end
+
+  test "an app is named as its window, a service as a person knows it" do
+    expect(task(1, "task-manager", "a").shown()).toBe("Task Manager")
+    expect(task(1, "bluetoothd", "s").shown()).toBe("Bluetooth")
+    expect(task(1, "session", "w").shown()).toBe("Window Manager")
+    expect(task(1, "bluetoothd", "s").purpose()).toBe("Bluetooth devices")
+    expect(task(1, "my-tool", "p").shown()).toBe("my-tool")
+    expect(task(1, "odd", "s").purpose()).toBe("")
+  end
+
+  test "what it is doing is said in words" do
+    local t = task(1, "x")
+    for pair in {{"R", "Running"}, {"S", "Sleeping"}, {"D", "Waiting"}, {"T", "Stopped"}, {"Z", "Ended"}, {"I", "Idle"}, {"X", "X"}} do
+      t.state = pair[1]
+      expect(t.doing()).toBe(pair[2])
+    end
+  end
+
+  test "an app's helpers count as the app's, what is unknown left out" do
+    local app = task(1, "web", "a", 10.0, 1000)
+    local helper = task(2, "helper", "p", 5.0, 500)
+    helper.readRate = 100
+    helper.wakeups = 2.0
+    local total = app.copy()
+    total.add(helper)
+    expect(total.cpu).toBe(15.0)
+    expect(total.memory).toBe(1500)
+    expect(total.threads).toBe(2)
+    expect(total.readRate).toBe(100)
+    expect(total.writeRate).toBe(-1)
+    expect(total.wakeups).toBe(2.0)
+    -- The copy is its own: the app's figures are as they were.
+    expect(app.cpu).toBe(10.0)
+  end
+
+  test "a signal and a priority are asked of saule-tasks" do
+    local m = sampled("busy")
+    local file = asking()
+    expect(m.quit(990, false)).toBe("")
+    expect(m.quit(990, true)).toBe("")
+    expect(m.signal(1500, "STOP")).toBe("")
+    expect(m.renice(1500, 10)).toBe("")
+    expect(asked(file)).toEqual({"signal 990 TERM", "signal 990 KILL", "signal 1500 STOP", "renice 1500 10"})
+    m.stop()
+  end
+
+  test "one refused says why" do
+    local m = sampled("busy")
+    asking()
+    expect(m.quit(1, false)).toBe("Operation not permitted")
+    m.stop()
+  end
+
+  test "Get Info reads all that is known of it" do
+    local m = sampled("busy")
+    local d = m.details(990)!
+    expect(d.name).toBe("settings")
+    expect(d.parent).toBe(812)
+    expect(d.threads).toBe(6)
+    expect(d.folder).toBe("/home/someone")
+    expect(d.resident).toBe(108000)
+    expect(d.voluntary).toBe(1200)
+    expect(d.involuntary).toBe(30)
+    expect(d.readAll).toBe(4096)
+    expect(d.writtenAll).toBe(8192)
+    expect(#d.files).toBe(2)
+    expect(d.files[2].fd).toBe(3)
+    expect(d.files[2].target).toBe("socket:[123]")
+    -- An empty variable is left out.
+    expect(d.environment).toEqual({"LANG=en_US.UTF-8"})
+    -- One that has ended has nothing.
+    expect(m.details(4242)).toBe(nil)
+    m.stop()
+  end
+
+  test "what is not said stays unknown" do
+    local d = Details.parse(5, "name\tx\n")
+    expect(d.resident).toBe(-1)
+    expect(d.readAll).toBe(-1)
+    expect(#d.files).toBe(0)
+  end
+end
+
+describe "The list" do
+  test "apps come first with their helpers folded, then the account's, then the system's" do
+    local m = sampled("busy")
+    local listing = Listing()
+    listing.sort(SortBy.Name)
+    expect(named(Rows.of(listing, m))).toEqual({
+      "# Apps", "Settings", "Web",
+      "# Background Processes", "saule-wm", "sleep",
+      "# System Processes", "Bluetooth", "kworker/0:1", "System Startup",
+    })
+    m.stop()
+  end
+
+  test "an app's row counts its helpers, and opens to show them" do
+    local m = sampled("busy")
+    local listing = Listing()
+    local lines = Rows.of(listing, m)
+    local web = lines[Rows.at(lines, 1001)]
+    expect(web.opens).toBe(true)
+    expect(web.open).toBe(false)
+    expect(web.task!.cpu).toBe(36.0)
+    expect(web.task!.memory).toBe(610000)
+    listing.toggle(1001)
+    lines = Rows.of(listing, m)
+    expect(Rows.at(lines, 1002)).toBe(Rows.at(lines, 1001) + 1)
+    expect(lines[Rows.at(lines, 1002)].depth).toBe(1)
+    listing.toggle(1001)
+    expect(Rows.at(Rows.of(listing, m), 1002)).toBe(0)
+    m.stop()
+  end
+
+  test "a search finds a helper and shows it under its app" do
+    local m = sampled("busy")
+    local listing = Listing()
+    listing.query = "network"
+    expect(named(Rows.of(listing, m))).toEqual({"# Apps", "Web", "  WPENetworkProcess"})
+    listing.query = "1500"
+    expect(named(Rows.of(listing, m))).toEqual({"# Background Processes", "sleep"})
+    listing.query = "nothing like it"
+    expect(#Rows.of(listing, m)).toBe(0)
+    m.stop()
+  end
+
+  test "every process in one list, by the most processor first" do
+    local m = sampled("busy")
+    local listing = Listing()
+    listing.scope = Scope.All
+    local pids = Rows.pids(Rows.of(listing, m))
+    expect(#pids).toBe(9)
+    expect(pids[1]).toBe(1001)
+    expect(pids[2]).toBe(1002)
+    -- Equal figures go by number, so rows keep their places.
+    expect(pids[8]).toBe(2)
+    expect(pids[9]).toBe(1500)
+    m.stop()
+  end
+
+  test "the account's own, and everybody else's" do
+    local m = sampled("busy")
+    local listing = Listing()
+    listing.sort(SortBy.Pid)
+    listing.scope = Scope.Mine
+    expect(Rows.pids(Rows.of(listing, m))).toEqual({812, 990, 1001, 1002, 1003, 1500})
+    listing.scope = Scope.System
+    expect(Rows.pids(Rows.of(listing, m))).toEqual({1, 2, 300})
+    m.stop()
+  end
+
+  test "the tree has each process under the one that started it" do
+    local m = sampled("busy")
+    local listing = Listing()
+    listing.scope = Scope.Tree
+    listing.sort(SortBy.Pid)
+    expect(named(Rows.of(listing, m))).toEqual({
+      "System Startup", "  Bluetooth", "  saule-wm",
+      "    Settings", "    Web", "      WPEWebProcess", "      WPENetworkProcess", "    sleep",
+      "kworker/0:1",
+    })
+    listing.toggle(1001)
+    expect(Rows.at(Rows.of(listing, m), 1002)).toBe(0)
+    listing.query = "sleep"
+    expect(named(Rows.of(listing, m))).toEqual({"System Startup", "  saule-wm", "    sleep"})
+    m.stop()
+  end
+
+  test "Services lists those started with the system, by number" do
+    local m = sampled("busy")
+    local listing = Listing()
+    listing.show(Tab.Services)
+    expect(listing.by).toBe(SortBy.Pid)
+    expect(listing.ascending).toBe(true)
+    expect(Rows.pids(Rows.of(listing, m))).toEqual({1, 300, 812})
+    m.stop()
+  end
+end
+
+describe "The order" do
+  test "each tab orders by what it is about" do
+    local listing = Listing()
+    expect(listing.by).toBe(SortBy.Cpu)
+    local tabs = {Tab.Memory, Tab.Energy, Tab.Disk, Tab.Network}
+    local orders = {SortBy.Memory, SortBy.Wakeups, SortBy.Write, SortBy.Sockets}
+    for i = 1, #tabs do
+      listing.show(tabs[i])
+      expect(listing.by).toBe(orders[i])
+      expect(listing.ascending).toBe(false)
+    end
+  end
+
+  test "a name starts from A, a figure from the largest, and again turns it round" do
+    local listing = Listing()
+    listing.sort(SortBy.Name)
+    expect(listing.ascending).toBe(true)
+    listing.sort(SortBy.Name)
+    expect(listing.ascending).toBe(false)
+    listing.sort(SortBy.Memory)
+    expect(listing.ascending).toBe(false)
+    local tasks = {task(3, "b", "p", 0.0, 10), task(1, "a", "p", 0.0, 30), task(2, "c", "p", 0.0, 20)}
+    listing.order(tasks)
+    expect(tasks[1].pid).toBe(1)
+    expect(tasks[3].pid).toBe(3)
+  end
+
+  test "the arrow keys go through the rows and stop at the ends" do
+    local listing = Listing()
+    local pids = {10, 20, 30}
+    listing.chooseBy(pids, 1)
+    expect(listing.chosen).toBe(10)
+    expect(listing.follow).toBe(true)
+    listing.chooseBy(pids, 1)
+    listing.chooseBy(pids, 1)
+    listing.chooseBy(pids, 1)
+    expect(listing.chosen).toBe(30)
+    listing.chosen = 0
+    listing.chooseBy(pids, -1)
+    expect(listing.chosen).toBe(30)
+    listing.chooseBy({}, 1)
+    expect(listing.chosen).toBe(30)
+  end
+
+  test "a sheet is opened about a process, and closed" do
+    local listing = Listing()
+    listing.page = "files"
+    listing.ask(Asking.Info, 990)
+    expect(listing.asking).toBe(Asking.Info)
+    expect(listing.about).toBe(990)
+    expect(listing.page).toBe("statistics")
+    listing.answered()
+    expect(listing.asking).toBe(Asking.Nothing)
+    expect(listing.about).toBe(0)
+  end
+
+  test "a notice is said once" do
+    local listing = Listing()
+    listing.notice = "Operation not permitted"
+    expect(listing.said()).toBe("Operation not permitted")
+    expect(listing.said()).toBe("")
+  end
+end
+
+describe "Figures" do
+  test "shares" do
+    expect(Said.percent(12.34)).toBe("12.3%")
+    expect(Said.percent(99.96)).toBe("100%")
+    expect(Said.share(5.0)).toBe("5.0")
+  end
+
+  test "memory" do
+    expect(Said.memory(640)).toBe("640 KB")
+    expect(Said.memory(5000)).toBe("4.9 MB")
+    expect(Said.memory(412 * 1024)).toBe("412 MB")
+    expect(Said.memory(1258291)).toBe("1.2 GB")
+    expect(Said.held(0)).toBe("—")
+  end
+
+  test "memory fitted is the size it is sold as" do
+    -- What the system counts on a 4 GB, 1 GB, 3 GB and 16 GB machine.
+    expect(Said.fitted(3900000)).toBe("4 GB")
+    expect(Said.fitted(924500)).toBe("1 GB")
+    expect(Said.fitted(2950000)).toBe("3 GB")
+    expect(Said.fitted(16260596)).toBe("16 GB")
+    expect(Said.fitted(1500000)).toBe("1.5 GB")
+    expect(Said.fitted(7900000)).toBe("8 GB")
+    expect(Said.fitted(100000000)).toBe("96 GB")
+    expect(Said.fitted(500000)).toBe("512 MB")
+    expect(Said.fitted(0)).toBe("—")
+  end
+
+  test "bytes and rates" do
+    expect(Said.bytes(512)).toBe("512 bytes")
+    expect(Said.bytes(12 * 1024)).toBe("12 KB")
+    expect(Said.bytes(1258291)).toBe("1.2 MB")
+    expect(Said.bytes(-1)).toBe("—")
+    expect(Said.rate(0)).toBe("0")
+    expect(Said.rate(2048)).toBe("2 KB/s")
+    expect(Said.rate(-1)).toBe("—")
+  end
+
+  test "times" do
+    expect(Said.cpuTime(45)).toBe("4.5")
+    expect(Said.cpuTime(623)).toBe("1:02.3")
+    expect(Said.cpuTime(110450)).toBe("3:04:05")
+    expect(Said.duration(14712)).toBe("4:05:12")
+    expect(Said.duration(93784)).toBe("1 day, 2:03")
+    expect(Said.count(1, "process", "processes")).toBe("1 process")
+    expect(Said.count(84, "process", "processes")).toBe("84 processes")
+  end
+end
