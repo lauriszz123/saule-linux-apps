@@ -49,9 +49,9 @@ export class TouchKeyboardPane extends View
     local list = self.list(context, again)
     if TouchKeyEditor.editing != nil then
       local editor, close = self.editor(context, again)
-      return NavigationStack(root: list, top: editor, onBack: close, key: "editor")
+      return NavigationStack(root: list, top: editor, onBack: close, background: SystemLook.window, key: "editor")
     end
-    return NavigationStack(root: list, key: "editor")
+    return NavigationStack(root: list, background: SystemLook.window, key: "editor")
   end
 
   -- ---- the list --------------------------------------------------

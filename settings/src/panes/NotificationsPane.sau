@@ -93,7 +93,7 @@ export class NotificationsPane extends View
     if #apps > 0 then
       Table.insert(items, Group("Apps", apps))
     end
-    return NavigationStack(root: Said.pane(items), top: page, onBack: back, key: "apps")
+    return NavigationStack(root: Said.pane(items), top: page, onBack: back, background: SystemLook.window, key: "apps")
   end
 
   -- One app's page.

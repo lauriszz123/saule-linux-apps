@@ -102,4 +102,17 @@ describe "Panes pushed" do
     t!.wait(1.0)
     expect(t!.has("Back to Notifications", AccessRole.Button)).toBeFalse()
   end
+
+  -- As the app's own loop does: frames only while something asks for
+  -- them. The pane all the way in, the list gone, and back again.
+  test "a pane opened from the list comes all the way in, and goes all the way back" do
+    t = Tester(SettingsWindow(SystemSettings(fake!)), width: 420, height: 700)
+    t!.settle()
+    t!.tap("Appearance")
+    expect(t!.has("Back to Settings", AccessRole.Button)).toBeTrue()
+    expect(t!.has("Notifications")).toBeFalse()
+    t!.tap("Back to Settings", AccessRole.Button)
+    expect(t!.has("Notifications")).toBeTrue()
+    expect(t!.has("Back to Settings", AccessRole.Button)).toBeFalse()
+  end
 end

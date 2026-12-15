@@ -214,7 +214,7 @@ export class SettingsWindow extends View
       if at.opensPanes() then
         on = NavigationStack(root: shown(at), top: on, onBack: fn() -> nil
           openPane(at)
-        end, key: "panes " .. at.title())
+        end, background: SystemLook.window, key: "panes " .. at.title())
       else
         on = shown(at)
       end
@@ -255,7 +255,7 @@ export class SettingsWindow extends View
       end
       layout = NavigationStack(root: Sidebar(open, machine, openPane, stacked: true), top: over, onBack: fn() -> nil
         listing.set(true)
-      end, key: "stack")
+      end, background: SystemLook.window, key: "stack")
     end
     return Theme(
       data: Style.theme(SystemLook.accent),
