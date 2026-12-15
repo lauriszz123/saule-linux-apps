@@ -177,7 +177,8 @@ export class CalculatorView extends View
       size = 36.0
     end
     local display = Text(shown).font(size / Sizes.grown()).foregroundStyle(CalculatorView.text)
-    local readout = TabularFigures(display.lineLimit(1)).aligned(Alignment.bottomRight()).padding(
+    -- Smaller again where the display is short: a phone on its side.
+    local readout = TabularFigures(display.lineLimit(1).minimumScaleFactor(0.35)).aligned(Alignment.bottomRight()).padding(
       insets: EdgeInsets.only(left: 6.0, right: 6.0, bottom: 4.0)
     )
 
