@@ -1,0 +1,99 @@
+from uikit import *
+from "wmapi" import FakeWm, SystemLook
+from model import Listing
+from views import TaskWindow, TaskRow, Figures, Cell
+from support.Sample import sampled
+
+-- How many elements are at and under `el`.
+fn counted(el: Element) -> integer
+  local n = 1
+  local i = 1
+  while i <= el.childCount() do
+    local child = el.childAt(i)
+    if child != nil then
+      n += counted(child!)
+    end
+    i += 1
+  end
+  return n
+end
+
+-- The elements of each row (a process's, or a heading's), in the order
+-- shown.
+fn rows(el: Element, out: table<integer>) -> table<integer>
+  if el.view is TaskRow then
+    Table.insert(out, counted(el))
+    return out
+  end
+  local i = 1
+  while i <= el.childCount() do
+    local child = el.childAt(i)
+    if child != nil then
+      rows(child!, out)
+    end
+    i += 1
+  end
+  return out
+end
+
+describe "a row's figures" do
+  before do
+    FakeWm.install()
+    Fake.home()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  -- A new sample builds again every row whose figures changed, which
+  -- with a text each was a fifth of a second on a tablet every two
+  -- seconds: a process's row is 38 elements with them, 15 without.
+  test "the figures of a row are drawn by one view, not a text each" do
+    local monitor = sampled("busy")
+    local t = Tester(TaskWindow(monitor, Listing()), width: 1280, height: 800)
+    t.settle()
+    local counts = rows(t.frame.rootElement, {})
+    expect(#counts > 5).toBe(true)
+    for n in counts do
+      expect(n <= 16).toBe(true)
+    end
+    t.close()
+    monitor.stop()
+  end
+
+  test "a figure too long for its column is cut short to it, with an ellipsis" do
+    local t = Tester(Text("x"))
+    local cells = {Cell("1234567890123456789", 40.0, true, SystemLook.text), Cell("12", 40.0, true, SystemLook.text)}
+    local figures = Figures(cells, 8.0, TextRole.Callout)
+    local placed = figures.placed(0.0)
+    expect(String.ends(placed[1]!.shown, "…")).toBe(true)
+    expect(placed[1]!.style.measure(placed[1]!.shown).width <= 40.0).toBe(true)
+    expect(placed[2]!.shown).toBe("12")
+    t.close()
+  end
+
+  test "figures keep to the right of their column and words to the left, a gap apart" do
+    local t = Tester(Text("x"))
+    local cells = {Cell("running", 70.0, false, SystemLook.text), Cell("", 40.0, true, SystemLook.text), Cell("42", 56.0, true, SystemLook.text)}
+    local figures = Figures(cells, 8.0, TextRole.Callout)
+    local placed = figures.placed(10.0)
+    -- An empty cell draws nothing and keeps its room.
+    expect(#placed).toBe(2)
+    expect(placed[1]!.left).toBe(10.0)
+    local right = 10.0 + 70.0 + 8.0 + 40.0 + 8.0 + 56.0
+    expect(Math.abs(placed[2]!.left + placed[2]!.style.measure("42").width - right) < 0.01).toBe(true)
+    expect(figures.width()).toBe(70.0 + 40.0 + 56.0 + 16.0)
+    t.close()
+  end
+
+  test "figures are drawn in the size and weight of the role, figures all one width" do
+    local t = Tester(Text("x"))
+    local figures = Figures({Cell("1", 40.0, true, SystemLook.text)}, 8.0, TextRole.Callout)
+    local style = figures.placed(0.0)[1]!.style
+    expect(style.size).toBe(TextRole.Callout.size())
+    expect(style.weight).toBe(TextRole.Callout.weight())
+    expect(style.measure("1111").width).toBe(style.measure("8888").width)
+    t.close()
+  end
+end

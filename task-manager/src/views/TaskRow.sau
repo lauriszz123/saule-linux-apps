@@ -6,6 +6,7 @@
 from uikit import *
 from model import Line, Task
 from Columns import Column
+from Figures import Figures, Cell
 from Look import Look
 from "wmapi" import DeviceForm, SystemLook
 
@@ -61,23 +62,40 @@ export class TaskRow extends View
       dim = SystemLook.text
     end
 
+    local spacing = 8.0
     local cells: table<View> = {}
+    -- Cells as wide as their columns, side by side, drawn as one view
+    -- (`Figures`) until a column of another kind.
+    local run: table<Cell> = {}
+    local close = fn()
+      if #run > 0 then
+        Table.insert(cells, Figures(run, spacing, TextRole.Callout))
+        run = {}
+      end
+    end
     -- Read as its name, then each other column's name and value.
     local name = ""
     local facts: table<string> = {}
     for column in self.columns do
       local said = column.said(task!, self.memory)
       if column.strong then
+        close()
         name = said
         Table.insert(cells, self.named(column, said))
       else
-        Table.insert(cells, TaskRow.cell(column, said, dim, task!))
+        if column.width > 0.0 then
+          Table.insert(run, Cell(said, column.width, column.right, TaskRow.ink(column, dim, task!)))
+        else
+          close()
+          Table.insert(cells, TaskRow.cell(column, said, dim, task!))
+        end
         if said != "" then
           Table.insert(facts, column.title .. " " .. said)
         end
       end
     end
-    local row = HStack(alignment: StackAlignment.Center, spacing: 8.0, children: cells)
+    close()
+    local row = HStack(alignment: StackAlignment.Center, spacing: spacing, children: cells)
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
     local shown = row.padding(insets: inset).frame(height: Look.rowHeight()).background(fill, SystemLook.corner(5.0))
     local value = Table.concat(facts, ", ")
@@ -131,8 +149,9 @@ export class TaskRow extends View
     return cell.frame(width: column.width)
   end
 
-  -- One cell, as wide as its column, its text on the column's side.
-  static fn cell(column: Column, said: string, dim: Color, task: Task) -> View
+  -- The ink of a cell: green for what runs, red for what is stopped,
+  -- in the columns that say so; `dim` otherwise.
+  static fn ink(column: Column, dim: Color, task: Task) -> Color
     local ink = dim
     if column.name == "status" then
       ink = Look.running
@@ -146,6 +165,12 @@ export class TaskRow extends View
         ink = Look.stopped
       end
     end
+    return ink
+  end
+
+  -- One cell, as wide as its column, its text on the column's side.
+  static fn cell(column: Column, said: string, dim: Color, task: Task) -> View
+    local ink = TaskRow.ink(column, dim, task)
     local text = Text(said).role(TextRole.Callout).foregroundStyle(ink).lineLimit(1)
     if column.width <= 0.0 then
       return text.expanded()

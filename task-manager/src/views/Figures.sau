@@ -1,0 +1,106 @@
+-- A run of a row's cells that are as wide as their columns, drawn as
+-- one view: what a Text in a frame each would draw (the same size,
+-- weight, ink and figures, cut short with "…" where too long), without
+-- the elements. A new sample changes the figures of every row shown, and
+-- forty elements a row built again was a fifth of a second on a tablet.
+
+from uikit import *
+
+-- One cell: what it says, how wide its column is, which side its text
+-- keeps to, and its ink.
+export class Cell
+  said: string
+  width: float
+  right: boolean
+  ink: Color
+
+  fn init(said: string, width: float, right: boolean, ink: Color)
+    self.said = said
+    self.width = width
+    self.right = right
+    self.ink = ink
+  end
+end
+
+export class Figures extends View
+  cells: table<Cell>
+  spacing: float
+  role: TextRole
+
+  fn init(cells: table<Cell>, spacing: float, role: TextRole, key: string? = nil)
+    self.super(key)
+    self.cells = cells
+    self.spacing = spacing
+    self.role = role
+  end
+
+  -- The style a cell is drawn in: its role's, its ink, figures all one
+  -- width so that numbers line up down a column.
+  fn style(ink: Color) -> TextStyle
+    return TextStyle().withSize(self.role.size()).withWeight(self.role.weight()).withColor(ink).tabular()
+  end
+
+  -- As wide as its columns and the gaps between them, a line high.
+  fn width() -> float
+    local wide = 0.0
+    for cell in self.cells do
+      wide += cell.width
+    end
+    if #self.cells > 1 then
+      wide += self.spacing * ((#self.cells - 1) as float)
+    end
+    return wide
+  end
+
+  fn laysOutAs(old: View) -> boolean
+    if not (old is Figures) then
+      return false
+    end
+    local was: Figures = old
+    return was.width() == self.width() and was.role == self.role
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local high = TextStyle().withSize(self.role.size()).withWeight(self.role.weight()).lineHeight()
+    return constraints.constrain(Size(self.width(), high))
+  end
+
+  -- What each cell draws and where, from `x`: its text, cut short to
+  -- its column, at the left or against the right of it.
+  fn placed(x: float) -> table<Laid>
+    local out: table<Laid> = {}
+    local at = x
+    for cell in self.cells do
+      if cell.said != "" then
+        local style = self.style(cell.ink)
+        local shown = style.truncated(cell.said, cell.width)
+        local left = at
+        if cell.right then
+          left = at + cell.width - style.measure(shown).width
+        end
+        Table.insert(out, Laid(shown, left, style))
+      end
+      at += cell.width + self.spacing
+    end
+    return out
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    for one in self.placed(x) do
+      one.style.draw(one.shown, one.left, y)
+    end
+  end
+end
+
+-- A cell's text as drawn: cut short to its column, where it starts.
+export class Laid
+  shown: string
+  left: float
+  style: TextStyle
+
+  fn init(shown: string, left: float, style: TextStyle)
+    self.shown = shown
+    self.left = left
+    self.style = style
+  end
+end

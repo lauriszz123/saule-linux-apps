@@ -5,6 +5,7 @@ export from Said import *
 export from Graph import *
 export from Foot import *
 export from Columns import *
+export from Figures import *
 export from TaskRow import *
 export from TaskList import *
 export from TaskBar import *
