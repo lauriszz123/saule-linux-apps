@@ -89,8 +89,9 @@ export class Foot
     local inset = EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0)
     return VStack(alignment: StackAlignment.Fill) do
       show(line)
-      -- At least its height, and as tall as its figures are.
-      row.padding(insets: inset).frame(minHeight: Look.footHeight()).background(SystemLook.bar)
+      -- Its height, grown with the text (`Look.footHeight`): a graph
+      -- fills what its heading leaves, and with no height set has none.
+      row.padding(insets: inset).frame(height: Look.footHeight()).background(SystemLook.bar)
     end
   end
 end

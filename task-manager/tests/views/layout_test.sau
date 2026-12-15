@@ -25,4 +25,29 @@ describe "Task Manager on every device" do
       return TaskWindow(monitor, Listing())
     end, allow: {"Web Content Process With A Long Name"})).toEqual({})
   end
+
+  -- The graph at the foot of each tab has room to draw in: it fills what
+  -- its heading leaves of the panel, and a panel with no height leaves it
+  -- none.
+  test "draws the graph at the foot of each tab" do
+    local flat: table<string> = {}
+    Tester.everywhere(fn() -> View
+      local monitor = Monitor()
+      monitor.start()
+      local began = Os.clock()
+      while not monitor.poll() and Os.clock() - began < 3.0 do
+      end
+      return TaskWindow(monitor, Listing())
+    end, visit: fn(t: Tester)
+      for tab in {"CPU", "Memory", "Energy", "Disk", "Network", "Services"} do
+        t.tap(tab)
+        for node in t.findAll("Graph", AccessRole.Image) do
+          if node.frame.height < 24.0 then
+            Table.insert(flat, "${tab}: ${node.frame.height}")
+          end
+        end
+      end
+    end)
+    expect(flat).toEqual({})
+  end
 end

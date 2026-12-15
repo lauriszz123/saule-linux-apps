@@ -38,6 +38,11 @@ export class Graph extends View
     self.height = height
   end
 
+  -- What it is to a screen reader (and to a test that it is drawn).
+  fn semantics(el: Element) -> Semantics?
+    return Semantics(role: AccessRole.Image, label: "Graph")
+  end
+
   -- The largest value in `series`, for rates: at least 1.
   static fn largest(series: table<table<float>>) -> float
     local most = 1.0
