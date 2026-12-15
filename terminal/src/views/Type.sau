@@ -177,7 +177,8 @@ export class Type
 
   -- The fonts whose characters are all one width, which a terminal can
   -- use: the system's and the person's own. Each is measured, not judged
-  -- by its name; found once.
+  -- by its name, from its tables (`Graphics.isMonospaced`): loading every
+  -- font there is took most of a second on a tablet. Found once.
   static local fixed: table<FontFamily>? = nil
 
   static fn monospaced() -> table<FontFamily>
@@ -187,8 +188,7 @@ export class Type
     local found: table<FontFamily> = {}
     for family in Fonts.available(Os.getenv("HOME")) do
       try
-        local probe = Graphics.newFont(12.0, family.path)
-        if Math.abs(probe.getWidth("i") - probe.getWidth("M")) < 0.01 then
+        if Graphics.isMonospaced(family.path) then
           Table.insert(found, family)
         end
       catch e: Error

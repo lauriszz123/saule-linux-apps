@@ -1,0 +1,29 @@
+from shine import Timer
+from uikit import *
+from views.Type import Type
+
+-- The fonts Terminal offers: the fixed-width ones, found quickly.
+describe "The fonts Terminal offers" do
+  test "are the fixed-width ones, found without loading every font" do
+    local started = Timer.getTime()
+    local found = Type.monospaced()
+    local took = Timer.getTime() - started
+    local names: table<string> = {}
+    for family in found do
+      Table.insert(names, family.path)
+    end
+    local mono = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"
+    local sans = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+    if Os.exists(mono) and Os.exists(sans) then
+      local hasMono = false
+      local hasSans = false
+      for path in names do
+        hasMono = hasMono or path == mono
+        hasSans = hasSans or path == sans
+      end
+      expect(hasMono).toBeTrue()
+      expect(hasSans).toBeFalse()
+    end
+    expect(took < 0.5).toBeTrue()
+  end
+end
