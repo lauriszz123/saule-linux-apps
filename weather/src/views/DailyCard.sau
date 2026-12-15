@@ -22,6 +22,7 @@ export class DailyCard extends View
 
   fn body(context: BuildContext) -> View
     local coldest, warmest = self.forecast.span()
+    local named = DailyCard.nameWidth()
     local rows: table<View> = {}
     for i, day in self.forecast.days do
       if i > 1 then
@@ -31,13 +32,29 @@ export class DailyCard extends View
       if i == 1 then
         now = self.forecast.now.temperature
       end
-      Table.insert(rows, DailyCard.row(day, i == 1, coldest, warmest, now))
+      Table.insert(rows, DailyCard.row(day, i == 1, coldest, warmest, now, named))
     end
     local caption = "${#self.forecast.days}-Day Forecast"
     return Card(caption, VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: rows), self.forecast.now.night)
   end
 
-  static fn row(day: Day, today: boolean, coldest: float, warmest: float, now: float?) -> View
+  -- How wide the days' names are: the widest, "Today" or a day's, in
+  -- the font they are drawn in. A width set beforehand cut "Today" short
+  -- where the font was wider than it was made for (a tablet's).
+  static fn nameWidth() -> float
+    local style = DailyCard.nameStyle()
+    local widest = style.measure("Today").width
+    for name in DailyCard.days do
+      widest = Math.max(widest, style.measure(name).width)
+    end
+    return (Math.ceil(widest) as float) + 2.0
+  end
+
+  static fn nameStyle() -> TextStyle
+    return WeatherLook.text(17.0, 500)
+  end
+
+  static fn row(day: Day, today: boolean, coldest: float, warmest: float, now: float?, named: float) -> View
     local name = DailyCard.days[day.date.weekday() + 1] ?? ""
     if today then
       name = "Today"
@@ -50,7 +67,7 @@ export class DailyCard extends View
       DailyCard.range(day, coldest, warmest, now, x, y, width, height)
     end, height: 6.0)
     return HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-      Text(name, style: WeatherLook.text(17.0, 500)).frame(width: 60.0)
+      Text(name, style: DailyCard.nameStyle()).frame(width: named)
       VStack(alignment: StackAlignment.Center, spacing: 0.0) do
         WeatherIcon(day.sky, false, 24.0)
         show(chance)
