@@ -248,7 +248,7 @@ export class PageView extends View
           if held and not PageView.pinching and (x != PageView.touchedX or y != PageView.touchedY) then
             PageView.touch(page!, "move", x, y)
           end
-        elseif inside or held then
+        elseif (inside or held) and self.browser.tab().pointerMoved(x, y) then
           page!.pointer("move", x, y, 0)
         end
         -- The pointer the page asked for where it is (a hand over a

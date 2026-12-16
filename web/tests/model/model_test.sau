@@ -244,3 +244,17 @@ describe "Browser" do
     expect(again.tab().address).toBe("https://b.com/")
   end
 end
+
+describe "Tab" do
+  test "the page is told of the pointer only where it moved" do
+    -- Web draws each frame over where the pointer is; a playing video
+    -- had YouTube told of a move sixty times a second, so it never hid
+    -- its controls or the pointer.
+    local tab = Tab("https://www.youtube.com/watch?v=x")
+    expect(tab.pointerMoved(200.0, 300.0)).toBe(true)
+    expect(tab.pointerMoved(200.0, 300.0)).toBe(false)
+    expect(tab.pointerMoved(200.0, 300.0)).toBe(false)
+    expect(tab.pointerMoved(201.0, 300.0)).toBe(true)
+    expect(tab.pointerMoved(201.0, 299.0)).toBe(true)
+  end
+end

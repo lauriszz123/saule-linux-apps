@@ -41,6 +41,9 @@ export class Tab
   cursor: string
   -- How far down the page is scrolled, in its points, as it last said.
   scrolled: float
+  -- Where the pointer was last said to the page to be.
+  pointerX: float
+  pointerY: float
 
   static local made: integer = 0
 
@@ -62,6 +65,22 @@ export class Tab
     self.cursor = "arrow"
     self.scrolled = 0.0
     self.keyed = false
+    self.pointerX = -1.0
+    self.pointerY = -1.0
+  end
+
+  -- Whether a move of the pointer to `x`, `y` is one to tell the page of:
+  -- one to where it already is is not. Each frame Web draws goes over
+  -- where the pointer is, and a page hears every move it is told of
+  -- (`mousemove`): a playing video, drawn sixty times a second, kept
+  -- YouTube from ever hiding its controls and the pointer.
+  fn pointerMoved(x: float, y: float) -> boolean
+    if x == self.pointerX and y == self.pointerY then
+      return false
+    end
+    self.pointerX = x
+    self.pointerY = y
+    return true
   end
 
   -- A tab with nothing in it shows the start page.
