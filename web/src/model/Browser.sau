@@ -18,6 +18,8 @@ from Engine import Engine, EngineStart
 from NowPlaying import NowPlaying
 from PageAsks import PageChoices, PageQuestion
 from Pointers import Pointers
+from Extension import Extension
+from Extensions import Extensions
 from "wmapi" import WmApp
 
 export class Browser
@@ -29,6 +31,13 @@ export class Browser
   -- Whether the engine started, draws with the GPU, could not start,
   -- or is still to come.
   engine: EngineStart
+  -- Content blockers, user scripts and user styles (`Extensions`).
+  extensions: Extensions
+  -- A user script's or style's address opened, to be asked whether to
+  -- add it; "" for none. Each is asked about once while the window is
+  -- open (`offered`).
+  offer: string = ""
+  local offered: table<string> = {}
 
   -- The address field is being typed in, and what is in it.
   editing: boolean
@@ -76,6 +85,7 @@ export class Browser
     self.engine = EngineStart(fn()
       self.touch()
     end)
+    self.extensions = Extensions()
     self.editing = false
     self.typed = ""
     self.overview = false
@@ -102,8 +112,25 @@ export class Browser
   -- ---------------------------------------------------------------------
 
   -- Started once, the first time a page is wanted (`EngineStart`).
+  -- The extensions go on its pages as it starts.
   fn start() -> boolean
-    return self.engine.start()
+    local was = self.engine.started
+    local now = self.engine.start()
+    if now and not was then
+      self.extensions.apply()
+    end
+    return now
+  end
+
+  -- The script or style offered (`offer`) added, or not.
+  fn addOffered(yes: boolean) -> nil
+    local address = self.offer
+    self.offer = ""
+    if yes and address != "" then
+      self.extensions.addFrom(address)
+      self.say("Extension added.")
+    end
+    self.touch()
   end
 
   -- Frames from the GPU could not be shown: the processor draws them
@@ -117,6 +144,10 @@ export class Browser
   -- said is acted on.
   fn turn() -> nil
     self.engine.turn()
+    self.extensions.turn()
+    if self.extensions.changed() then
+      self.touch()
+    end
     if not self.engine.started then
       return
     end
@@ -399,6 +430,7 @@ export class Browser
       if address != "" then
         tab.address = address
         tab.loadingAddress = ""
+        self.mayOffer(address)
       end
       tab.title = page.title
       self.history.titled(tab.address, tab.title)
@@ -409,6 +441,15 @@ export class Browser
       self.heard(tab, String.split(said!, "\t"))
       said = page.nextEvent()
     end
+  end
+
+  -- A user script or style opened: asked once whether to add it.
+  local fn mayOffer(address: string) -> nil
+    if Extension.kindAt(address) == "" or Table.contains(self.offered, address) then
+      return
+    end
+    Table.insert(self.offered, address)
+    self.offer = address
   end
 
   local fn heard(tab: Tab, parts: table<string>) -> nil

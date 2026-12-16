@@ -1,0 +1,67 @@
+from model import Extension, Extensions, UserStyle
+
+-- Extensions (saule-linux-apps#30): which addresses are scripts and
+-- styles, the pages a script or a style is for, and what is kept.
+
+local script = "// ==UserScript==\n// @name        Wide YouTube\n// @description Makes the player wide.\n// @match       https://www.youtube.com/*\n// @include     http*://*.example.org/*\n// @include     /^https?://regex\\.com/\n// @exclude     https://www.youtube.com/embed/*\n// @run-at      document-start\n// @grant       none\n// ==/UserScript==\nconsole.log('hi');\n"
+
+describe "Extensions" do
+  test "a script's or a style's address is known by its ending" do
+    expect(Extension.kindAt("https://greasyfork.org/scripts/1/code/Wide.user.js")).toBe("script")
+    expect(Extension.kindAt("https://userstyles.world/api/style/9.user.css?x=1")).toBe("style")
+    expect(Extension.kindAt("https://example.com/app.js")).toBe("")
+    expect(Extension.kindAt("file:///home/me/a.user.js")).toBe("")
+  end
+
+  test "a script's header says its name and the pages it runs on" do
+    expect(Extension.header(script, "name")[1]).toBe("Wide YouTube")
+    local pages, except = Extension.scriptPages(script)
+    -- The regular expression left out; the others as the engine takes them.
+    expect(pages).toBe("https://www.youtube.com/*\n*://*.example.org/*")
+    expect(except).toBe("https://www.youtube.com/embed/*")
+    expect(Extension.atEnd(script)).toBeFalse()
+  end
+
+  test "a script for every page, or for none that can be read" do
+    local every, _ = Extension.scriptPages("// ==UserScript==\n// @match *://*/*\n// ==/UserScript==\n")
+    expect(every).toBe("")
+    local plain, _ = Extension.scriptPages("alert(1)")
+    expect(plain).toBe("")
+    local none, _ = Extension.scriptPages("// ==UserScript==\n// @include /^https?:\\/\\/x/\n// ==/UserScript==\n")
+    expect(none == nil).toBeTrue()
+    expect(Extension.page("https://*.example.*/*") == nil).toBeTrue()
+  end
+
+  test "a style's sections are on their own pages, and its settings at their defaults" do
+    local style = "/* ==UserStyle==\n@name Dark\n@var color bg \"Background\" #111111\n==/UserStyle== */\nbody { color: red; }\n@-moz-document domain(\"example.com\"), url-prefix(\"https://news.site/top\") {\n  body { background: var(--bg); }\n}\n@-moz-document regexp(\"https?://x.*\") { a { color: blue; } }\n"
+    local sheets = UserStyle.sheets(style)
+    expect(#sheets).toBe(2)
+    expect(sheets[1].pages).toBe("")
+    expect(String.contains(sheets[1].css, "body { color: red; }")).toBeTrue()
+    expect(String.contains(sheets[1].css, "--bg: #111111;")).toBeTrue()
+    expect(sheets[2].pages).toBe("*://*.example.com/*\n*://example.com/*\nhttps://news.site/top*")
+    expect(String.contains(sheets[2].css, "background: var(--bg)")).toBeTrue()
+    -- One written for Stylus's preprocessor is not CSS.
+    expect(#UserStyle.sheets("/* ==UserStyle==\n@preprocessor stylus\n==/UserStyle== */\nbody\n  color red\n")).toBe(0)
+  end
+
+  test "an extension is kept as it was" do
+    local made = Extension(Extension.idOf("https://greasyfork.org/x.user.js"), "Wide", "script", "https://greasyfork.org/x.user.js")
+    made.on = false
+    made.fetched = 1765000000
+    local back = Extension.of(made.row())!
+    expect(back.id).toBe(made.id)
+    expect(back.on).toBeFalse()
+    expect(back.fetched).toBe(1765000000)
+    expect(Extension.of({"x", "y", "theme"}) == nil).toBeTrue()
+  end
+
+  test "Web's content blockers are offered until added" do
+    local extensions = Extensions()
+    extensions.list = {}
+    expect(#extensions.available()).toBe(4)
+    expect(extensions.available()[1].name).toBe("Ad Blocker")
+    extensions.list = {Extension.catalogue()[1]}
+    expect(#extensions.available()).toBe(3)
+  end
+end

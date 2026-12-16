@@ -1,0 +1,250 @@
+-- An extension, as Safari has them: a content blocker (a filter list,
+-- blocking what pages load and hiding parts of them), a user script (run
+-- on the pages it names) or a user style (a style sheet on them).
+--
+-- Blockers come from Web's own list (`catalogue`): filter lists in
+-- EasyList's form, which the engine makes into WebKit's rules
+-- (`Web.addBlocker`). Scripts and styles come from the address of one
+-- opened in Web (Greasy Fork's `.user.js`, userstyles.world's `.user.css`),
+-- read for the pages they are for (`Extension.scriptPages`, `UserStyle`).
+
+export class Extension
+  -- What it is kept as: a blocker's own name ("ads"), or a script's or a
+  -- style's made from its address.
+  id: string
+  name: string
+  -- "blocker", "script" or "style".
+  kind: string
+  -- Where it is fetched from, and again to update it.
+  address: string
+  about: string
+  on: boolean
+  -- When it was last fetched (`Os.time`), 0 for not yet.
+  fetched: integer
+  -- How it stands now, not kept: "" (as it should be), "downloading",
+  -- "compiling", or why it could not be added.
+  state: string
+  -- How many rules a blocker has, once made.
+  rules: integer
+
+  fn init(id: string, name: string, kind: string, address: string, about: string = "")
+    self.id = id
+    self.name = name
+    self.kind = kind
+    self.address = address
+    self.about = about
+    self.on = true
+    self.fetched = 0
+    self.state = ""
+    self.rules = 0
+  end
+
+  -- Web's content blockers, which are not there until added.
+  static fn catalogue() -> table<Extension>
+    return {
+      Extension("ads", "Ad Blocker", "blocker", "https://easylist.to/easylist/easylist.txt",
+        about: "Blocks ads on webpages. EasyList."),
+      Extension("trackers", "Tracker Blocker", "blocker", "https://easylist.to/easylist/easyprivacy.txt",
+        about: "Blocks scripts that follow you across websites. EasyPrivacy."),
+      Extension("cookies", "Cookie Notices", "blocker", "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
+        about: "Hides cookie consent notices. Fanboy's Cookie Monster List."),
+      Extension("annoyances", "Annoyances", "blocker", "https://secure.fanboy.co.nz/fanboy-annoyance.txt",
+        about: "Hides pop-ups, newsletter prompts and social media buttons. Fanboy's Annoyance List."),
+    }
+  end
+
+  -- Where user scripts and styles are found.
+  static scriptsAt: string = "https://greasyfork.org"
+  static stylesAt: string = "https://userstyles.world"
+
+  -- The kind of extension at `address`: "script" for a `.user.js`,
+  -- "style" for a `.user.css`, "" for neither.
+  static fn kindAt(address: string) -> string
+    local path = String.lower(String.split(String.split(address, "?")[1] ?? "", "#")[1] ?? "")
+    if not String.starts(path, "https://") and not String.starts(path, "http://") then
+      return ""
+    end
+    if String.ends(path, ".user.js") then
+      return "script"
+    elseif String.ends(path, ".user.css") then
+      return "style"
+    end
+    return ""
+  end
+
+  -- An id for the extension at `address`, the same each time: letters and
+  -- digits of its address, cut short, and its length.
+  static fn idOf(address: string) -> string
+    local kept: table<string> = {}
+    local path = String.split(address, "://")[2] ?? address
+    for i = 1, String.len(path) do
+      local c = String.sub(path, i, i)
+      if String.match(c, "^[%w]$") != nil then
+        Table.insert(kept, String.lower(c))
+      end
+    end
+    local id = Table.concat(kept, "")
+    if String.len(id) > 48 then
+      id = String.sub(id, String.len(id) - 47, String.len(id))
+    end
+    return "u" .. id .. tostring(String.len(address))
+  end
+
+  -- What a file's file is called where it is kept.
+  fn file(folder: string) -> string
+    local ending = ".txt"
+    if self.kind == "script" then
+      ending = ".user.js"
+    elseif self.kind == "style" then
+      ending = ".user.css"
+    end
+    return folder .. "/" .. self.id .. ending
+  end
+
+  -- The text under it in the list: what it does, or how it stands.
+  fn said() -> string
+    match self.state
+      case "downloading" then return "Downloading…"
+      case "compiling" then return "Preparing…"
+      case "" then
+        if self.about != "" then
+          return self.about
+        end
+        if self.kind == "script" then
+          return "User script"
+        end
+        return "User style"
+      case _ then return self.state
+    end
+  end
+
+  -- A kept line, and one read back.
+  fn row() -> table<string>
+    local on = "0"
+    if self.on then
+      on = "1"
+    end
+    return {self.id, self.name, self.kind, self.address, on, tostring(self.fetched), self.about}
+  end
+
+  static fn of(row: table<string>) -> Extension?
+    local kind = row[3] ?? ""
+    if #row < 6 or (kind != "blocker" and kind != "script" and kind != "style") then
+      return nil
+    end
+    local made = Extension(row[1]!, row[2]!, kind, row[4]!, about: row[7] ?? "")
+    made.on = row[5] == "1"
+    made.fetched = (row[6] as integer?) ?? 0
+    return made
+  end
+
+  -- -----------------------------------------------------------------------
+  -- User scripts
+  -- -----------------------------------------------------------------------
+
+  -- What a script's header (`// ==UserScript==`) says of `key`
+  -- (`@name`, `@match`): each value, in order.
+  static fn header(source: string, key: string) -> table<string>
+    local found: table<string> = {}
+    local inside = false
+    for line in String.split(source, "\n") do
+      local text = String.trim(line)
+      if String.starts(text, "// ==UserScript==") or String.starts(text, "/* ==UserStyle==") then
+        inside = true
+      elseif String.starts(text, "// ==/UserScript==") or String.starts(text, "==/UserStyle==") then
+        break
+      elseif inside then
+        if String.starts(text, "//") then
+          text = String.trim(String.sub(text, 3))
+        end
+        if String.starts(text, "@" .. key .. " ") or String.starts(text, "@" .. key .. "\t") then
+          Table.insert(found, String.trim(String.sub(text, String.len(key) + 2)))
+        end
+      end
+    end
+    return found
+  end
+
+  -- The pages a script runs on, as the engine takes them (one a line, a
+  -- scheme, host and path: "https://*.example.com/*"), and those it does
+  -- not: from its `@match`, `@include` and `@exclude`. Nil where it names
+  -- pages none of which can be read, so that it runs nowhere rather than
+  -- everywhere; "" for every page.
+  static fn scriptPages(source: string) -> (string?, string)
+    local named = Extension.header(source, "match")
+    for include in Extension.header(source, "include") do
+      Table.insert(named, include)
+    end
+    local pages: table<string> = {}
+    local every = false
+    for pattern in named do
+      local page = Extension.page(pattern)
+      if page == "*" then
+        every = true
+      elseif page != nil then
+        Table.insert(pages, page!)
+      end
+    end
+    local except: table<string> = {}
+    for pattern in Extension.header(source, "exclude") do
+      local page = Extension.page(pattern)
+      if page != nil and page! != "*" then
+        Table.insert(except, page!)
+      end
+    end
+    local exceptText = Table.concat(except, "\n")
+    if every or #named == 0 then
+      return "", exceptText
+    end
+    if #pages == 0 then
+      return nil, exceptText
+    end
+    return Table.concat(pages, "\n"), exceptText
+  end
+
+  -- A `@match` or `@include` pattern as the engine takes it: "*" for
+  -- every page, nil for one it cannot take (a regular expression).
+  static fn page(pattern: string) -> string?
+    local text = String.trim(pattern)
+    if text == "*" or text == "<all_urls>" or text == "*://*/*" or text == "http*://*" or text == "*://*" then
+      return "*"
+    end
+    if String.starts(text, "/") then
+      return nil
+    end
+    text = String.replace(text, "http*://", "*://")
+    local scheme = String.split(text, "://")
+    if #scheme != 2 then
+      return nil
+    end
+    local first = scheme[1]!
+    if first != "*" and first != "http" and first != "https" then
+      return nil
+    end
+    local rest = scheme[2]!
+    local slash = String.indexOf(rest, "/")
+    local host = rest
+    local path = "/*"
+    if slash != nil then
+      host = String.sub(rest, 1, slash! - 1)
+      path = String.sub(rest, slash!)
+    end
+    -- A host with a star anywhere but at its start ("*.example.*"):
+    -- not one the engine reads.
+    local after = host
+    if String.starts(host, "*.") then
+      after = String.sub(host, 3)
+    end
+    if host == "" or (host != "*" and String.contains(after, "*")) then
+      return nil
+    end
+    return first .. "://" .. host .. path
+  end
+
+  -- Whether a script runs once the page is there (`@run-at
+  -- document-end` or `document-idle`, and the default), not as it starts.
+  static fn atEnd(source: string) -> boolean
+    local at = Extension.header(source, "run-at")[1] ?? "document-end"
+    return at != "document-start"
+  end
+end

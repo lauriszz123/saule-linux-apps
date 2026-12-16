@@ -11,4 +11,7 @@ export from Engine import *
 export from PageAsks import *
 export from Pointers import *
 export from NowPlaying import *
+export from Extension import *
+export from UserStyle import *
+export from Extensions import *
 export from Browser import *

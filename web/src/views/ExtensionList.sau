@@ -1,0 +1,206 @@
+-- Extensions, from the "aA" menu, as Safari's: each one added with a
+-- switch, how it stands under its name (Downloading…, Preparing…, why it
+-- could not be added) and a way to remove it; below, Web's content
+-- blockers not added yet, and where user scripts and styles are found.
+-- Opening a script's or a style's address in Web offers to add it.
+
+from uikit import *
+from model import Browser, Extension, Extensions
+from Look import Look
+from "wmapi" import SystemLook
+
+export class ExtensionList extends View
+  browser: Browser
+  onClose: Action
+
+  static width: float = 380.0
+  static tallest: float = 480.0
+
+  fn init(browser: Browser, onClose: Action, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.onClose = onClose
+  end
+
+  -- In the middle of the window, under the bar (`top`, in window points).
+  static fn show(context: BuildContext, browser: Browser, middle: float, top: float) -> OverlayHandle?
+    local owner: BuildOwner? = context.owner()
+    if owner == nil then
+      return nil
+    end
+    local overlay: OverlayRegistry = owner!.overlay()
+    local entry: OverlayEntry = OverlayEntry() do
+      return Frame()
+    end
+    local handle: OverlayHandle = OverlayHandle(overlay, entry)
+    handle.returnsFocus(owner!.focus())
+    entry.builder = fn()
+      local width = ExtensionList.width
+      local list = ExtensionList(browser, fn()
+        handle.dismiss()
+      end)
+      return ModalBarrier(
+        onDismiss: fn()
+          handle.dismiss()
+        end,
+        child: Focus(
+          modal: true,
+          tabStop: false,
+          onKeyDown: fn(event: KeyEvent)
+            if event.key == "escape" then
+              handle.dismiss()
+              return true
+            end
+            return false
+          end,
+          child: ZStack(mirrored: false, children: {
+            Positioned(
+              left: Math.max(8.0, middle - width / 2.0),
+              top: top,
+              width: width,
+              child: OverlayMotion(
+                handle: handle,
+                rise: 6.0,
+                child: Glass.surface(list, 14.0).accessibility(role: AccessRole.Group, label: "Extensions")
+              )
+            ),
+          })
+        )
+      )
+    end
+    overlay.insert(entry)
+    return handle
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Built again as one is fetched or made, or turned on or off.
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local now = ExtensionList.shape(self.browser.extensions)
+    if now != (bag.shown as string?) then
+      bag.shown = now
+      el.markNeedsBuild()
+    end
+  end
+
+  static fn shape(extensions: Extensions) -> string
+    local parts: table<string> = {}
+    for extension in extensions.list do
+      Table.insert(parts, extension.id .. "\t" .. extension.name .. "\t" .. tostring(extension.on) .. "\t" .. extension.state)
+    end
+    return Table.concat(parts, "\n")
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local extensions = browser.extensions
+    local onClose = self.onClose
+    local head = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      Text("Extensions").font(Look.textSize).bold().foregroundStyle(SystemLook.text)
+      Spacer()
+    end.padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0))
+
+    local rows = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
+      if #extensions.list == 0 then
+        Text("No Extensions").font(Look.textSize).foregroundStyle(SystemLook.dimText).padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 14.0))
+      end
+      for extension in extensions.list do
+        show(ExtensionList.added(extensions, extension))
+      end
+      local available = extensions.available()
+      if #available > 0 then
+        show(ExtensionList.heading("Content Blockers"))
+        for extension in available do
+          show(ExtensionList.offered(extensions, extension))
+        end
+      end
+      show(ExtensionList.heading("More Extensions"))
+      show(ExtensionList.link("User Scripts", "Greasy Fork", Extension.scriptsAt, browser, onClose))
+      show(ExtensionList.link("User Styles", "userstyles.world", Extension.stylesAt, browser, onClose))
+    end
+    return VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
+      show(head)
+      Divider()
+      show(ScrollView(child: rows.padding(insets: EdgeInsets.symmetric(vertical: 4.0))).frame(maxHeight: ExtensionList.tallest))
+    end
+  end
+
+  static fn heading(title: string) -> View
+    return Text(title).font(Look.smallSize).bold().foregroundStyle(SystemLook.dimText)
+      .padding(insets: EdgeInsets.only(left: 16.0, right: 16.0, top: 14.0, bottom: 4.0))
+  end
+
+  -- Its name, how it stands, its switch, and Remove.
+  static fn added(extensions: Extensions, extension: Extension) -> View
+    local busy = extension.state == "downloading" or extension.state == "compiling"
+    local failed = extension.state != "" and not busy
+    local colour = SystemLook.dimText
+    if failed then
+      colour = Colors.danger
+    end
+    local info = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 3.0) do
+      Text(extension.name).font(Look.textSize).foregroundStyle(SystemLook.text).lineLimit(1)
+      Text(extension.said()).font(Look.smallSize).foregroundStyle(colour).lineLimit(2)
+      if busy then
+        ProgressView(value: nil, height: 3.0, color: Look.accent)
+      end
+    end
+    local remove = GestureArea(
+      child: Text("Remove").font(Look.smallSize).foregroundStyle(Colors.danger).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 4.0)),
+      onTap: fn()
+        extensions.remove(extension)
+      end
+    ).accessibility(role: AccessRole.Button, label: "Remove " .. extension.name)
+    return HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      Icon(ExtensionList.icon(extension.kind), size: Look.glyph + 4.0, color: SystemLook.dimText)
+      show(info.expanded())
+      show(remove)
+      Toggle(value: extension.on, onChanged: fn(on: boolean)
+        extensions.setOn(extension, on)
+      end).accessibility(label: extension.name)
+    end.padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0))
+  end
+
+  -- One of Web's blockers not added: what it does, and Add.
+  static fn offered(extensions: Extensions, extension: Extension) -> View
+    local info = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 3.0) do
+      Text(extension.name).font(Look.textSize).foregroundStyle(SystemLook.text).lineLimit(1)
+      Text(extension.about).font(Look.smallSize).foregroundStyle(SystemLook.dimText).lineLimit(2)
+    end
+    local add = GestureArea(
+      child: Text("Add").font(Look.textSize).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0)),
+      onTap: fn()
+        extensions.add(extension)
+      end
+    ).accessibility(role: AccessRole.Button, label: "Add " .. extension.name)
+    return HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      Icon(ExtensionList.icon("blocker"), size: Look.glyph + 4.0, color: SystemLook.dimText)
+      show(info.expanded())
+      show(add)
+    end.padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0))
+  end
+
+  -- Where more are found, opened in a new tab.
+  static fn link(title: string, site: string, address: string, browser: Browser, onClose: Action) -> View
+    local line = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      Text(title).font(Look.textSize).foregroundStyle(SystemLook.text)
+      Spacer()
+      Text(site).font(Look.smallSize).foregroundStyle(Look.accent)
+    end.padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 9.0))
+    return GestureArea(child: line, onTap: fn()
+      browser.openTab(address, false)
+      onClose()
+    end).accessibility(role: AccessRole.Link, label: title .. " on " .. site)
+  end
+
+  static fn icon(kind: string) -> integer
+    match kind
+      case "blocker" then return Icons.filter
+      case "script" then return Icons.insertDriveFile
+      case _ then return Icons.image
+    end
+  end
+end

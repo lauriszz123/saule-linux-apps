@@ -14,3 +14,4 @@ export from TabOverview import *
 export from FindBar import *
 export from QuestionSheet import *
 export from BrowserWindow import *
+export from ExtensionList import *

@@ -28,6 +28,7 @@ from Spot import Spot
 from TabOverview import TabOverview
 from FindBar import FindBar
 from QuestionSheet import QuestionSheet
+from ExtensionList import ExtensionList
 from AddressField import AddressField
 from "wmapi" import SystemLook
 
@@ -235,6 +236,20 @@ export class BrowserWindow extends View
     local sheet: View? = nil
     if question != nil then
       sheet = QuestionSheet(browser, question!)
+    elseif browser.offer != "" then
+      -- A user script's or style's address opened: added only if asked.
+      local name = String.split(String.split(browser.offer, "?")[1] ?? "", "/")
+      local cancel = fn()
+        browser.addOffered(false)
+      end
+      sheet = Alert(
+        "Add “" .. (name[#name] ?? "") .. "” to Web?",
+        "Extensions can read and change webpages they run on. Add only extensions from developers you trust.",
+        {SheetButton.cancel(cancel), SheetButton("Add", fn()
+          browser.addOffered(true)
+        end, role: SheetRole.Default)},
+        onCancel: cancel
+      )
     end
     return ZStack(children: {window, Presence(sheet, key: "sheet")})
   end
@@ -372,6 +387,10 @@ export class BrowserWindow extends View
       MenuItem("Copy Link", fn()
         Clipboard.set(browser.tab().address)
       end, enabled: not browser.tab().blank()),
+      MenuItem("Extensions", fn()
+        local origin = absoluteOf(context.element())
+        ExtensionList.show(context, browser, origin.dx + width / 2.0, origin.dy + Look.barHeight + 4.0)
+      end),
       MenuItem("Clear History", fn()
         browser.history.clear()
         browser.say("History cleared.")

@@ -1,7 +1,7 @@
 from uikit import *
 from "wmapi" import FakeWm
-from model import Browser, FileDownload
-from views import BrowserWindow, DownloadList, Look
+from model import Browser, FileDownload, Extension, Extensions
+from views import BrowserWindow, DownloadList, ExtensionList, Look
 
 -- The window, with a new tab, on a computer, a tablet and a phone,
 -- upright and on its side.
@@ -36,5 +36,20 @@ describe "Downloads list" do
     local going = DownloadList.shape(list)
     FileDownload.heard(list, String.split("downloaded\t/home/me/Downloads/a.zip\t1", "\t"))
     expect(DownloadList.shape(list) != going).toBe(true)
+  end
+end
+
+describe "Extensions list" do
+  test "sees an extension fetched, made and turned off" do
+    local extensions = Extensions()
+    extensions.list = {Extension.catalogue()[1]}
+    local ads = extensions.list[1]
+    ads.state = "downloading"
+    local before = ExtensionList.shape(extensions)
+    ads.state = "compiling"
+    expect(ExtensionList.shape(extensions) != before).toBe(true)
+    local making = ExtensionList.shape(extensions)
+    ads.on = false
+    expect(ExtensionList.shape(extensions) != making).toBe(true)
   end
 end

@@ -1,0 +1,351 @@
+-- The extensions added to Web (`Extension`): kept between starts, fetched
+-- by `curl` into the browser's folder, and on every page through the
+-- engine once it has started (`apply`).
+--
+-- A blocker is made into the engine's rules once and kept compiled
+-- (`Web.addBlocker`); at a start it is only loaded (`Web.loadBlocker`),
+-- and made again where the engine no longer has it ("missing"). Blockers
+-- are fetched again after a week, as their lists change.
+
+import webengine
+from Kept import Kept
+from Extension import Extension
+from UserStyle import UserStyle
+
+export class Extensions
+  list: table<Extension> = {}
+  -- The engine has started: what is added from now goes on the pages.
+  started: boolean = false
+  -- Something shown changed since this was last asked (`changed`).
+  local moved: boolean = false
+  -- Fetches going, by id.
+  local fetching: table<string, Process> = {}
+
+  -- A week, in seconds.
+  static stale: integer = 7 * 24 * 60 * 60
+
+  fn init()
+    for row in Kept.read("extensions") do
+      local made = Extension.of(row)
+      if made != nil then
+        Table.insert(self.list, made!)
+      end
+    end
+  end
+
+  static fn folder() -> string
+    return Kept.folder() .. "/extensions"
+  end
+
+  fn keep() -> nil
+    local rows: table<table<string>> = {}
+    for extension in self.list do
+      Table.insert(rows, extension.row())
+    end
+    Kept.write("extensions", rows)
+  end
+
+  fn find(id: string) -> Extension?
+    for extension in self.list do
+      if extension.id == id then
+        return extension
+      end
+    end
+    return nil
+  end
+
+  -- Whether anything shown changed since this was last asked.
+  fn changed() -> boolean
+    local was = self.moved
+    self.moved = false
+    return was
+  end
+
+  -- Web's blockers not added yet.
+  fn available() -> table<Extension>
+    local out: table<Extension> = {}
+    for extension in Extension.catalogue() do
+      if self.find(extension.id) == nil then
+        Table.insert(out, extension)
+      end
+    end
+    return out
+  end
+
+  -- -----------------------------------------------------------------------
+  -- Adding, turning on and off, removing
+  -- -----------------------------------------------------------------------
+
+  -- A blocker from the catalogue, or the script or style at `address`:
+  -- added, and fetched.
+  fn add(extension: Extension) -> nil
+    if self.find(extension.id) != nil then
+      return
+    end
+    Table.insert(self.list, extension)
+    self.keep()
+    self.fetch(extension)
+  end
+
+  -- The script or style at `address` (`Extension.kindAt`).
+  fn addFrom(address: string) -> nil
+    local kind = Extension.kindAt(address)
+    if kind == "" then
+      return
+    end
+    local id = Extension.idOf(address)
+    local had = self.find(id)
+    if had != nil then
+      -- Added before: fetched again, as it may be newer.
+      self.fetch(had!)
+      return
+    end
+    local name = String.split(String.split(address, "?")[1] ?? address, "/")
+    local last = name[#name] ?? "Extension"
+    last = String.replace(String.replace(last, ".user.js", ""), ".user.css", "")
+    self.add(Extension(id, last, kind, address))
+  end
+
+  fn setOn(extension: Extension, on: boolean) -> nil
+    extension.on = on
+    self.keep()
+    if extension.kind == "blocker" then
+      if on then
+        self.putOn(extension)
+      elseif self.started then
+        Web.blockerOff(extension.id)
+      end
+    else
+      self.scriptsAgain()
+    end
+    self.moved = true
+  end
+
+  fn remove(extension: Extension) -> nil
+    local process: Process? = self.fetching[extension.id]
+    if process != nil then
+      process!.kill()
+      Table.removeKey(self.fetching, extension.id)
+    end
+    local at = Table.indexOf(self.list, extension)
+    if at != nil then
+      Table.remove(self.list, at!)
+    end
+    self.keep()
+    Os.remove(extension.file(Extensions.folder()))
+    if extension.kind == "blocker" then
+      if self.started then
+        Web.removeBlocker(extension.id)
+      end
+    else
+      self.scriptsAgain()
+    end
+    self.moved = true
+  end
+
+  -- -----------------------------------------------------------------------
+  -- Fetching
+  -- -----------------------------------------------------------------------
+
+  fn fetch(extension: Extension) -> nil
+    if self.fetching[extension.id] != nil then
+      return
+    end
+    Os.mkdir(Extensions.folder(), true)
+    local file = extension.file(Extensions.folder())
+    local process = Os.spawn("curl", {
+      "--silent", "--fail", "--location", "--max-time", "120",
+      "--user-agent", "Saule-Web",
+      "--output", file .. ".part",
+      extension.address,
+    })
+    if process == nil then
+      extension.state = "Couldn't be downloaded."
+    else
+      self.fetching[extension.id] = process!
+      extension.state = "downloading"
+    end
+    self.moved = true
+  end
+
+  -- Each turn: fetches that ended taken in, and blockers being made
+  -- asked after.
+  fn turn() -> nil
+    for id in Table.keys(self.fetching) do
+      local process = self.fetching[id]!
+      local ended = process.poll()
+      if ended != nil then
+        Table.removeKey(self.fetching, id)
+        local extension = self.find(id)
+        if extension != nil then
+          self.arrived(extension!, ended == 0)
+        end
+      end
+    end
+    if not self.started then
+      return
+    end
+    for extension in self.list do
+      if extension.kind == "blocker" and extension.on and (extension.state == "compiling" or extension.state == "") then
+        self.follow(extension)
+      end
+    end
+  end
+
+  local fn arrived(extension: Extension, ok: boolean) -> nil
+    local file = extension.file(Extensions.folder())
+    if not ok or not Os.rename(file .. ".part", file) then
+      Os.remove(file .. ".part")
+      extension.state = "Couldn't be downloaded. Check the internet connection."
+      self.moved = true
+      return
+    end
+    extension.fetched = Os.time()
+    extension.state = ""
+    if extension.kind != "blocker" then
+      local source = Extensions.read(file)
+      local name = Extension.header(source, "name")[1] ?? ""
+      if name != "" then
+        extension.name = name
+      end
+      local about = Extension.header(source, "description")[1] ?? ""
+      if about != "" then
+        extension.about = about
+      end
+    end
+    self.keep()
+    if extension.kind == "blocker" then
+      self.make(extension)
+    else
+      self.scriptsAgain()
+    end
+    self.moved = true
+  end
+
+  -- A blocker made into the engine's rules from its list.
+  local fn make(extension: Extension) -> nil
+    if not self.started or not extension.on then
+      return
+    end
+    extension.rules = Web.addBlocker(extension.id, extension.file(Extensions.folder()))
+    if extension.rules == 0 then
+      extension.state = "This list has no rules Web can use."
+    else
+      extension.state = "compiling"
+    end
+    self.moved = true
+  end
+
+  -- A blocker on: loaded as it was made, or fetched where it never was.
+  local fn putOn(extension: Extension) -> nil
+    if not self.started then
+      return
+    end
+    if not Os.exists(extension.file(Extensions.folder())) then
+      self.fetch(extension)
+      return
+    end
+    Web.loadBlocker(extension.id)
+    extension.state = "compiling"
+  end
+
+  -- How a blocker being made or loaded stands now.
+  local fn follow(extension: Extension) -> nil
+    local state = Web.blockerState(extension.id)
+    local now = extension.state
+    if state == "on" then
+      now = ""
+    elseif state == "missing" then
+      self.make(extension)
+      return
+    elseif String.starts(state, "failed") then
+      now = "Couldn't be turned on."
+      Io.stderr.write("web: content blocker " .. extension.id .. ": " .. state .. "\n")
+    end
+    if now != extension.state then
+      extension.state = now
+      self.moved = true
+    end
+  end
+
+  -- -----------------------------------------------------------------------
+  -- On the pages
+  -- -----------------------------------------------------------------------
+
+  -- The engine started: every extension on its pages, and those a week
+  -- old fetched again.
+  fn apply() -> nil
+    self.started = true
+    local now = Os.time()
+    for extension in self.list do
+      if extension.on and extension.kind == "blocker" then
+        self.putOn(extension)
+      end
+      if extension.kind == "blocker" and now - extension.fetched > Extensions.stale then
+        self.fetch(extension)
+      end
+    end
+    self.scriptsAgain()
+  end
+
+  -- Every script and style taken off the pages and put on again as they
+  -- are now.
+  fn scriptsAgain() -> nil
+    if not self.started then
+      return
+    end
+    Web.resetUserContent()
+    for extension in self.list do
+      if extension.on and extension.kind != "blocker" then
+        Extensions.put(extension)
+      end
+    end
+  end
+
+  static local fn put(extension: Extension) -> nil
+    local source = Extensions.read(extension.file(Extensions.folder()))
+    if source == "" then
+      return
+    end
+    if extension.kind == "style" then
+      for sheet in UserStyle.sheets(source) do
+        Web.addUserStyle(sheet.css, sheet.pages, "")
+      end
+      return
+    end
+    local pages, except = Extension.scriptPages(source)
+    if pages == nil then
+      return
+    end
+    Web.addUserScript(Extensions.withHelpers(extension, source), pages!, except, Extension.atEnd(source))
+  end
+
+  -- A script with what userscript managers give scripts (`GM_addStyle`,
+  -- `GM_getValue`…), kept in the page's own storage, under the script's
+  -- name; run in a function of its own.
+  static fn withHelpers(extension: Extension, source: string) -> string
+    local key = String.replace(String.replace(extension.id, "\\", ""), "'", "")
+    return "(function () {\n"
+      .. "var unsafeWindow = window, GM_info = {script: {name: '" .. key .. "'}};\n"
+      .. "var _k = function (n) { return 'saule-gm-" .. key .. "-' + n; };\n"
+      .. "var GM_getValue = function (n, d) { var v = localStorage.getItem(_k(n)); return v === null ? d : JSON.parse(v); };\n"
+      .. "var GM_setValue = function (n, v) { localStorage.setItem(_k(n), JSON.stringify(v)); };\n"
+      .. "var GM_deleteValue = function (n) { localStorage.removeItem(_k(n)); };\n"
+      .. "var GM_addStyle = function (css) { var s = document.createElement('style'); s.textContent = css; (document.head || document.documentElement).appendChild(s); return s; };\n"
+      .. "var GM_log = function () { console.log.apply(console, arguments); };\n"
+      .. "var GM_openInTab = function (u) { window.open(u); };\n"
+      .. "var GM = {getValue: function (n, d) { return Promise.resolve(GM_getValue(n, d)); }, setValue: function (n, v) { return Promise.resolve(GM_setValue(n, v)); }, addStyle: GM_addStyle, info: GM_info};\n"
+      .. source
+      .. "\n})();"
+  end
+
+  static fn read(path: string) -> string
+    local file = Io.open(path, IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    return text
+  end
+end

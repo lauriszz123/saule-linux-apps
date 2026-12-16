@@ -1,0 +1,177 @@
+-- A user style (`.user.css`, Stylus's UserCSS, as userstyles.world has
+-- them) made into style sheets the engine takes: each `@-moz-document`
+-- section, which WebKit does not read, a sheet of its own on the pages it
+-- names, and what is outside them on every page. A style's settings
+-- (`@var`) are given their defaults, as CSS variables.
+--
+-- Left out: sections only for addresses matched by a regular expression
+-- (`regexp()`), and styles written for a preprocessor (`@preprocessor
+-- stylus` or `less`), which are not CSS.
+
+export class StyleSheet
+  css: string
+  -- Patterns a line (`Extension.page`'s), "" for every page.
+  pages: string
+
+  fn init(css: string, pages: string)
+    self.css = css
+    self.pages = pages
+  end
+end
+
+export class UserStyle
+  -- The sheets of `source`; none for one written for a preprocessor.
+  static fn sheets(source: string) -> table<StyleSheet>
+    local out: table<StyleSheet> = {}
+    local preprocessor = String.trim(UserStyle.header(source, "preprocessor"))
+    if preprocessor != "" and preprocessor != "default" and preprocessor != "uso" then
+      return out
+    end
+    local text = UserStyle.withoutComment(source)
+    local settings = UserStyle.settings(source)
+    local outside: table<string> = {}
+    local at = 1
+    local length = String.len(text)
+    while at <= length do
+      local found, _ = String.find(text, "@-moz-document", at)
+      if found == nil then
+        Table.insert(outside, String.sub(text, at))
+        break
+      end
+      Table.insert(outside, String.sub(text, at, found! - 1))
+      local open, _ = String.find(text, "{", found!)
+      if open == nil then
+        break
+      end
+      local close = UserStyle.closing(text, open!)
+      local conditions = String.sub(text, found! + String.len("@-moz-document"), open! - 1)
+      local body = String.sub(text, open! + 1, close - 1)
+      local pages = UserStyle.pages(conditions)
+      if pages != nil then
+        Table.insert(out, StyleSheet(settings .. body, pages!))
+      end
+      at = close + 1
+    end
+    local rest = String.trim(Table.concat(outside, ""))
+    if rest != "" then
+      -- First: the sections for some pages come after, over it.
+      local all: table<StyleSheet> = {StyleSheet(settings .. rest, "")}
+      for sheet in out do
+        Table.insert(all, sheet)
+      end
+      return all
+    end
+    return out
+  end
+
+  -- Where the brace at `open` is closed; past the end where it is not.
+  static fn closing(text: string, open: integer) -> integer
+    local depth = 0
+    for i = open, String.len(text) do
+      local c = String.sub(text, i, i)
+      if c == "{" then
+        depth += 1
+      elseif c == "}" then
+        depth -= 1
+        if depth == 0 then
+          return i
+        end
+      end
+    end
+    return String.len(text) + 1
+  end
+
+  -- The pages a section's conditions name, as patterns a line: nil where
+  -- none can be read (only `regexp()`), so that it is left out.
+  static fn pages(conditions: string) -> string?
+    local out: table<string> = {}
+    for part in String.split(conditions, ",") do
+      local condition = String.trim(part)
+      local open = String.indexOf(condition, "(")
+      if open != nil and String.ends(condition, ")") then
+        local kind = String.trim(String.sub(condition, 1, open! - 1))
+        local value = String.sub(condition, open! + 1, String.len(condition) - 1)
+        value = String.trim(String.replace(String.replace(String.trim(value), "\"", ""), "'", ""))
+        if kind == "domain" and value != "" then
+          Table.insert(out, "*://*." .. value .. "/*")
+          Table.insert(out, "*://" .. value .. "/*")
+        elseif kind == "url-prefix" and String.contains(value, "://") then
+          Table.insert(out, UserStyle.prefixed(value))
+        elseif kind == "url" and String.contains(value, "://") then
+          Table.insert(out, value)
+        end
+      end
+    end
+    if #out == 0 then
+      return nil
+    end
+    return Table.concat(out, "\n")
+  end
+
+  -- `url-prefix("https://example.com")`: everything under it; a prefix
+  -- of only a scheme and host, every page of that host.
+  static fn prefixed(value: string) -> string
+    local rest = String.split(value, "://")[2] ?? ""
+    if not String.contains(rest, "/") then
+      return value .. "/*"
+    end
+    return value .. "*"
+  end
+
+  -- A header's value (`@name`, `@preprocessor`), or "".
+  static fn header(source: string, key: string) -> string
+    local inside = false
+    for line in String.split(source, "\n") do
+      local text = String.trim(line)
+      if String.starts(text, "/* ==UserStyle==") then
+        inside = true
+      elseif String.starts(text, "==/UserStyle==") then
+        break
+      elseif inside and (String.starts(text, "@" .. key .. " ") or String.starts(text, "@" .. key .. "\t")) then
+        return String.trim(String.sub(text, String.len(key) + 2))
+      end
+    end
+    return ""
+  end
+
+  -- The style without its header comment.
+  static fn withoutComment(source: string) -> string
+    local start, _ = String.find(source, "/* ==UserStyle==", 1)
+    if start == nil then
+      return source
+    end
+    local finish, _ = String.find(source, "*/", start!)
+    if finish == nil then
+      return source
+    end
+    return String.sub(source, 1, start! - 1) .. String.sub(source, finish! + 2)
+  end
+
+  -- Its settings at their defaults, as CSS variables on the page:
+  -- `@var color accent "Accent" #3366ff` is `--accent: #3366ff`.
+  static fn settings(source: string) -> string
+    local lines: table<string> = {}
+    local inside = false
+    for line in String.split(source, "\n") do
+      local text = String.trim(line)
+      if String.starts(text, "/* ==UserStyle==") then
+        inside = true
+      elseif String.starts(text, "==/UserStyle==") then
+        break
+      elseif inside and String.starts(text, "@var ") then
+        local words = String.split(String.trim(String.sub(text, 6)), " ")
+        local kind = words[1] ?? ""
+        local name = words[2] ?? ""
+        local value = String.trim(words[#words] ?? "")
+        local plain = kind == "color" or kind == "text" or kind == "number" or kind == "range"
+        if plain and name != "" and #words >= 4 and String.match(name, "^[%w_-]+$") != nil then
+          Table.insert(lines, "--" .. name .. ": " .. String.replace(value, "\"", "") .. ";")
+        end
+      end
+    end
+    if #lines == 0 then
+      return ""
+    end
+    return ":root { " .. Table.concat(lines, " ") .. " }\n"
+  end
+end
