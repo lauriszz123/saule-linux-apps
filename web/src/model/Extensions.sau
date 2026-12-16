@@ -5,8 +5,9 @@
 --
 -- A blocker is made into the engine's rules once and kept compiled
 -- (`Web.addBlocker`); at a start it is only loaded (`Web.loadBlocker`),
--- and made again where the engine no longer has it ("missing"). Blockers
--- are fetched again after a week, as their lists change.
+-- and made again where the engine no longer has it ("missing"), or was
+-- made with rules of before (`rulesMade`). Blockers are fetched again
+-- after a week, as their lists change.
 
 import webengine
 from Kept import Kept
@@ -14,6 +15,11 @@ from Extension import Extension
 from UserStyle import UserStyle
 
 export class Extensions
+  -- How the engine makes a list into rules, as of now: a blocker made
+  -- before is made again. 2: a page opened, or a window it opens, is no
+  -- longer blocked by a rule that does not say so.
+  static rulesMade: integer = 2
+
   list: table<Extension> = {}
   -- The engine has started: what is added from now goes on the pages.
   started: boolean = false
@@ -293,6 +299,11 @@ export class Extensions
       extension.state = "This list has no rules Web can use."
     else
       extension.state = "compiling"
+      local mark = Io.open(Extensions.madeMark(extension), IoMode.Write)
+      if mark != nil then
+        mark!.write(tostring(Extensions.rulesMade) .. "\n")
+        mark!.close()
+      end
     end
     self.moved = true
   end
@@ -306,8 +317,18 @@ export class Extensions
       self.fetch(extension)
       return
     end
+    if not Os.exists(Extensions.madeMark(extension)) then
+      self.make(extension)
+      return
+    end
     Web.loadBlocker(extension.id)
     extension.state = "compiling"
+  end
+
+  -- Kept beside a blocker's list once it is made into rules as they are
+  -- made now.
+  static fn madeMark(extension: Extension) -> string
+    return extension.file(Extensions.folder()) .. ".made-" .. tostring(Extensions.rulesMade)
   end
 
   -- How a blocker being made or loaded stands now.
