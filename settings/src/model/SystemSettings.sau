@@ -224,6 +224,12 @@ export class SystemSettings
       tostring(machine.packagesStep),
       tostring(machine.packagesPercent),
       tostring(machine.packagesAllPercent),
+      -- The NVIDIA driver being chosen, fetched and installed: Displays
+      -- follows it.
+      machine.nvidiaDriver,
+      machine.graphicsChoice,
+      machine.graphicsState,
+      machine.graphicsDetail,
     }
     for update in machine.packageUpdates do
       Table.insert(parts, update.name .. update.newVersion)

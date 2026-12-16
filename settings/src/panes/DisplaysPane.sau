@@ -6,7 +6,7 @@ from uikit import *
 from "wmapi" import WmSettings
 from model import SystemSettings
 from theme import Style
-from views import Group, PaneTitle, Row, Said, SliderControl
+from views import Group, PaneTitle, Row, Said, SliderControl, SystemUpdateCard
 
 export class DisplaysPane extends View
   settings: SystemSettings
@@ -214,14 +214,59 @@ export class DisplaysPane extends View
       using = "NVIDIA"
     end
     Table.insert(items, Group("NVIDIA Graphics", {Row("Driver", driver), Row("In use", Said(using))}))
-    local said = "Automatic uses NVIDIA's driver where it supports this computer, and the open source driver on laptops where it saves battery life."
-    if info.graphicsState == "restart" then
-      said = "Changes take effect after restarting."
-    elseif info.graphicsState == "downloading" then
-      said = "Downloading the NVIDIA driver…"
-    elseif info.graphicsState == "failed" then
-      said = "The NVIDIA driver couldn't be downloaded. It will be tried again after restarting."
+    -- While NVIDIA's driver comes (over 100 MB): a bar, as an update's.
+    local state = info.graphicsState
+    local busy = state == "checking" or state == "downloading" or state == "installing"
+    if busy then
+      local done = DisplaysPane.driverDone(state, info.graphicsDetail)
+      local said = DisplaysPane.driverSaid(state, info.graphicsDetail)
+      Table.insert(items, VStack(alignment: StackAlignment.Fill, spacing: 6.0) do
+        ProgressView(value: done, height: 6.0)
+        show(Said.note(said))
+      end)
+      return
     end
-    Table.insert(items, Said.note(said, warning: info.graphicsState == "failed"))
+    local said = "Automatic uses NVIDIA's driver where it supports this computer, and the open source driver on laptops where it saves battery life."
+    if state == "restart" then
+      said = "Changes take effect after restarting."
+    elseif state == "failed" then
+      said = "The NVIDIA driver couldn't be downloaded. It will be tried again after restarting."
+      if String.starts(info.graphicsDetail, "The graphics driver could not be installed") then
+        said = "The NVIDIA driver couldn't be installed. It will be tried again after restarting."
+      end
+    end
+    Table.insert(items, Said.note(said, warning: state == "failed"))
+  end
+
+  -- How far NVIDIA's driver has come in `state` ("checking",
+  -- "downloading", "installing"), 0 to 1; nil where that is not known,
+  -- the bar moving to and fro. `detail` is a download's "DONE TOTAL".
+  static fn driverDone(state: string, detail: string) -> float?
+    local got, total = DisplaysPane.driverBytes(detail)
+    if state != "downloading" or total <= 0 then
+      return nil
+    end
+    return (got as float) / (total as float)
+  end
+
+  -- What is said under the bar as it comes.
+  static fn driverSaid(state: string, detail: string) -> string
+    if state == "installing" then
+      return "Installing the NVIDIA driver…"
+    elseif state != "downloading" then
+      return "Preparing the NVIDIA driver…"
+    end
+    local got, total = DisplaysPane.driverBytes(detail)
+    if total <= 0 then
+      return "Downloading the NVIDIA driver…"
+    end
+    return "Downloading the NVIDIA driver… " .. SystemUpdateCard.size(got) .. " of " .. SystemUpdateCard.size(total)
+  end
+
+  static fn driverBytes(detail: string) -> (integer, integer)
+    local parts = String.split(detail, " ")
+    local got = ((parts[1] ?? "") as integer?) ?? 0
+    local total = ((parts[2] ?? "") as integer?) ?? 0
+    return got, total
   end
 end

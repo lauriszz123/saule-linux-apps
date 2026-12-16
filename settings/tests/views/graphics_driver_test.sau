@@ -3,6 +3,7 @@ from "wmapi" import FakeWm, WmSettings, MachineInfo
 from model import SystemSettings
 from views import BackLink
 from SettingsWindow import SettingsWindow
+from panes import DisplaysPane
 from support.Service import service, laptop
 
 -- Displays' choice of an NVIDIA chip's driver: shown only where NVIDIA's
@@ -61,11 +62,27 @@ describe "NVIDIA graphics driver" do
     machine!.nvidiaDriver = "nouveau"
     machine!.graphicsChoice = "nvidia"
     machine!.graphicsState = "downloading"
+    machine!.graphicsDetail = "45200000 113000000"
     open()
-    expect(t!.has("Downloading the NVIDIA driver…")).toBeTrue()
+    expect(t!.has("Downloading the NVIDIA driver… 45.2 MB of 113.0 MB")).toBeTrue()
     t!.close()
+    machine!.graphicsDetail = ""
     machine!.graphicsState = "failed"
     open()
     expect(t!.has("The NVIDIA driver couldn't be downloaded. It will be tried again after restarting.")).toBeTrue()
+  end
+end
+
+-- What Displays says under the bar as NVIDIA's driver comes, step by
+-- step. (Its bar moves to and fro where how far is not known, so a
+-- window showing it never settles for a test to look at.)
+describe "NVIDIA graphics driver coming" do
+  test "is said at each step, and how far a download has come" do
+    expect(DisplaysPane.driverSaid("checking", "")).toBe("Preparing the NVIDIA driver…")
+    expect(DisplaysPane.driverDone("checking", "") == nil).toBeTrue()
+    expect(DisplaysPane.driverSaid("downloading", "56500000 113000000")).toBe("Downloading the NVIDIA driver… 56.5 MB of 113.0 MB")
+    expect(DisplaysPane.driverDone("downloading", "56500000 113000000")).toBe(0.5)
+    expect(DisplaysPane.driverSaid("downloading", "")).toBe("Downloading the NVIDIA driver…")
+    expect(DisplaysPane.driverSaid("installing", "")).toBe("Installing the NVIDIA driver…")
   end
 end

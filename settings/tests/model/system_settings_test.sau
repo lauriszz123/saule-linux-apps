@@ -101,3 +101,21 @@ describe "The settings" do
     expect(settings.appNames()).toEqual({"Calculator", "Clock"})
   end
 end
+
+-- Displays follows the NVIDIA driver as it is chosen, fetched and
+-- installed (lauriszz123/saule-linux#116): a change of its state, or of
+-- how far its download has come, builds the window anew. Neither did, and
+-- a tap on NVIDIA showed nothing for the minutes it took.
+describe "The NVIDIA driver in Displays" do
+  test "each step of choosing it is followed" do
+    local machine = MachineInfo()
+    machine.nvidiaDriver = "nouveau"
+    local before = SystemSettings.said(machine)
+    machine.graphicsState = "downloading"
+    machine.graphicsDetail = "1000000 113000000"
+    local downloading = SystemSettings.said(machine)
+    expect(downloading != before).toBeTrue()
+    machine.graphicsDetail = "2000000 113000000"
+    expect(SystemSettings.said(machine) != downloading).toBeTrue()
+  end
+end
