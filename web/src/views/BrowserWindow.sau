@@ -31,6 +31,7 @@ from QuestionSheet import QuestionSheet
 from ExtensionList import ExtensionList
 from AddressField import AddressField
 from "wmapi" import SystemLook
+from "fileskit" import FilePanel, PanelState
 
 export class BrowserWindow extends View
   browser: Browser
@@ -236,6 +237,10 @@ export class BrowserWindow extends View
     local sheet: View? = nil
     if question != nil then
       sheet = QuestionSheet(browser, question!)
+    elseif browser.files.asked then
+      -- A file field clicked: which file, in the panel the other apps
+      -- open files with.
+      sheet = BrowserWindow.filePanel(context, browser)
     elseif browser.offer != "" then
       -- A user script's or style's address opened: added only if asked.
       local name = String.split(String.split(browser.offer, "?")[1] ?? "", "/")
@@ -304,6 +309,27 @@ export class BrowserWindow extends View
       Look.start.apply()
       Graphics.rectangle("fill", x, y + Look.barHeight, w, h - Look.barHeight)
     end)
+  end
+
+  -- Asked once for each file field clicked, from the folder last chosen
+  -- from.
+  static local panel: PanelState = PanelState()
+
+  static fn filePanel(context: BuildContext, browser: Browser) -> View
+    local panel = BrowserWindow.panel
+    if not panel.shown then
+      panel.askOpen(panel.folder)
+    end
+    local refresh = fn()
+      context.element().markNeedsBuild()
+    end
+    return FilePanel(panel, fn(path: string)
+      browser.files.choose({path})
+      browser.touch()
+    end, fn()
+      browser.files.choose({})
+      browser.touch()
+    end, refresh)
   end
 
   -- How far down the window the page starts: under the bar, and the

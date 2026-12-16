@@ -2,7 +2,7 @@
 
 from uikit import *
 from "wmapi" import WmApp
-from model import Browser
+from model import Browser, PageFiles
 from views import BrowserWindow, Look
 from "wmapi" import SystemLook
 
@@ -24,6 +24,13 @@ export class WebApp extends App
       local address = arguments[1] ?? ""
       if address != "" then
         browser.openTab(address)
+      end
+    end)
+    -- Files dragged here from Files, let go over the page: dropped on
+    -- what is there, as a browser takes them from the desktop.
+    WmApp.onDrop(fn(paths: table<string>, x: float, y: float)
+      if browser.tab().page != nil and not browser.overview then
+        PageFiles.drop(browser.tab(), paths, x, y - BrowserWindow.pageTop(browser))
       end
     end)
   end

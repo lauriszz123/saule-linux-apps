@@ -1,0 +1,44 @@
+-- Files for a page: those it asks for when its file field is clicked,
+-- chosen in the panel the window shows (`BrowserWindow`), and those
+-- dropped on it from Files.
+
+import webengine
+from Tab import Tab
+
+export class PageFiles
+  -- A file field on the tab shown asked which files, and whether it takes
+  -- more than one.
+  asked: boolean = false
+  multiple: boolean = false
+  -- The tab whose page asked.
+  local tab: Tab? = nil
+
+  -- The engine's "files MULTIPLE TYPES": asked of the panel where it is
+  -- the tab shown, else answered with none.
+  fn heard(tab: Tab, shown: boolean, parts: table<string>) -> nil
+    if not shown then
+      tab.page?.chooseFiles("")
+      return
+    end
+    self.asked = true
+    self.multiple = parts[2] == "1"
+    self.tab = tab
+  end
+
+  -- The files chosen, a path each; none for cancelled.
+  fn choose(paths: table<string>) -> nil
+    local tab = self.tab
+    if tab != nil then
+      tab!.page?.chooseFiles(String.join("\n", paths))
+    end
+    self.asked = false
+    self.tab = nil
+  end
+
+  -- `paths` dropped on `tab`'s page at (`x`, `y`) in its points.
+  static fn drop(tab: Tab, paths: table<string>, x: float, y: float) -> nil
+    if #paths > 0 and y >= 0.0 then
+      tab.page?.dropFiles(x, y, String.join("\n", paths))
+    end
+  end
+end

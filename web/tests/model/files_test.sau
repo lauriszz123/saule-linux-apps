@@ -1,0 +1,27 @@
+from model import PageFiles, Tab
+
+-- A page's file field clicked: the window asks which files only for the
+-- tab shown; the answer, chosen or cancelled, closes the question.
+describe "Files for a page" do
+  test "a file field on the tab shown is asked about, with whether it takes more than one" do
+    local files = PageFiles()
+    files.heard(Tab(), true, {"files", "1", "image/png"})
+    expect(files.asked).toBeTrue()
+    expect(files.multiple).toBeTrue()
+    files.choose({"/tmp/a.png"})
+    expect(files.asked).toBeFalse()
+  end
+
+  test "a tab not shown is answered with none, and nothing is asked" do
+    local files = PageFiles()
+    files.heard(Tab(), false, {"files", "0", ""})
+    expect(files.asked).toBeFalse()
+  end
+
+  test "cancelled, the question closes too" do
+    local files = PageFiles()
+    files.heard(Tab(), true, {"files", "0", ""})
+    files.choose({})
+    expect(files.asked).toBeFalse()
+  end
+end

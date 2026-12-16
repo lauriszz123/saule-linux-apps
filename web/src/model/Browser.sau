@@ -17,6 +17,7 @@ from Kept import Kept
 from Engine import Engine, EngineStart
 from NowPlaying import NowPlaying
 from PageAsks import PageChoices, PageQuestion
+from PageFiles import PageFiles
 from Pointers import Pointers
 from Extension import Extension
 from Extensions import Extensions
@@ -54,6 +55,7 @@ export class Browser
 
   question: PageQuestion?
   choices: PageChoices?
+  files: PageFiles = PageFiles()
   -- A link held down on, for its menu, or "".
   link: string
   -- A line said for a moment at the foot of the window, or "".
@@ -489,6 +491,7 @@ export class Browser
         end
       case "options" then
         self.choices = PageChoices.of(parts)
+      case "files" then self.files.heard(tab, shown, parts)
       case "scrolled" then
         tab.scrolled = (parts[2] as float?) ?? 0.0
       case "cursor" then
