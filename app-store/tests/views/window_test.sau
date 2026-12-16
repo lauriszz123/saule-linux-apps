@@ -335,6 +335,24 @@ describe "The window" do
     expect(t!.has("4 apps")).toBeFalse()
   end
 
+  test "on a tablet held upright, shows what a search finds" do
+    Touch.setOn(true)
+    openAt("", 533, 853)
+    t!.tap("Search", AccessRole.TextField)
+    t!.typeText("chess")
+    t!.wait(0.6)
+    expect(t!.has("Results for “chess”", AccessRole.Heading)).toBeTrue()
+    expect(t!.has("Get GNOME Chess", AccessRole.Button)).toBeTrue()
+    -- One found opened over them, and back to them.
+    t!.tap("GNOME Chess", AccessRole.Button)
+    t!.wait(0.6)
+    expect(t!.has("Results for “chess”", AccessRole.Heading)).toBeFalse()
+    t!.tap("Back to Search", AccessRole.Button)
+    t!.wait(0.6)
+    expect(t!.has("Results for “chess”", AccessRole.Heading)).toBeTrue()
+    Touch.setOn(false)
+  end
+
   test "looks as it did" do
     open("")
     t!.snapshot("discover", tolerance: 8)
