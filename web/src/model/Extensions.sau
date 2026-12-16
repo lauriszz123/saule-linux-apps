@@ -17,8 +17,9 @@ from UserStyle import UserStyle
 export class Extensions
   -- How the engine makes a list into rules, as of now: a blocker made
   -- before is made again. 2: a page opened, or a window it opens, is no
-  -- longer blocked by a rule that does not say so.
-  static rulesMade: integer = 2
+  -- longer blocked by a rule that does not say so. 3: a site a list lets
+  -- alone (`$generichide`, `#@#`) has nothing hidden that others have.
+  static rulesMade: integer = 3
 
   list: table<Extension> = {}
   -- The engine has started: what is added from now goes on the pages.
