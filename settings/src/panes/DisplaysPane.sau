@@ -79,7 +79,7 @@ export class DisplaysPane extends View
       end
       Table.insert(items, Said.note("Reason: " .. why))
     end
-    DisplaysPane.driverChoice(settings, items)
+    DisplaysPane.driverChoice(settings, items, refresh)
 
     -- How large everything is drawn: on Saule Linux's own screen. Nested
     -- in another desktop, that desktop decides.
@@ -194,7 +194,7 @@ export class DisplaysPane extends View
 
   -- The driver of an NVIDIA chip: NVIDIA's own or the open one, or the
   -- one chosen for the machine. Only where NVIDIA's driver runs the chip.
-  static fn driverChoice(settings: SystemSettings, items: table<View>) -> nil
+  static fn driverChoice(settings: SystemSettings, items: table<View>, refresh: Action) -> nil
     local info = settings.machine
     if info.nvidiaDriver == "" then
       return
@@ -207,6 +207,9 @@ export class DisplaysPane extends View
         settings.tell(fn(wm: WmSettings)
           wm.chooseGraphicsDriver(choice)
         end)
+        -- Shown at once: what the window manager now says was read in
+        -- `tell`, so the window's next look finds nothing new to show.
+        refresh()
       end
     )
     local using = "Open Source"

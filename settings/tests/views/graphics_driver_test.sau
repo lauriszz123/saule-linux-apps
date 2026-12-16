@@ -58,6 +58,47 @@ describe "NVIDIA graphics driver" do
     t!.snapshot("nvidia graphics driver", tolerance: 8)
   end
 
+  test "a choice tapped after the driver stopped the computer is shown once the system has it" do
+    -- As on a machine whose start NVIDIA's driver stopped: NVIDIA still
+    -- chosen, the chip given no driver. The system takes a choice a
+    -- moment after it is tapped; each look is the window manager's anew.
+    local choice = "nvidia"
+    local state = "stopped"
+    Mock.on(fake!, "machine", fn() -> MachineInfo
+      local now = laptop()
+      now.nvidiaDriver = "none"
+      now.graphicsChoice = choice
+      now.graphicsState = state
+      return now
+    end)
+    open()
+    expect(t!.find("NVIDIA", AccessRole.Radio).semantics.checked).toBe(true)
+    t!.tap("Automatic", AccessRole.Radio)
+    choice = "automatic"
+    state = "restart"
+    t!.wait(2.0)
+    expect(t!.find("Automatic", AccessRole.Radio).semantics.checked).toBe(true)
+    expect(t!.has("Changes take effect after restarting.")).toBeTrue()
+  end
+
+  test "a choice tapped is shown at once" do
+    -- The window manager keeps a tapped choice while the system takes it.
+    local choice = "nvidia"
+    Mock.on(fake!, "machine", fn() -> MachineInfo
+      local now = laptop()
+      now.nvidiaDriver = "nvidia"
+      now.graphicsChoice = choice
+      return now
+    end)
+    Mock.on(fake!, "chooseGraphicsDriver", fn(chosen: string) -> nil
+      choice = chosen
+    end)
+    open()
+    t!.tap("Open Source", AccessRole.Radio)
+    t!.pump(2)
+    expect(t!.find("Open Source", AccessRole.Radio).semantics.checked).toBe(true)
+  end
+
   test "NVIDIA's files downloading, and failing to" do
     machine!.nvidiaDriver = "nouveau"
     machine!.graphicsChoice = "nvidia"
