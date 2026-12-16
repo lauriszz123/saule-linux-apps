@@ -56,6 +56,46 @@ describe "Extensions" do
     expect(Extension.of({"x", "y", "theme"}) == nil).toBeTrue()
   end
 
+  test "downloaded by the system's pkg, curl only where there is none" do
+    local was = Extensions.pkg
+    Extensions.pkg = Fake.home() .. "/no-pkg"
+    expect(Extensions.downloader()).toBe("curl")
+    Extensions.pkg = "/bin/sh"
+    expect(Extensions.downloader()).toBe(Extensions.pkg)
+    local words = Extensions.downloading("https://x.org/list.txt", "/tmp/list.part")
+    expect(words[1]).toBe("download")
+    expect(words[2]).toBe("https://x.org/list.txt")
+    expect(words[3]).toBe("/tmp/list.part")
+    Extensions.pkg = was
+  end
+
+  test "a download that failed is tried again while Web is open" do
+    Os.setenv("XDG_DATA_HOME", Fake.home() .. "/data")
+    local was, wait = Extensions.pkg, Extensions.again
+    Extensions.pkg = Fake.home() .. "/no-pkg"
+    Extensions.again = 3600
+    local extensions = Extensions()
+    extensions.list = {}
+    extensions.add(Extension("list", "List", "blocker", "file://" .. Fake.home() .. "/nothing-here.txt"))
+    local extension = extensions.find("list")!
+    local turns = 0
+    while extension.state == "downloading" and turns < 500 do
+      Os.sleep(0.01)
+      extensions.turn()
+      turns += 1
+    end
+    expect(extension.state).toBe("Couldn't be downloaded. Check the internet connection.")
+    -- Not again before its time, then again.
+    extensions.turn()
+    expect(extension.state).toBe("Couldn't be downloaded. Check the internet connection.")
+    Extensions.again = 0
+    extensions.turn()
+    expect(extension.state).toBe("downloading")
+    Extensions.pkg = was
+    Extensions.again = wait
+    Os.unsetenv("XDG_DATA_HOME")
+  end
+
   test "Web's content blockers are offered until added" do
     local extensions = Extensions()
     extensions.list = {}

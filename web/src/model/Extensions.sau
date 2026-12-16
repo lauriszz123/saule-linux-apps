@@ -1,5 +1,6 @@
 -- The extensions added to Web (`Extension`): kept between starts, fetched
--- by `curl` into the browser's folder, and on every page through the
+-- by the system's own `pkg download` (`curl` where there is no `pkg`)
+-- into the browser's folder, and on every page through the
 -- engine once it has started (`apply`).
 --
 -- A blocker is made into the engine's rules once and kept compiled
@@ -21,8 +22,41 @@ export class Extensions
   -- Fetches going, by id.
   local fetching: table<string, Process> = {}
 
+  -- When each fetch that failed did, by id: tried again `again` seconds
+  -- on while Web is open (no connection yet, or a first start before the
+  -- command-line tools are in).
+  local failed: table<string, integer> = {}
+
   -- A week, in seconds.
   static stale: integer = 7 * 24 * 60 * 60
+
+  -- How long after a failed fetch it is tried again, in seconds.
+  static again: integer = 60
+
+  -- What downloads: Saule Linux's `pkg`, there from the first start, or
+  -- `curl` elsewhere.
+  static pkg: string = "/bin/pkg"
+
+  -- The program that downloads.
+  static fn downloader() -> string
+    if Os.exists(Extensions.pkg) then
+      return Extensions.pkg
+    end
+    return "curl"
+  end
+
+  -- What it is told to download `address` into `file`.
+  static fn downloading(address: string, file: string) -> table<string>
+    if Extensions.downloader() == Extensions.pkg then
+      return {"download", address, file}
+    end
+    return {
+      "--silent", "--show-error", "--fail", "--location", "--max-time", "120",
+      "--user-agent", "Saule-Web",
+      "--output", file,
+      address,
+    }
+  end
 
   fn init()
     for row in Kept.read("extensions") do
@@ -153,14 +187,11 @@ export class Extensions
     end
     Os.mkdir(Extensions.folder(), true)
     local file = extension.file(Extensions.folder())
-    local process = Os.spawn("curl", {
-      "--silent", "--fail", "--location", "--max-time", "120",
-      "--user-agent", "Saule-Web",
-      "--output", file .. ".part",
-      extension.address,
-    })
+    Table.removeKey(self.failed, extension.id)
+    local process = Os.spawn(Extensions.downloader(), Extensions.downloading(extension.address, file .. ".part"))
     if process == nil then
       extension.state = "Couldn't be downloaded."
+      self.failed[extension.id] = Os.time()
     else
       self.fetching[extension.id] = process!
       extension.state = "downloading"
@@ -182,6 +213,15 @@ export class Extensions
         end
       end
     end
+    local now = Os.time()
+    for id in Table.keys(self.failed) do
+      local extension = self.find(id)
+      if extension == nil then
+        Table.removeKey(self.failed, id)
+      elseif now - self.failed[id]! >= Extensions.again then
+        self.fetch(extension!)
+      end
+    end
     if not self.started then
       return
     end
@@ -196,7 +236,9 @@ export class Extensions
     local file = extension.file(Extensions.folder())
     if not ok or not Os.rename(file .. ".part", file) then
       Os.remove(file .. ".part")
+      Io.stderr.write("web: " .. extension.id .. " could not be downloaded from " .. extension.address .. "\n")
       extension.state = "Couldn't be downloaded. Check the internet connection."
+      self.failed[extension.id] = Os.time()
       self.moved = true
       return
     end
