@@ -3,6 +3,7 @@
 export from Look import *
 export from Glyph import *
 export from AddressField import *
+export from DownloadList import *
 export from WebBar import *
 export from TabStrip import *
 export from PageView import *

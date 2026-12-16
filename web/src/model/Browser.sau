@@ -13,6 +13,7 @@ from Favorites import Favorites
 from History import History
 from Tab import Tab
 from FileDownload import FileDownload
+from Kept import Kept
 from Engine import Engine, EngineStart
 from NowPlaying import NowPlaying
 from PageAsks import PageChoices, PageQuestion
@@ -85,7 +86,7 @@ export class Browser
     self.choices = nil
     self.link = ""
     self.notice = ""
-    self.downloads = {}
+    self.downloads = FileDownload.restored(Kept.read("downloads"))
     self.fullscreen = false
     self.focusPage = false
     self.width = 0
@@ -422,6 +423,9 @@ export class Browser
       if why != "" then
         self.say(why)
       end
+      if what != "downloading" then
+        self.keepDownloads()
+      end
       self.touch()
       return
     end
@@ -477,10 +481,29 @@ export class Browser
     self.touch()
   end
 
-  -- How far the downloads still going have come together, 0 to 1; -1
-  -- with none going.
-  fn downloading() -> float
+  -- How far the downloads still going have come together, 0 to 1; nil
+  -- with none of a size known; -1 with none going.
+  fn downloading() -> float?
     return FileDownload.progress(self.downloads)
+  end
+
+  -- The downloads that are over, kept for the list the next time Web
+  -- opens, as Safari keeps them.
+  fn keepDownloads() -> nil
+    Kept.write("downloads", FileDownload.kept(self.downloads))
+  end
+
+  -- Those that are over taken off the list; those going stay.
+  fn clearDownloads() -> nil
+    local going: table<FileDownload> = {}
+    for download in self.downloads do
+      if download.state == "going" then
+        Table.insert(going, download)
+      end
+    end
+    self.downloads = going
+    self.keepDownloads()
+    self.touch()
   end
 
   -- ---------------------------------------------------------------------

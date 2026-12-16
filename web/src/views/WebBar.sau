@@ -13,6 +13,7 @@ from model import Browser, FileDownload
 from Look import Look
 from Glyph import Glyph
 from AddressField import AddressField
+from DownloadList import DownloadList
 from "wmapi" import SystemLook, WmApp
 
 export class WebBar extends View
@@ -83,28 +84,21 @@ export class WebBar extends View
     end, label: "Show All Tabs")
 
     -- Safari's downloads button: there once anything is downloaded, a
-    -- bar under its arrow filling as what is going comes in, the list
-    -- under it when pressed.
+    -- bar under its arrow filling as what is going comes in (moving to
+    -- and fro where no size is known), the list under it when pressed.
     local downloads: View? = nil
     if #browser.downloads > 0 then
       local element = context.element()
       local width = self.width
       local arrow = Glyph(Icons.arrowDownward, fn()
-        WebBar.downloadsMenu(context, browser, absoluteOf(element).dx + width - 8.0, absoluteOf(element).dy + Look.barHeight)
+        DownloadList.show(context, browser, absoluteOf(element).dx + width - 8.0, absoluteOf(element).dy + Look.barHeight)
       end, label: "Downloads")
-      downloads = ZStack(alignment: Alignment.center(), children: {
-        arrow,
-        Positioned(child: Canvas(painter: fn(x: float, y: float, w: float, h: float)
-          local done = browser.downloading()
-          if done < 0.0 then
-            return
-          end
-          SystemLook.hairline.apply()
-          Graphics.rectangle("fill", x, y, w, h, h / 2.0)
-          Colors.primary.apply()
-          Graphics.rectangle("fill", x, y, Math.max(h, w * done), h, h / 2.0)
-        end), left: 9.0, right: 9.0, bottom: 4.0, height: 3.0),
-      })
+      local children: table<View> = {arrow}
+      local done = browser.downloading()
+      if done == nil or done! >= 0.0 then
+        Table.insert(children, Positioned(child: ProgressView(value: done, height: 3.0, color: Look.accent), left: 9.0, right: 9.0, bottom: 4.0, height: 3.0))
+      end
+      downloads = ZStack(alignment: Alignment.center(), children: children)
     end
 
     local fieldWidth = Look.barFieldWidth(self.width)
@@ -167,40 +161,6 @@ export class WebBar extends View
       return StripClaim(bar, Look.barHeight)
     end
     return bar
-  end
-
-  -- The downloads, newest first, under the button at the bar's end
-  -- (`right`, `top`): each with how it stands; one that is there opens
-  -- its folder in Files.
-  static fn downloadsMenu(context: BuildContext, browser: Browser, right: float, top: float) -> nil
-    local items: table<MenuItem> = {}
-    for download in browser.downloads do
-      local path = download.path
-      local name = download.name
-      if name == "" then
-        name = "Download"
-      end
-      Table.insert(items, MenuItem(name .. " — " .. download.said(), fn()
-        if path != "" then
-          local parts = String.split(path, "/")
-          Table.remove(parts)
-          WmApp.launch("files", {Table.concat(parts, "/")})
-        end
-      end, enabled: download.state == "done"))
-    end
-    Table.insert(items, MenuItem.separator())
-    Table.insert(items, MenuItem("Clear Downloads", fn()
-      local going: table<FileDownload> = {}
-      for download in browser.downloads do
-        if download.state == "going" then
-          Table.insert(going, download)
-        end
-      end
-      browser.downloads = going
-      browser.touch()
-    end))
-    local width = 320.0
-    showMenu(context, right - width, top, items: items, width: width)
   end
 
   -- The phone's foot: the field, then the buttons spread across a

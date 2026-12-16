@@ -1,0 +1,56 @@
+from model import FileDownload
+
+-- What the downloads list says as a file comes in, and what of it is
+-- kept for the next start.
+
+fn heard(list: table<FileDownload>, line: string) -> string
+  return FileDownload.heard(list, String.split(line, "\t"))
+end
+
+describe "Downloads" do
+  test "one whose size is known says how far it has come" do
+    local list: table<FileDownload> = {}
+    heard(list, "downloading\t1\t0.2500\t2500000\t10000000\tfile.zip")
+    expect(list[1].said()).toBe("2.5 MB of 10.0 MB")
+    expect(FileDownload.progress(list)).toBe(0.25)
+  end
+
+  test "one whose size is not known still counts up, and its bar moves without saying how far" do
+    local list: table<FileDownload> = {}
+    heard(list, "downloading\t1\t0.0000\t300000\t0\tstream.bin")
+    expect(list[1].said()).toBe("300 KB")
+    heard(list, "downloading\t1\t0.0000\t4200000\t0\tstream.bin")
+    expect(list[1].said()).toBe("4.2 MB")
+    expect(FileDownload.progress(list)).toBe(nil)
+  end
+
+  test "its speed is said as it comes" do
+    local download = FileDownload(1)
+    download.total = 10000000.0
+    download.came(0.0, 10.0)
+    download.came(1000000.0, 11.0)
+    expect(download.said()).toBe("1.0 MB of 10.0 MB (1.0 MB/s)")
+  end
+
+  test "none going: no bar" do
+    local list: table<FileDownload> = {}
+    heard(list, "downloaded\t/home/me/Downloads/file.zip\t1")
+    expect(FileDownload.progress(list)).toBe(-1.0)
+  end
+
+  test "those that are over are kept between starts, the newest first" do
+    local list: table<FileDownload> = {}
+    heard(list, "downloading\t1\t0.5\t500\t1000\ta.zip")
+    heard(list, "downloaded\t/home/me/Downloads/a.zip\t1")
+    heard(list, "downloading\t2\t0.1\t100\t1000\tb.zip")
+    heard(list, "download-failed\tgone\t2")
+    heard(list, "downloading\t3\t0.1\t100\t1000\tc.zip")
+    local rows = FileDownload.kept(list)
+    expect(#rows).toBe(2)
+    local back = FileDownload.restored(rows)
+    expect(back[1].name).toBe("b.zip")
+    expect(back[1].state).toBe("failed")
+    expect(back[2].path).toBe("/home/me/Downloads/a.zip")
+    expect(back[2].said()).toBe("500 bytes")
+  end
+end

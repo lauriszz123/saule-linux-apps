@@ -1,6 +1,8 @@
 -- A file being downloaded, or downloaded: as Safari's list of
 -- downloads shows it.
 
+from shine import Timer
+
 export class FileDownload
   -- The engine's number for it.
   id: integer
@@ -14,6 +16,11 @@ export class FileDownload
   total: float
   -- "going", "done" or "failed".
   state: string
+  -- How fast it comes, in bytes a second, from the last few seconds; and
+  -- when and how far it had come as that was last worked out.
+  rate: float
+  local measuredAt: float
+  local measured: float
 
   fn init(id: integer)
     self.id = id
@@ -23,10 +30,39 @@ export class FileDownload
     self.received = 0.0
     self.total = 0.0
     self.state = "going"
+    self.rate = 0.0
+    self.measuredAt = -1.0
+    self.measured = 0.0
   end
 
-  -- How it stands, as the list says it: "12.3 MB of 50 MB", "50 MB",
-  -- "Failed".
+  -- Whether how far it has come is known: the server said its size.
+  fn sized() -> boolean
+    return self.total > 0.0
+  end
+
+  -- That it has come to `received` bytes at `now` (seconds): its rate
+  -- worked out again at most twice a second, eased into the last one so
+  -- that it does not jump with each block.
+  fn came(received: float, now: float) -> nil
+    if self.measuredAt < 0.0 or received < self.measured then
+      self.measuredAt = now
+      self.measured = received
+    elseif now - self.measuredAt >= 0.5 then
+      local rate = (received - self.measured) / (now - self.measuredAt)
+      if self.rate <= 0.0 then
+        self.rate = rate
+      else
+        self.rate = self.rate * 0.6 + rate * 0.4
+      end
+      self.measuredAt = now
+      self.measured = received
+    end
+    self.received = received
+  end
+
+  -- How it stands, as Safari's list says it: "12.3 MB of 50 MB (1.2
+  -- MB/s)", "12.3 MB (1.2 MB/s)" where its size is not known, "50 MB"
+  -- once it is there, "Failed".
   fn said() -> string
     if self.state == "failed" then
       return "Failed"
@@ -34,10 +70,14 @@ export class FileDownload
     if self.state == "done" then
       return FileDownload.bytes(self.received)
     end
-    if self.total > 0.0 then
-      return FileDownload.bytes(self.received) .. " of " .. FileDownload.bytes(self.total)
+    local text = FileDownload.bytes(self.received)
+    if self.sized() then
+      text = text .. " of " .. FileDownload.bytes(self.total)
     end
-    return FileDownload.bytes(self.received)
+    if self.rate > 0.0 then
+      text = text .. " (" .. FileDownload.bytes(self.rate) .. "/s)"
+    end
+    return text
   end
 
   -- A size as Finder says one: "820 KB", "12.3 MB", "1.2 GB".
@@ -79,7 +119,7 @@ export class FileDownload
     if what == "downloading" then
       local download = FileDownload.of(list, (parts[2] as integer?) ?? 0)
       download.done = (parts[3] as float?) ?? 0.0
-      download.received = (parts[4] as float?) ?? 0.0
+      download.came((parts[4] as float?) ?? 0.0, Timer.getTime())
       download.total = (parts[5] as float?) ?? 0.0
       if (parts[6] ?? "") != "" then
         download.name = parts[6]!
@@ -91,6 +131,7 @@ export class FileDownload
       download.path = path
       download.name = name[#name] ?? path
       download.done = 1.0
+      download.rate = 0.0
       download.state = "done"
     elseif what == "download-failed" then
       local download = FileDownload.of(list, (parts[3] as integer?) ?? 0)
@@ -100,20 +141,60 @@ export class FileDownload
     return ""
   end
 
-  -- How far the downloads still going have come together, 0 to 1; -1
-  -- with none going.
-  static fn progress(list: table<FileDownload>) -> float
+  -- How far the downloads still going have come together, 0 to 1, of
+  -- those whose size is known; nil with some going and none of them of
+  -- a size known (the bar then moves without saying how far); -1 with
+  -- none going.
+  static fn progress(list: table<FileDownload>) -> float?
     local done = 0.0
+    local sized = 0
     local going = 0
     for download in list do
       if download.state == "going" then
-        done += download.done
         going += 1
+        if download.sized() then
+          done += download.done
+          sized += 1
+        end
       end
     end
     if going == 0 then
       return -1.0
     end
-    return done / (going as float)
+    if sized == 0 then
+      return nil
+    end
+    return done / (sized as float)
+  end
+
+  -- The downloads that are over, as they are kept between starts (a
+  -- row each: where, name, bytes, state), the newest first, at most
+  -- `most`.
+  static fn kept(list: table<FileDownload>, most: integer = 50) -> table<table<string>>
+    local rows: table<table<string>> = {}
+    for download in list do
+      if download.state != "going" and #rows < most then
+        Table.insert(rows, {download.path, download.name, tostring(Math.floor(download.received)), download.state})
+      end
+    end
+    return rows
+  end
+
+  -- The downloads `rows` keeps (`kept`), as the list had them.
+  static fn restored(rows: table<table<string>>) -> table<FileDownload>
+    local list: table<FileDownload> = {}
+    for row in rows do
+      local state = row[4] ?? ""
+      if state == "done" or state == "failed" then
+        local download = FileDownload(0)
+        download.path = row[1] ?? ""
+        download.name = row[2] ?? ""
+        download.received = (row[3] as float?) ?? 0.0
+        download.done = 1.0
+        download.state = state
+        Table.insert(list, download)
+      end
+    end
+    return list
   end
 end
