@@ -537,11 +537,11 @@ export class Browser
     Kept.write("downloads", FileDownload.kept(self.downloads))
   end
 
-  -- Those that are over taken off the list; those going stay.
+  -- Those that are over taken off the list; those going or paused stay.
   fn clearDownloads() -> nil
     local going: table<FileDownload> = {}
     for download in self.downloads do
-      if download.state == "going" then
+      if download.open() then
         Table.insert(going, download)
       end
     end

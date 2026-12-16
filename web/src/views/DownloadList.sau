@@ -2,8 +2,9 @@
 -- newest first, each file with how far it has come. It follows them as
 -- they come: the bar under one going fills (or moves to and fro where its
 -- size is not known), and the bytes and the speed under its name count
--- up. One that is there opens its folder in Files. Closed by a tap
--- outside it; opened again, it is as things are then.
+-- up. One going can be paused, and resumed where it was, or cancelled.
+-- One that is there opens its folder in Files. Closed by a tap outside
+-- it; opened again, it is as things are then.
 
 from uikit import *
 from model import Browser, FileDownload
@@ -119,7 +120,7 @@ export class DownloadList extends View
         Text("No Downloads").font(Look.textSize).foregroundStyle(SystemLook.dimText).padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 18.0))
       end
       for download in browser.downloads do
-        show(DownloadList.row(download, onClose))
+        show(DownloadList.row(download, browser, onClose))
       end
     end
     return VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
@@ -130,8 +131,9 @@ export class DownloadList extends View
   end
 
   -- A download: its file's name, the bar while it is going, and how it
-  -- stands (`said`); one that is there, with the folder it is in.
-  static fn row(download: FileDownload, onClose: Action) -> View
+  -- stands (`said`); one going or paused, with its buttons; one that is
+  -- there, with the folder it is in.
+  static fn row(download: FileDownload, browser: Browser, onClose: Action) -> View
     local name = download.name
     if name == "" then
       name = "Download"
@@ -140,7 +142,7 @@ export class DownloadList extends View
     local there = download.state == "done" and download.path != ""
     local info = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 5.0) do
       Text(name).font(Look.textSize).foregroundStyle(SystemLook.text).lineLimit(1)
-      if download.state == "going" then
+      if download.open() then
         local value: float? = nil
         if download.sized() then
           value = download.done
@@ -159,6 +161,9 @@ export class DownloadList extends View
       if there then
         Icon(Icons.folder, size: Look.glyph - 2.0, color: Look.accent)
       end
+      if download.open() then
+        show(DownloadList.buttons(download, browser))
+      end
     end.padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 9.0))
     if not there then
       return line.accessibility(role: AccessRole.Group, label: name .. ", " .. download.said())
@@ -170,5 +175,39 @@ export class DownloadList extends View
       WmApp.launch("files", {Table.concat(parts, "/")})
       onClose()
     end).accessibility(role: AccessRole.Button, label: "Show " .. name .. " in Files")
+  end
+
+  -- Pause (Resume once paused) and Cancel, as round buttons.
+  static fn buttons(download: FileDownload, browser: Browser) -> View
+    local name = download.name
+    local paused = download.state == "paused"
+    local icon = Icons.pause
+    local label = "Pause " .. name
+    if paused then
+      icon = Icons.playArrow
+      label = "Resume " .. name
+    end
+    local first = DownloadList.button(icon, label, fn()
+      if paused then
+        download.resume()
+      else
+        download.pause()
+      end
+      browser.touch()
+    end)
+    local cancel = DownloadList.button(Icons.close, "Cancel " .. name, fn()
+      download.cancel(browser.downloads)
+      browser.touch()
+    end)
+    return HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+      show(first)
+      show(cancel)
+    end
+  end
+
+  static fn button(icon: integer, label: string, onTap: Action) -> View
+    local size = 24.0
+    local face = Icon(icon, size: Look.glyph - 4.0, color: SystemLook.text).frame(width: size, height: size).background(SystemLook.text.withAlpha(0.10), size / 2.0)
+    return GestureArea(child: face, onTap: onTap).accessibility(role: AccessRole.Button, label: label)
   end
 end

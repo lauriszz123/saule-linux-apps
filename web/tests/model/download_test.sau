@@ -32,9 +32,34 @@ describe "Downloads" do
     expect(download.said()).toBe("1.0 MB of 10.0 MB (1.0 MB/s)")
   end
 
+  test "one paused says so, is resumed where it was, and is kept off the list of those over" do
+    local list: table<FileDownload> = {}
+    heard(list, "downloading\t1\t0.2500\t2500000\t10000000\tfile.zip")
+    list[1].pause()
+    expect(list[1].state).toBe("paused")
+    expect(list[1].said()).toBe("Paused – 2.5 MB of 10.0 MB")
+    expect(#FileDownload.kept(list)).toBe(0)
+    list[1].resume()
+    expect(list[1].state).toBe("going")
+    heard(list, "download-paused\t1")
+    expect(list[1].state).toBe("paused")
+  end
+
+  test "one cancelled goes from the list" do
+    local list: table<FileDownload> = {}
+    heard(list, "downloading\t1\t0.2500\t2500000\t10000000\tfile.zip")
+    heard(list, "downloading\t2\t0.5000\t5000000\t10000000\tother.zip")
+    list[1].cancel(list)
+    expect(#list).toBe(1)
+    expect(list[1].name).toBe("file.zip")
+    heard(list, "download-cancelled\t1")
+    expect(#list).toBe(0)
+  end
+
   test "none going: no bar" do
     local list: table<FileDownload> = {}
     heard(list, "downloaded\t/home/me/Downloads/file.zip\t1")
+    expect(list[1].said()).toBe("Done")
     expect(FileDownload.progress(list)).toBe(-1.0)
   end
 
@@ -51,6 +76,6 @@ describe "Downloads" do
     expect(back[1].name).toBe("b.zip")
     expect(back[1].state).toBe("failed")
     expect(back[2].path).toBe("/home/me/Downloads/a.zip")
-    expect(back[2].said()).toBe("500 bytes")
+    expect(back[2].said()).toBe("Done")
   end
 end

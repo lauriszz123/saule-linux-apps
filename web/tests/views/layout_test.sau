@@ -1,3 +1,4 @@
+from shine import Graphics
 from uikit import *
 from "wmapi" import FakeWm
 from model import Browser, FileDownload, Extension, Extensions
@@ -79,6 +80,33 @@ describe "Lists built" do
     FileDownload.heard(browser.downloads, String.split("downloading\t1\t0.1000\t100000\t1000000\ta.zip", "\t"))
     local tester = Tester(DownloadList(browser, fn() end), width: 400, height: 600)
     expect(tester.has("a.zip")).toBe(true)
+    tester.close()
+  end
+
+  test "one going can be paused or cancelled, one paused resumed" do
+    local browser = Browser()
+    FileDownload.heard(browser.downloads, String.split("downloaded\t/home/me/Downloads/done.pdf\t3", "\t"))
+    FileDownload.heard(browser.downloads, String.split("downloading\t2\t0.6000\t600000000\t1000000000\tbig.iso", "\t"))
+    FileDownload.heard(browser.downloads, String.split("downloading\t1\t0.2500\t2500000\t10000000\ta.zip", "\t"))
+    FileDownload.heard(browser.downloads, String.split("download-paused\t2", "\t"))
+    local font = Os.getenv("SAULE_ICON_FONT")
+    if font != nil then
+      IconFont.setFontPath(font!)
+    end
+    local tester = Tester(Glass.surface(DownloadList(browser, fn() end), 14.0), width: 340, height: 300)
+    tester.wait(0.5)
+    local shots = Os.getenv("SAULE_WEB_SHOTS")
+    if shots != nil then
+      Graphics.captureScreenshot(shots! .. "/downloads.png")
+    end
+    expect(tester.has("Pause a.zip")).toBe(true)
+    expect(tester.has("Cancel a.zip")).toBe(true)
+    expect(tester.has("Resume big.iso")).toBe(true)
+    expect(tester.has("Pause big.iso")).toBe(false)
+    expect(tester.has("Paused – 600.0 MB of 1.0 GB")).toBe(true)
+    expect(tester.has("Pause done.pdf")).toBe(false)
+    tester.tap("Cancel a.zip")
+    expect(#browser.downloads).toBe(2)
     tester.close()
   end
 end

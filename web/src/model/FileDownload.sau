@@ -1,6 +1,7 @@
 -- A file being downloaded, or downloaded: as Safari's list of
 -- downloads shows it.
 
+import webengine
 from shine import Timer
 
 export class FileDownload
@@ -14,7 +15,7 @@ export class FileDownload
   done: float
   received: float
   total: float
-  -- "going", "done" or "failed".
+  -- "going", "paused", "done" or "failed".
   state: string
   -- How fast it comes, in bytes a second, from the last few seconds; and
   -- when and how far it had come as that was last worked out.
@@ -33,6 +34,43 @@ export class FileDownload
     self.rate = 0.0
     self.measuredAt = -1.0
     self.measured = 0.0
+  end
+
+  -- Pause it: what came so far is kept, and `resume` goes on from there.
+  fn pause() -> nil
+    if self.state == "going" then
+      Web.pauseDownload(self.id)
+      self.state = "paused"
+      self.rate = 0.0
+      self.measuredAt = -1.0
+    end
+  end
+
+  fn resume() -> nil
+    if self.state == "paused" then
+      Web.resumeDownload(self.id)
+      self.state = "going"
+    end
+  end
+
+  -- Cancel it, going or paused: what came of it is deleted, and it goes
+  -- from `list`.
+  fn cancel(list: table<FileDownload>) -> nil
+    Web.cancelDownload(self.id)
+    FileDownload.forget(list, self.id)
+  end
+
+  -- Not over yet: going, or paused.
+  fn open() -> boolean
+    return self.state == "going" or self.state == "paused"
+  end
+
+  static fn forget(list: table<FileDownload>, id: integer) -> nil
+    for index = #list, 1, -1 do
+      if list[index]!.id == id then
+        Table.remove(list, index)
+      end
+    end
   end
 
   -- Whether how far it has come is known: the server said its size.
@@ -60,19 +98,22 @@ export class FileDownload
     self.received = received
   end
 
-  -- How it stands, as Safari's list says it: "12.3 MB of 50 MB (1.2
-  -- MB/s)", "12.3 MB (1.2 MB/s)" where its size is not known, "50 MB"
+  -- How it stands: "12.3 MB of 50 MB (1.2 MB/s)", "12.3 MB (1.2 MB/s)"
+  -- where its size is not known, "Paused – 12.3 MB of 50 MB", "Done"
   -- once it is there, "Failed".
   fn said() -> string
     if self.state == "failed" then
       return "Failed"
     end
     if self.state == "done" then
-      return FileDownload.bytes(self.received)
+      return "Done"
     end
     local text = FileDownload.bytes(self.received)
     if self.sized() then
       text = text .. " of " .. FileDownload.bytes(self.total)
+    end
+    if self.state == "paused" then
+      return "Paused – " .. text
     end
     if self.rate > 0.0 then
       text = text .. " (" .. FileDownload.bytes(self.rate) .. "/s)"
@@ -113,7 +154,8 @@ export class FileDownload
   end
 
   -- What the engine said of a download, its fields: how far it has
-  -- come, that it is there, or that it failed. What to say of it, or "".
+  -- come, that it is there, paused, cancelled, or that it failed. What
+  -- to say of it, or "".
   static fn heard(list: table<FileDownload>, parts: table<string>) -> string
     local what = parts[1] ?? ""
     if what == "downloading" then
@@ -133,6 +175,12 @@ export class FileDownload
       download.done = 1.0
       download.rate = 0.0
       download.state = "done"
+    elseif what == "download-paused" then
+      local download = FileDownload.of(list, (parts[2] as integer?) ?? 0)
+      download.state = "paused"
+      download.rate = 0.0
+    elseif what == "download-cancelled" then
+      FileDownload.forget(list, (parts[2] as integer?) ?? 0)
     elseif what == "download-failed" then
       local download = FileDownload.of(list, (parts[3] as integer?) ?? 0)
       download.state = "failed"
@@ -173,7 +221,7 @@ export class FileDownload
   static fn kept(list: table<FileDownload>, most: integer = 50) -> table<table<string>>
     local rows: table<table<string>> = {}
     for download in list do
-      if download.state != "going" and #rows < most then
+      if not download.open() and #rows < most then
         Table.insert(rows, {download.path, download.name, tostring(Math.floor(download.received)), download.state})
       end
     end
