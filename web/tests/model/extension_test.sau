@@ -1,4 +1,4 @@
-from model import Extension, Extensions, UserStyle
+from model import Extension, Extensions, Kept, UserStyle
 
 -- Extensions (saule-linux-apps#30): which addresses are scripts and
 -- styles, the pages a script or a style is for, and what is kept.
@@ -94,6 +94,48 @@ describe "Extensions" do
     Extensions.pkg = was
     Extensions.again = wait
     Os.unsetenv("XDG_DATA_HOME")
+  end
+
+  test "a list added is downloaded into Web's folder of lists" do
+    -- What the system's pkg does: the address's file written where asked.
+    local home = Fake.home()
+    local list = home .. "/list.txt"
+    local was = Extensions.pkg
+    Extensions.pkg = home .. "/pkg"
+    local file = Io.open(list, IoMode.Write)!
+    file.write("||ads.example^\n")
+    file.close()
+    local fake = Io.open(Extensions.pkg, IoMode.Write)!
+    fake.write("#!/bin/sh\ncat " .. list .. " > \"$3\"\n")
+    fake.close()
+    Os.execute("chmod +x " .. Extensions.pkg)
+    local extensions = Extensions()
+    extensions.list = {}
+    extensions.add(Extension("list", "List", "blocker", "https://lists.example/list.txt"))
+    local extension = extensions.find("list")!
+    local turns = 0
+    while extension.state == "downloading" and turns < 500 do
+      Os.sleep(0.01)
+      extensions.turn()
+      turns += 1
+    end
+    expect(extension.state).toBe("")
+    expect(Extensions.read(extension.file(Extensions.folder()))).toBe("||ads.example^\n")
+    -- Kept, and read back.
+    expect(Extensions().find("list") != nil).toBeTrue()
+    Extensions.pkg = was
+  end
+
+  test "a list of extensions kept under the folder's name is moved beside it" do
+    Fake.home()
+    Os.mkdir(Kept.folder(), true)
+    local old = Io.open(Kept.folder() .. "/extensions", IoMode.Write)!
+    old.write(String.join("\t", Extension("list", "List", "blocker", "https://lists.example/list.txt").row()) .. "\n")
+    old.close()
+    local extensions = Extensions()
+    expect(extensions.find("list") != nil).toBeTrue()
+    expect(Os.mkdir(Extensions.folder(), true)).toBeTrue()
+    expect(Os.exists(Kept.folder() .. "/extensions.tsv")).toBeTrue()
   end
 
   test "Web's content blockers are offered until added" do

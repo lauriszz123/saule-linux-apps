@@ -58,8 +58,14 @@ export class Extensions
     }
   end
 
+  -- The list of extensions, kept beside the folder of what they fetched.
+  -- Kept once as `extensions`, the folder's own name: the folder could
+  -- never be made, and every list failed to download (saule-linux-apps#33).
+  static kept: string = "extensions.tsv"
+
   fn init()
-    for row in Kept.read("extensions") do
+    Extensions.movedOver()
+    for row in Kept.read(Extensions.kept) do
       local made = Extension.of(row)
       if made != nil then
         Table.insert(self.list, made!)
@@ -71,12 +77,25 @@ export class Extensions
     return Kept.folder() .. "/extensions"
   end
 
+  -- A list kept as `extensions` moved to `extensions.tsv`, leaving the
+  -- name to the folder.
+  static fn movedOver() -> nil
+    local old = Extensions.folder()
+    -- Made, or there already as a folder: nothing kept under its name.
+    if not Os.exists(old) or Os.mkdir(old, true) then
+      return
+    end
+    if Os.exists(Kept.folder() .. "/" .. Extensions.kept) or Kept.write(Extensions.kept, Kept.read("extensions")) then
+      Os.remove(old)
+    end
+  end
+
   fn keep() -> nil
     local rows: table<table<string>> = {}
     for extension in self.list do
       Table.insert(rows, extension.row())
     end
-    Kept.write("extensions", rows)
+    Kept.write(Extensions.kept, rows)
   end
 
   fn find(id: string) -> Extension?
