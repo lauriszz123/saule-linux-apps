@@ -11,14 +11,11 @@ from Style import Style
 export class Sidebar extends View
   store: Store
   stacked: boolean
-  -- Narrow, while searching: what is found, in place of the pages.
-  results: View?
 
-  fn init(store: Store, stacked: boolean = false, results: View? = nil, key: string? = nil)
+  fn init(store: Store, stacked: boolean = false, key: string? = nil)
     self.super(key)
     self.store = store
     self.stacked = stacked
-    self.results = results
   end
 
   -- Each page's glyph.
@@ -37,35 +34,6 @@ export class Sidebar extends View
       case "installed" then Icons.gridView
       case _ then Icons.list
     end
-  end
-
-  -- Narrow, the sidebar on its own: the title and the search above the
-  -- pages, or above what a search found. The field stays where it is as
-  -- one gives way to the other, so typing goes on into it.
-  static fn alone(search: View, list: View, results: View?) -> View
-    local head: table<View> = {}
-    if not TitleStrip.on then
-      Table.insert(head, Text("App Store").role(TextRole.Title1).bold().foregroundStyle(SystemLook.text)
-        .accessibility(role: AccessRole.Heading, label: "App Store", level: 1)
-        .padding(insets: EdgeInsets.only(left: 8.0, bottom: 10.0)))
-    end
-    Table.insert(head, search)
-    local top = VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: head)
-      .padding(insets: EdgeInsets.only(left: 10.0, right: 10.0, top: 14.0, bottom: 8.0))
-    local under: View = ScrollView(child: list.padding(insets: EdgeInsets.only(left: 10.0, right: 10.0, bottom: 14.0)))
-    if results != nil then
-      under = results!
-    end
-    return VStack(alignment: StackAlignment.Fill, spacing: 0.0, children: {top, under.expanded()})
-      .background(SystemLook.sidebar)
-  end
-
-  -- The search field: the sidebar's width, or the window's on its own.
-  static fn fieldWidth(store: Store, stacked: boolean) -> float
-    if stacked and store.width > 0.0 then
-      return store.width - 20.0
-    end
-    return Style.sidebarWidth - 20.0
   end
 
   static fn name(tab: string) -> string
@@ -111,14 +79,17 @@ export class Sidebar extends View
         end
         store.dirty = true
       end,
-      width: Sidebar.fieldWidth(store, stacked),
+      -- On a tablet or a phone, Return: what is found, on a screen of
+      -- its own. A computer shows it as it is typed.
+      onSubmitted: fn(text: string)
+        if Touch.on() and String.trim(text) != "" then
+          store.choose("search")
+        end
+      end,
+      width: Style.sidebarWidth - 20.0,
       key: "search"
     )
-    local rows: table<View> = {}
-    if not stacked then
-      rows = {search, Spacer().frame(height: 8.0)}
-    end
-    Table.insert(rows, row("discover"))
+    local rows: table<View> = {search, Spacer().frame(height: 8.0), row("discover")}
     Table.insert(rows, Spacer().frame(height: 12.0))
     Table.insert(rows, Text("Categories").role(TextRole.Footnote).bold().foregroundStyle(SystemLook.dimText)
       .padding(insets: EdgeInsets.only(left: 8.0, bottom: 2.0)))
@@ -128,12 +99,21 @@ export class Sidebar extends View
     Table.insert(rows, Spacer().frame(height: 12.0))
     Table.insert(rows, row("updates"))
     Table.insert(rows, row("installed"))
+    if stacked and not TitleStrip.on then
+      Table.insert(rows, Text("App Store").role(TextRole.Title1).bold().foregroundStyle(SystemLook.text)
+        .accessibility(role: AccessRole.Heading, label: "App Store", level: 1)
+        .padding(insets: EdgeInsets.only(left: 8.0, bottom: 10.0)), 1)
+    end
     local list = VStack(alignment: StackAlignment.Fill, spacing: 2.0, children: rows)
       .accessibility(role: AccessRole.List, label: "Sidebar")
-    if stacked then
-      return Sidebar.alone(search, list, self.results)
+    local top = 14.0
+    if not stacked then
+      top += TitleStrip.clearance()
     end
-    local scroll = ScrollView(child: list.padding(insets: EdgeInsets.only(left: 10.0, right: 10.0, top: 14.0 + TitleStrip.clearance(), bottom: 14.0)))
+    local scroll = ScrollView(child: list.padding(insets: EdgeInsets.only(left: 10.0, right: 10.0, top: top, bottom: 14.0)))
+    if stacked then
+      return scroll.background(SystemLook.sidebar)
+    end
     return WindowGlass(StripReach(scroll), SystemLook.sidebar)
   end
 end

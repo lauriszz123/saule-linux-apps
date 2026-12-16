@@ -108,13 +108,7 @@ export class StoreView extends View
     local layout: View = shown
     if narrow then
       local top: View? = nil
-      -- Searching, what is found is under the field, as an iPhone's
-      -- App Store has it, and an app opened from there pushed over it.
-      local results: View? = nil
-      if store.listing and store.tab == "search" then
-        results = page
-      end
-      if not store.listing or app != nil then
+      if not store.listing then
         top = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
           if app == nil then
             StoreView.back("App Store", fn()
@@ -125,7 +119,7 @@ export class StoreView extends View
           shown.expanded()
         end
       end
-      layout = NavigationStack(root: Sidebar(store, stacked: true, results: results), top: top, onBack: fn() -> nil
+      layout = NavigationStack(root: Sidebar(store, stacked: true), top: top, onBack: fn() -> nil
         if store.appId != "" then
           store.show("")
         else
