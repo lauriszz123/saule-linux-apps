@@ -237,7 +237,10 @@ export class SettingsWindow extends View
     )
     if strip then
       page = VStack(alignment: StackAlignment.Fill) do
-        Toolbar(title: open.title(), windowTitle: false)
+        -- No line along its foot: the page meets it directly, and its
+        -- list fades out there (a line of 1 point read as a gap a pixel
+        -- high at 1.25).
+        Toolbar(title: open.title(), windowTitle: false, rule: false)
         page.expanded()
       end
     end
