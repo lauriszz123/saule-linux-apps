@@ -1,4 +1,6 @@
--- One request to a web address, made by `curl` while the app goes on:
+-- One request to a web address, made by the system's own `pkg get`
+-- (`curl` where there is no `pkg`: there from a first start, before the
+-- command-line tools are in) while the app goes on:
 -- `poll` takes what has come and says when it is all there.
 
 export enum Fetched
@@ -14,18 +16,25 @@ export class Fetch
   local got: table<bytes> = {}
   local done: Fetched = Fetched.Waiting
 
+  -- Saule Linux's own downloader.
+  static pkg: string = "/bin/pkg"
+
   fn init(address: string)
     self.address = address
     -- Quiet but for errors; failing on an HTTP error; given up after 20
     -- seconds.
-    self.process = Os.spawn("curl", {
-      "--silent", "--show-error", "--fail", "--location",
-      "--max-time", "20",
-      "--user-agent", "Saule-Weather",
-      address,
-    })
+    if Os.exists(Fetch.pkg) then
+      self.process = Os.spawn(Fetch.pkg, {"get", address})
+    else
+      self.process = Os.spawn("curl", {
+        "--silent", "--show-error", "--fail", "--location",
+        "--max-time", "20",
+        "--user-agent", "Saule-Weather",
+        address,
+      })
+    end
     if self.process == nil then
-      self.done = Fetched.Failed("curl could not be started.")
+      self.done = Fetched.Failed("The weather service could not be reached.")
     end
   end
 

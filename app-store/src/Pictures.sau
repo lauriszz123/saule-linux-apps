@@ -59,12 +59,19 @@ export class Pictures
     local going = #Table.keys(Pictures.fetching)
     while going < Pictures.at and #Pictures.waiting > 0 do
       local address = Table.remove(Pictures.waiting)!
-      local process = Os.spawn("curl", {
-        "--silent", "--fail", "--location", "--max-time", "30",
-        "--user-agent", "Saule-App-Store",
-        "--output", Pictures.file(address) .. ".part",
-        address,
-      })
+      -- The system's own `pkg download`, there from a first start;
+      -- `curl` where there is no `pkg`.
+      local process: Process? = nil
+      if Os.exists("/bin/pkg") then
+        process = Os.spawn("/bin/pkg", {"download", address, Pictures.file(address) .. ".part"})
+      else
+        process = Os.spawn("curl", {
+          "--silent", "--fail", "--location", "--max-time", "30",
+          "--user-agent", "Saule-App-Store",
+          "--output", Pictures.file(address) .. ".part",
+          address,
+        })
+      end
       if process == nil then
         Pictures.failed[address] = true
       else

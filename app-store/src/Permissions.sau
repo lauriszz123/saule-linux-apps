@@ -32,11 +32,17 @@ export class Permissions
     Permissions.known[id] = fresh
     local process: Process? = nil
     if Permissions.online then
-      process = Os.spawn("curl", {
-        "--silent", "--fail", "--location", "--max-time", "20",
-        "--user-agent", "Saule-App-Store",
-        Permissions.api .. id,
-      })
+      -- The system's own `pkg get`, there from a first start; `curl`
+      -- where there is no `pkg`.
+      if Os.exists("/bin/pkg") then
+        process = Os.spawn("/bin/pkg", {"get", Permissions.api .. id})
+      else
+        process = Os.spawn("curl", {
+          "--silent", "--fail", "--location", "--max-time", "20",
+          "--user-agent", "Saule-App-Store",
+          Permissions.api .. id,
+        })
+      end
     end
     if process == nil then
       fresh.state = "unknown"
