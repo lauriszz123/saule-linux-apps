@@ -229,13 +229,15 @@ export class DisplaysPane extends View
     local said = "Automatic uses NVIDIA's driver where it supports this computer, and the open source driver on laptops where it saves battery life."
     if state == "restart" then
       said = "Changes take effect after restarting."
+    elseif state == "stopped" then
+      said = "The NVIDIA driver stopped this computer from starting, so the open source driver is used."
     elseif state == "failed" then
       said = "The NVIDIA driver couldn't be downloaded. It will be tried again after restarting."
       if String.starts(info.graphicsDetail, "The graphics driver could not be installed") then
         said = "The NVIDIA driver couldn't be installed. It will be tried again after restarting."
       end
     end
-    Table.insert(items, Said.note(said, warning: state == "failed"))
+    Table.insert(items, Said.note(said, warning: state == "failed" or state == "stopped"))
   end
 
   -- How far NVIDIA's driver has come in `state` ("checking",
