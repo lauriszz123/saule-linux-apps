@@ -25,7 +25,7 @@ export class DownloadList extends View
   end
 
   -- Under the button at the bar's end (`right`, `top`, in window points).
-  static fn show(context: BuildContext, browser: Browser, right: float, top: float) -> OverlayHandle?
+  static fn present(context: BuildContext, browser: Browser, right: float, top: float) -> OverlayHandle?
     local owner: BuildOwner? = context.owner()
     if owner == nil then
       return nil

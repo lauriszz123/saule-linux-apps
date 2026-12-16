@@ -23,7 +23,7 @@ export class ExtensionList extends View
   end
 
   -- In the middle of the window, under the bar (`top`, in window points).
-  static fn show(context: BuildContext, browser: Browser, middle: float, top: float) -> OverlayHandle?
+  static fn present(context: BuildContext, browser: Browser, middle: float, top: float) -> OverlayHandle?
     local owner: BuildOwner? = context.owner()
     if owner == nil then
       return nil

@@ -389,7 +389,7 @@ export class BrowserWindow extends View
       end, enabled: not browser.tab().blank()),
       MenuItem("Extensions", fn()
         local origin = absoluteOf(context.element())
-        ExtensionList.show(context, browser, origin.dx + width / 2.0, origin.dy + Look.barHeight + 4.0)
+        ExtensionList.present(context, browser, origin.dx + width / 2.0, origin.dy + Look.barHeight + 4.0)
       end),
       MenuItem("Clear History", fn()
         browser.history.clear()

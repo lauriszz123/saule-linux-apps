@@ -53,3 +53,32 @@ describe "Extensions list" do
     expect(ExtensionList.shape(extensions) != making).toBe(true)
   end
 end
+
+-- Both lists built as they are shown: a `show` in their builders is the
+-- builder's, not a function of the list's own of that name (in the built
+-- app, Web stopped as Extensions opened).
+describe "Lists built" do
+  before do
+    FakeWm.install()
+    Fake.home()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "Extensions lists what can be added" do
+    local tester = Tester(ExtensionList(Browser(), fn() end), width: 400, height: 600)
+    expect(tester.has("More Extensions")).toBe(true)
+    expect(tester.has("Ad Blocker")).toBe(true)
+    tester.close()
+  end
+
+  test "Downloads lists a download" do
+    local browser = Browser()
+    FileDownload.heard(browser.downloads, String.split("downloading\t1\t0.1000\t100000\t1000000\ta.zip", "\t"))
+    local tester = Tester(DownloadList(browser, fn() end), width: 400, height: 600)
+    expect(tester.has("a.zip")).toBe(true)
+    tester.close()
+  end
+end

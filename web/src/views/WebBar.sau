@@ -91,7 +91,7 @@ export class WebBar extends View
       local element = context.element()
       local width = self.width
       local arrow = Glyph(Icons.arrowDownward, fn()
-        DownloadList.show(context, browser, absoluteOf(element).dx + width - 8.0, absoluteOf(element).dy + Look.barHeight)
+        DownloadList.present(context, browser, absoluteOf(element).dx + width - 8.0, absoluteOf(element).dy + Look.barHeight)
       end, label: "Downloads")
       local children: table<View> = {arrow}
       local done = browser.downloading()
