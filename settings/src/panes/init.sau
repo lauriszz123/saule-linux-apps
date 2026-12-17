@@ -23,6 +23,7 @@ export from UpdatePane import *
 export from ProgramUpdatesPane import *
 export from PasswordPane import *
 export from TrackpadPane import *
+export from ControllersPane import *
 export from BatteryPane import *
 export from NotificationsPane import *
 export from RegionPane import *

@@ -1,0 +1,89 @@
+from uikit import *
+from "wmapi" import FakeWm, InputDevice, MachineInfo, WmSettings
+from model import GameController, Pane, SystemSettings
+from views import ControllerTest, Sidebar
+from panes import ControllersPane
+from SettingsWindow import SettingsWindow
+from support.Service import service, laptop
+
+-- A DualShock 4 as Shine lists it: its buttons, and its touchpad.
+fn playstation(battery: integer = 60) -> table<InputDevice>
+  local pad = InputDevice()
+  pad.kind = "controller"
+  pad.name = "Wireless Controller"
+  pad.battery = battery
+  local touch = InputDevice()
+  touch.kind = "controller-touchpad"
+  touch.name = "Wireless Controller Touchpad"
+  return {pad, touch}
+end
+
+describe "Game Controllers" do
+  local held: table<string> = {}
+  local lines: table<string> = {}
+
+  before do
+    FakeWm.install()
+    held = {}
+    lines = {"event12\tplaystation\tWireless Controller"}
+    GameController.list = fn() -> table<string>
+      return lines
+    end
+    GameController.pressed = fn(id: string) -> table<string>
+      return held
+    end
+    GameController.axis = fn(id: string, name: string) -> float
+      return 0.0
+    end
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "is listed while a controller is connected, and its touchpad is no trackpad" do
+    local machine = laptop()
+    expect(Sidebar.has(Pane.Controllers, machine)).toBeFalse()
+    machine.devices = playstation()
+    expect(Sidebar.has(Pane.Controllers, machine)).toBeTrue()
+    expect(Sidebar.has(Pane.Trackpad, machine)).toBeFalse()
+    expect(Pane.Controllers.found("playstation")).toBeTrue()
+  end
+
+  test "shows its battery, and its touchpad can stop moving the pointer" do
+    local machine = laptop()
+    machine.devices = playstation()
+    local wm: WmSettings = service(machine)
+    local settings = SystemSettings(wm)
+    local t = Tester(SettingsWindow(settings, first: SettingsWindow.place("Game Controllers")), width: 900, height: 760)
+    t.pump(3)
+    expect(t.has("Wireless Controller", AccessRole.Image)).toBeTrue()
+    t.snapshot("game controllers")
+    expect(ControllersPane.charge(machine.devices[1])).toBe("60%")
+    expect(ControllersPane.charge(InputDevice())).toBe("Connected")
+    expect(t.has("Tracking speed")).toBeTrue()
+    expect(t.has("Trackpad")).toBeFalse()
+    t.tap(nil, AccessRole.Toggle)
+    expect(settings.options.controllerTouchpad).toBeFalse()
+    expect(t.has("Tracking speed")).toBeFalse()
+    t.close()
+  end
+
+  test "a button held and a stick pushed light up, and go out" do
+    local pad = GameController("event12", "xbox", "Controller")
+    local t = Tester(ControllerTest(pad).centered(), width: 320, height: 164)
+    t.pump(3)
+    local south = t.pixel(232.0, 102.0)
+    local up = t.pixel(80.0, 70.0)
+    held = {"south", "up"}
+    t.pump(2)
+    expect(t.pixel(232.0, 102.0) == south).toBeFalse()
+    expect(t.pixel(80.0, 70.0) == up).toBeFalse()
+    t.snapshot("controller used")
+    held = {}
+    t.pump(2)
+    expect(t.pixel(232.0, 102.0)).toBe(south)
+    expect(t.pixel(80.0, 70.0)).toBe(up)
+    t.close()
+  end
+end

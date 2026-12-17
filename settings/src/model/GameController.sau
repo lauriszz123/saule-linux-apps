@@ -1,0 +1,66 @@
+-- A game controller as it stands now, for Settings' test of its buttons
+-- and sticks: read through Shine (`Controllers`) beside the games that
+-- read it, nothing taken from them.
+
+import shine
+
+export class GameController
+  id: string
+  -- Whose it is, for what its buttons are called: "playstation", "xbox",
+  -- "nintendo" or "other".
+  family: string
+  name: string
+
+  fn init(id: string, family: string, name: string)
+    self.id = id
+    self.family = family
+    self.name = name
+  end
+
+  -- Those connected, each line as Shine says it: "id<TAB>family<TAB>name".
+  -- Replaced in a test, as are `pressed` and `axis`.
+  static list: fn() -> table<string> = fn() -> table<string>
+    return Controllers.list()
+  end
+
+  static pressed: fn(string) -> table<string> = fn(id: string) -> table<string>
+    return Controllers.down(id)
+  end
+
+  static axis: fn(string, string) -> float = fn(id: string, name: string) -> float
+    return Controllers.axis(id, name)
+  end
+
+  static fn connected() -> table<GameController>
+    local out: table<GameController> = {}
+    for line in GameController.list() do
+      local f = String.split(line, "\t")
+      if #f >= 3 then
+        Table.insert(out, GameController(f[1], f[2], f[3]))
+      end
+    end
+    return out
+  end
+
+  -- What is written on one of the four buttons: PlayStation's have
+  -- shapes, which are drawn ("" here).
+  fn letter(button: string) -> string
+    if self.family == "playstation" then
+      return ""
+    end
+    if self.family == "nintendo" then
+      return match button
+        case "south" then "B"
+        case "east" then "A"
+        case "west" then "Y"
+        case _ then "X"
+      end
+    end
+    return match button
+      case "south" then "A"
+      case "east" then "B"
+      case "west" then "X"
+      case _ then "Y"
+    end
+  end
+end

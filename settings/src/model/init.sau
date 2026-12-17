@@ -3,3 +3,4 @@
 
 export from Pane import *
 export from SystemSettings import *
+export from GameController import *

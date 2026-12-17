@@ -23,7 +23,7 @@ from panes import OfflinePane
 from panes import WallpaperPane
 from panes import WindowsPane
 from panes import DateTimePane, DisplaysPane, GeneralPane, NetworkPane
-from panes import BluetoothPane, PasswordPane, SoundPane, TrackpadPane
+from panes import BluetoothPane, ControllersPane, PasswordPane, SoundPane, TrackpadPane
 from panes import BatteryPane, NotificationsPane, ProgramUpdatesPane, RegionPane, UpdatePane
 from panes import WifiPane, LinuxAppsPane
 from "wmapi" import SystemLook
@@ -339,6 +339,8 @@ export class SettingsWindow extends View
         pane = MousePane(settings, changed)
       case Pane.Trackpad then
         pane = TrackpadPane(settings, changed)
+      case Pane.Controllers then
+        pane = ControllersPane(settings, changed)
       case Pane.Storage then
         pane = StoragePane(settings)
       case Pane.DateTime then

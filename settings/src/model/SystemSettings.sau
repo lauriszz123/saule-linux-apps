@@ -246,7 +246,7 @@ export class SystemSettings
       )
     end
     for device in machine.devices do
-      Table.insert(parts, device.kind .. tostring(device.builtIn) .. device.name)
+      Table.insert(parts, device.kind .. tostring(device.builtIn) .. device.name .. tostring(device.battery) .. tostring(device.charging))
     end
     for network in machine.networks do
       -- A strength is said in thirds, as it is drawn: every network's

@@ -1,0 +1,85 @@
+-- Game controllers: each one connected, with its battery, a picture that
+-- shows its buttons and sticks as they are used, and, for one with a
+-- touchpad, whether that moves the pointer. Shown while one is connected.
+
+from uikit import *
+from "wmapi" import InputDevice
+from model import GameController, SystemSettings
+from views import ControllerTest, Group, PaneTitle, Row, Said, SliderControl
+
+export class ControllersPane extends View
+  settings: SystemSettings
+  changed: Action
+
+  fn init(settings: SystemSettings, changed: Action, key: string? = nil)
+    self.super(key)
+    self.settings = settings
+    self.changed = changed
+  end
+
+  static fn charge(device: InputDevice) -> string
+    if device.battery < 0 then
+      return "Connected"
+    end
+    if device.charging then
+      return tostring(device.battery) .. "%, charging"
+    end
+    return tostring(device.battery) .. "%"
+  end
+
+  fn body(context: BuildContext) -> View
+    local settings = self.settings
+    local options = settings.options
+    local changed = self.changed
+
+    local items: table<View> = {PaneTitle("Game Controllers")}
+    local rows: table<View> = {}
+    for device in settings.machine.devices do
+      if device.kind == "controller" then
+        Table.insert(rows, Row(device.name, Said(ControllersPane.charge(device))))
+      end
+    end
+    if #rows == 0 then
+      Table.insert(rows, Row("No controllers connected", Spacer()))
+    end
+    Table.insert(items, Group("Connected", rows))
+
+    local pads = GameController.connected()
+    for pad in pads do
+      local title = "Test"
+      if #pads > 1 then
+        title = "Test " .. pad.name
+      end
+      local picture = ControllerTest(pad).centered().padding(insets: EdgeInsets.all(16.0))
+      Table.insert(items, Group(title, {picture}))
+    end
+    if #pads > 0 then
+      Table.insert(items, Said.note("Press the buttons and move the sticks to check that they work."))
+    end
+
+    if settings.machine.has("controller-touchpad") then
+      local moves = Toggle(value: options.controllerTouchpad, onChanged: fn(on: boolean)
+        options.controllerTouchpad = on
+        changed()
+      end)
+      local touch: table<View> = {Row("Move the pointer with the touchpad", moves)}
+      if options.controllerTouchpad then
+        local speed = SliderControl(
+          options.controllerTouchpadSpeed,
+          0.25,
+          3.0,
+          0.25,
+          "×",
+          fn(v: float)
+            options.controllerTouchpadSpeed = v
+            changed()
+          end,
+          format: "%.2f"
+        )
+        Table.insert(touch, Row("Tracking speed", speed))
+      end
+      Table.insert(items, Group("Touchpad", touch))
+    end
+    return Said.pane(items)
+  end
+end

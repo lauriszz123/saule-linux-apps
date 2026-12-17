@@ -1,0 +1,194 @@
+-- A picture of a game controller that shows what is done with it: a
+-- button pressed lights up, a stick moves as it is pushed and a trigger
+-- fills as it is pulled. Looked at every frame while it shows, and drawn
+-- again only when something moved.
+
+import shine
+from uikit import *
+from model import GameController
+from "wmapi" import SystemLook
+
+export class ControllerTest extends View
+  pad: GameController
+
+  static wide: float = 320.0
+  static high: float = 164.0
+
+  fn init(pad: GameController, key: string? = nil)
+    self.super(key ?? pad.id)
+    self.pad = pad
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local id = self.pad.id
+    local held: table<string> = GameController.pressed(id)
+    local at: table<string, float> = {}
+    for name in {"leftx", "lefty", "rightx", "righty", "l2", "r2"} do
+      at[name] = GameController.axis(id, name)
+    end
+    -- To a hundredth: a stick at rest trembles by less.
+    local said = Table.concat(held, " ")
+    for name in {"leftx", "lefty", "rightx", "righty", "l2", "r2"} do
+      said = said .. String.format(" %.2f", at[name] ?? 0.0)
+    end
+    local bag = el.data.scratch
+    if said == ((bag.said as string?) ?? "") then
+      return
+    end
+    bag.said = said
+    local down: table<string, boolean> = {}
+    for name in held do
+      down[name] = true
+    end
+    bag.down = down
+    bag.at = at
+    el.markNeedsPaint()
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.constrain(Size(ControllerTest.wide, ControllerTest.high))
+  end
+
+  fn semantics(el: Element) -> Semantics?
+    return Semantics(role: AccessRole.Image, label: self.pad.name)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local bag = el.data.scratch
+    local none: table<string, boolean> = {}
+    local rest: table<string, float> = {}
+    local down = (bag.down as table<string, boolean>?) ?? none
+    local at = (bag.at as table<string, float>?) ?? rest
+    local on = fn(name: string) -> boolean
+      return down[name] ?? false
+    end
+    local axis = fn(name: string) -> float
+      return at[name] ?? 0.0
+    end
+    -- As much of the picture as there is room for, in the middle.
+    local s = Math.min(el.size.width / ControllerTest.wide, el.size.height / ControllerTest.high)
+    local ox = x + (el.size.width - ControllerTest.wide * s) / 2.0
+    local oy = y + (el.size.height - ControllerTest.high * s) / 2.0
+
+    -- The triggers, filled from below as they are pulled, and the
+    -- buttons under them.
+    for side in {"l", "r"} do
+      local left = ox + 52.0 * s
+      if side == "r" then
+        left = ox + (ControllerTest.wide - 52.0 - 56.0) * s
+      end
+      local pulled = Math.max(axis(side .. "2"), 0.0)
+      if pulled == 0.0 and on(side .. "2") then
+        pulled = 1.0
+      end
+      SystemLook.button.apply()
+      Graphics.rectangle("fill", left, oy + 2.0 * s, 56.0 * s, 20.0 * s, 6.0 * s)
+      if pulled > 0.02 then
+        SystemLook.accent.apply()
+        Graphics.rectangle("fill", left, oy + 2.0 * s, 56.0 * s * pulled, 20.0 * s, 6.0 * s)
+      end
+      ControllerTest.key(left, oy + 27.0 * s, 56.0 * s, 10.0 * s, on(side .. "1"))
+      ControllerTest.word(String.upper(side) .. "2", left + 28.0 * s, oy + 12.0 * s, 10.0 * s, pulled > 0.5)
+    end
+
+    -- The body: one wide piece, and a grip at each side.
+    SystemLook.button.apply()
+    Graphics.rectangle("fill", ox + 30.0 * s, oy + 43.0 * s, 260.0 * s, 118.0 * s, 44.0 * s)
+
+    -- The cross.
+    local cx = ox + 80.0 * s
+    local cy = oy + 84.0 * s
+    local arm = 13.0 * s
+    ControllerTest.key(cx - arm / 2.0, cy - arm * 1.6, arm, arm * 1.2, on("up"))
+    ControllerTest.key(cx - arm / 2.0, cy + arm * 0.4, arm, arm * 1.2, on("down"))
+    ControllerTest.key(cx - arm * 1.6, cy - arm / 2.0, arm * 1.2, arm, on("left"))
+    ControllerTest.key(cx + arm * 0.4, cy - arm / 2.0, arm * 1.2, arm, on("right"))
+
+    -- The four buttons.
+    local bx = ox + 240.0 * s
+    local far = 18.0 * s
+    self.round("north", bx, cy - far, s, on("north"))
+    self.round("south", bx, cy + far, s, on("south"))
+    self.round("west", bx - far, cy, s, on("west"))
+    self.round("east", bx + far, cy, s, on("east"))
+
+    -- Select, start, and the one in the middle.
+    ControllerTest.key(ox + 124.0 * s, oy + 62.0 * s, 18.0 * s, 8.0 * s, on("select"))
+    ControllerTest.key(ox + 178.0 * s, oy + 62.0 * s, 18.0 * s, 8.0 * s, on("start"))
+    ControllerTest.fill(on("home"))
+    Graphics.circle("fill", ox + 160.0 * s, oy + 92.0 * s, 7.0 * s)
+
+    -- The sticks, each in its well.
+    ControllerTest.stick(ox + 124.0 * s, oy + 132.0 * s, s, axis("leftx"), axis("lefty"), on("l3"))
+    ControllerTest.stick(ox + 196.0 * s, oy + 132.0 * s, s, axis("rightx"), axis("righty"), on("r3"))
+  end
+
+  static local fn fill(lit: boolean) -> nil
+    if lit then
+      SystemLook.accent.apply()
+    else
+      SystemLook.faintText.apply()
+    end
+  end
+
+  static local fn key(x: float, y: float, w: float, h: float, lit: boolean) -> nil
+    ControllerTest.fill(lit)
+    Graphics.rectangle("fill", x, y, w, h, Math.min(w, h) * 0.3)
+  end
+
+  static local fn stick(cx: float, cy: float, s: float, across: float, down: float, pressed: boolean) -> nil
+    SystemLook.well.apply()
+    Graphics.circle("fill", cx, cy, 26.0 * s)
+    local moved = across * across + down * down > 0.02
+    ControllerTest.fill(pressed or moved)
+    Graphics.circle("fill", cx + across * 11.0 * s, cy + down * 11.0 * s, 14.0 * s)
+    if pressed then
+      SystemLook.text.apply()
+      Graphics.setLineWidth(2.0 * s)
+      Graphics.circle("line", cx + across * 11.0 * s, cy + down * 11.0 * s, 14.0 * s)
+    end
+  end
+
+  static local fn word(said: string, cx: float, cy: float, size: float, lit: boolean) -> nil
+    local ink = SystemLook.dimText
+    if lit then
+      ink = Color(1.0, 1.0, 1.0)
+    end
+    local style = TextStyle(ink, size)
+    local room = style.measure(said)
+    style.draw(said, cx - room.width / 2.0, cy - room.height / 2.0)
+  end
+
+  -- One of the four, with its letter or its shape.
+  local fn round(button: string, cx: float, cy: float, s: float, lit: boolean) -> nil
+    ControllerTest.fill(lit)
+    Graphics.circle("fill", cx, cy, 11.0 * s)
+    local letter = self.pad.letter(button)
+    if letter != "" then
+      ControllerTest.word(letter, cx, cy, 11.0 * s, lit)
+      return
+    end
+    if lit then
+      Graphics.setColor(1.0, 1.0, 1.0)
+    else
+      SystemLook.text.apply()
+    end
+    Graphics.setLineWidth(1.5 * s)
+    local r = 4.5 * s
+    match button
+      case "north" then
+        Graphics.polygon("line", {cx, cy - r, cx + r, cy + r * 0.75, cx - r, cy + r * 0.75})
+      case "east" then
+        Graphics.circle("line", cx, cy, r)
+      case "south" then
+        Graphics.line(cx - r * 0.8, cy - r * 0.8, cx + r * 0.8, cy + r * 0.8)
+        Graphics.line(cx - r * 0.8, cy + r * 0.8, cx + r * 0.8, cy - r * 0.8)
+      case _ then
+        Graphics.rectangle("line", cx - r * 0.85, cy - r * 0.85, r * 1.7, r * 1.7)
+    end
+  end
+end
