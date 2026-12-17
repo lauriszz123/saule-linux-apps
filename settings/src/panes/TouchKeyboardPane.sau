@@ -417,7 +417,7 @@ export class TouchKeyboardPane extends View
     if settings.games == old then
       settings.games = to
       if to == "" then
-        settings.games = "Gaming"
+        settings.games = "Controller"
       end
     end
     TouchLayouts.saveSettings(settings)

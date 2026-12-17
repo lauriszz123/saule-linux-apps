@@ -146,8 +146,11 @@ export class TouchPreview extends View
         Graphics.rectangle("line", left, top, w, h, corner)
       end
       local label = key.label
-      if key.kind() == "dpad" then
+      if key.kind() == "dpad" or key.kind() == "cross" then
         label = "✛"
+      elseif key.kind() == "stick" then
+        Graphics.setColor(1.0, 1.0, 1.0, Math.max(layout.opacity, 0.35) * 0.7)
+        Graphics.circle("fill", left + w / 2.0, top + h / 2.0, w * 0.23)
       end
       TouchPreview.text(label, left + w / 2.0, top + h / 2.0, Math.clamp(h * 0.36, 4.0, 30.0))
     end

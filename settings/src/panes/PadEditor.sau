@@ -65,6 +65,9 @@ export class PadEditor extends View
     local page = layout!.pages[1]!
     local add = fn()
       local made = TouchKey("B", "key:x")
+      if layout!.controls() then
+        made = TouchKey("B", "button:b")
+      end
       made.x = 0.5
       made.y = 0.5
       made.size = 0.13

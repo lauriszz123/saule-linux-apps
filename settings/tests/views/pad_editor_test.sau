@@ -127,4 +127,21 @@ describe "A game pad's editor" do
     expect(TouchLayouts.changed("Gaming")).toBeFalse()
     t.close()
   end
+
+  test "makes a button a controller's stick" do
+    local t = opened(1280, 800)
+    local page = TouchKeyEditor.editing!.pages[1]!
+    local key = page.keys[2]!
+    for row in TouchKeyEditor.rows(TouchKeyEditor.editing!, page, key, fn() end) do
+      expect(row != nil).toBeTrue()
+    end
+    key.action = "stick:right"
+    expect(TouchKeyEditor.kindOf(key)).toBe("stick")
+    expect(TouchKeyEditor.named(TouchKeyEditor.padKinds, TouchKeyEditor.padKindNames, "stick")).toBe("Controller Stick")
+    local x, y = key.place(false)
+    t.tapAt(x * 1280.0, y * 800.0)
+    t.settle()
+    expect(t.has("Right")).toBeTrue()
+    t.close()
+  end
 end

@@ -22,6 +22,14 @@ export class TouchKeyEditor
   static kinds: table<string> = {"text", "key", "keys", "macro", "special"}
   static kindNames: table<string> = {"Character", "Key", "Shortcut", "Sequence", "Special"}
 
+  -- A pad's, and what each is called: a game controller's first.
+  static padKinds: table<string> = {"button", "stick", "cross", "key", "keys", "macro", "dpad", "special"}
+  static padKindNames: table<string> = {"Controller Button", "Controller Stick", "Controller D-Pad", "Key", "Shortcut", "Sequence", "Arrow Keys", "Special"}
+
+  -- A controller's buttons, and what each is called.
+  static buttons: table<string> = {"a", "b", "x", "y", "l1", "r1", "l2", "r2", "l3", "r3", "select", "start"}
+  static buttonNames: table<string> = {"A", "B", "X", "Y", "L1", "R1", "L2", "R2", "L3 (Left Stick)", "R3 (Right Stick)", "Select", "Start"}
+
   -- The keys a key can press, by the names the apps get.
   static keyNames: table<string> = {
     "escape", "return", "tab", "backspace", "delete", "insert", "space",
@@ -43,6 +51,9 @@ export class TouchKeyEditor
       case "keys" then return kind
       case "macro" then return kind
       case "dpad" then return kind
+      case "button" then return kind
+      case "stick" then return kind
+      case "cross" then return kind
       case _ then return "special"
     end
   end
@@ -63,6 +74,17 @@ export class TouchKeyEditor
     return out
   end
 
+  -- What stands in `there` where `one` does in `here`; the first
+  -- otherwise.
+  static fn named(here: table<string>, there: table<string>, one: string) -> string
+    for i = 1, #here do
+      if here[i]! == one then
+        return there[i] ?? ""
+      end
+    end
+    return there[1] ?? ""
+  end
+
   static fn rows(layout: TouchLayout, page: TouchPage, key: TouchKey, again: Action) -> table<View>
     local rows: table<View> = {}
     local kind = TouchKeyEditor.kindOf(key)
@@ -75,11 +97,22 @@ export class TouchKeyEditor
     local kinds = TouchKeyEditor.kinds
     local kindNames = TouchKeyEditor.kindNames
     if layout.pad() then
-      kinds = {"key", "keys", "macro", "dpad", "special"}
-      kindNames = {"Key", "Keys", "Sequence", "Arrows", "Special"}
+      kinds = TouchKeyEditor.padKinds
+      kindNames = TouchKeyEditor.padKindNames
     end
-    Table.insert(rows, Row("Action", Segmented(kinds, kindNames, kind, fn(chosen: string)
+    local act = fn(chosen: string)
       match chosen
+        case "button" then
+          key.action = "button:a"
+          key.label = "A"
+        case "stick" then
+          key.action = "stick:left"
+          key.label = ""
+          key.round = true
+        case "cross" then
+          key.action = "cross"
+          key.label = ""
+          key.round = true
         case "text" then key.action = "text:" .. key.label
         case "key" then key.action = "key:space"
         case "keys" then key.action = "keys:lctrl+c"
@@ -88,9 +121,34 @@ export class TouchKeyEditor
         case _ then key.action = "next"
       end
       again()
-    end)))
+    end
+    -- A pad's are too many to stand side by side.
+    if layout.pad() then
+      Table.insert(rows, Row("Action", Picker(value: TouchKeyEditor.named(kinds, kindNames, kind), options: kindNames, width: 180.0, onChanged: fn(title: string)
+        act(TouchKeyEditor.named(kindNames, kinds, title))
+      end)))
+    else
+      Table.insert(rows, Row("Action", Segmented(kinds, kindNames, kind, act)))
+    end
 
     match kind
+      case "button" then
+        Table.insert(rows, Row("Presses", Picker(value: TouchKeyEditor.named(TouchKeyEditor.buttons, TouchKeyEditor.buttonNames, value), options: TouchKeyEditor.buttonNames, width: 180.0, onChanged: fn(title: string)
+          local name = TouchKeyEditor.named(TouchKeyEditor.buttonNames, TouchKeyEditor.buttons, title)
+          key.action = "button:" .. name
+          key.label = String.upper(name)
+          if name == "select" or name == "start" then
+            key.label = name
+          end
+          again()
+        end)))
+      case "stick" then
+        Table.insert(rows, Row("Stick", Segmented({"left", "right"}, {"Left", "Right"}, value, fn(side: string)
+          key.action = "stick:" .. side
+          again()
+        end)))
+        Table.insert(rows, Said.note("In most games the left stick moves and the right one looks."))
+      case "cross" then nil
       case "text" then
         Table.insert(rows, Row("Types", Field(value, "Character", fn(text: string)
           key.action = "text:" .. text
