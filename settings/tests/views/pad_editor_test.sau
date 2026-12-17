@@ -1,0 +1,130 @@
+from uikit import *
+from "wmapi" import FakeWm, InputDevice, TouchLayout, TouchLayouts, WmSettings
+from model import Pane, SystemSettings
+from panes import PadEditor, TouchKeyEditor, TouchKeyboardPane
+from SettingsWindow import SettingsWindow
+from support.Service import service, laptop
+
+-- A tablet's Settings at Keyboard, the Gaming pad opened in it.
+fn opened(width: integer, height: integer) -> Tester
+  local machine = laptop()
+  local screen = InputDevice()
+  screen.kind = "touchscreen"
+  machine.devices = {screen}
+  local wm: WmSettings = service(machine)
+  local t = Tester(SettingsWindow(SystemSettings(wm), first: SettingsWindow.place("Keyboard")), width: width, height: height)
+  t.pump(3)
+  for layout in TouchLayouts.builtIns() do
+    if layout.name == "Gaming" then
+      TouchKeyboardPane.open(layout)
+    end
+  end
+  t.settle()
+  PadEditor.start()
+  t.settle()
+  return t
+end
+
+-- The middle of the pad's button called `label`, in the window.
+fn middle(label: string, width: integer, height: integer) -> (float, float)
+  for f in TouchKeyEditor.editing!.frames(TouchKeyEditor.editing!.pages[1]!, width as float, height as float) do
+    if f.key.label == label then
+      return f.left + f.width / 2.0, f.top + f.height / 2.0
+    end
+  end
+  return 0.0, 0.0
+end
+
+describe "A game pad's editor" do
+  local folder = ""
+
+  before do
+    FakeWm.install()
+    folder = Os.tmpname() .. ".d"
+    Os.mkdir(folder, true)
+    Os.setenv("XDG_CONFIG_HOME", folder)
+    Touch.setOn(true)
+  end
+
+  after do
+    if PadEditor.open then
+      PadEditor.finish(false)
+    end
+    TouchKeyEditor.editing = nil
+    Touch.setOn(false)
+    Os.unsetenv("XDG_CONFIG_HOME")
+    FakeWm.remove()
+  end
+
+  test "has a button dragged where the finger puts it, kept with Done" do
+    local t = opened(1280, 800)
+    local x, y = middle("A", 1280, 800)
+    t.dragAt(x, y, -300.0, -200.0)
+    t.tap("Done")
+    t.settle()
+    expect(PadEditor.open).toBeFalse()
+    local kept = TouchLayouts.named("Gaming")!
+    local key = kept.pages[1]!.keys[2]!
+    expect(key.label).toBe("A")
+    expect(Math.abs(key.x * 1280.0 - (x - 300.0)) < 2.0).toBeTrue()
+    expect(Math.abs(key.y * 800.0 - (y - 200.0)) < 2.0).toBeTrue()
+    t.close()
+  end
+
+  test "keeps the places upright apart from those sideways" do
+    local t = opened(1280, 800)
+    local x, y = middle("A", 1280, 800)
+    t.dragAt(x, y, -300.0, -200.0)
+    local key = TouchKeyEditor.editing!.pages[1]!.keys[2]!
+    local ux, uy = key.place(true)
+    expect(ux).toBe(0.9)
+    expect(uy).toBe(0.78)
+    local read = TouchLayout.parse(TouchKeyEditor.editing!.text())!.pages[1]!.keys[2]!
+    local rx, ry = read.place(true)
+    expect(rx).toBe(0.9)
+    expect(ry).toBe(0.78)
+    expect(Math.abs(read.x - key.x) < 0.0001).toBeTrue()
+    t.close()
+  end
+
+  test "holds a button on the screen" do
+    local t = opened(1280, 800)
+    local x, y = middle("A", 1280, 800)
+    t.dragAt(x, y, 600.0, 600.0)
+    for f in TouchKeyEditor.editing!.frames(TouchKeyEditor.editing!.pages[1]!, 1280.0, 800.0) do
+      expect(f.left >= -0.5 and f.left + f.width <= 1280.5).toBeTrue()
+      expect(f.top >= -0.5 and f.top + f.height <= 800.5).toBeTrue()
+    end
+    t.close()
+  end
+
+  test "opens a tapped button's settings, and deletes it there" do
+    local t = opened(1280, 800)
+    local many = #TouchKeyEditor.editing!.pages[1]!.keys
+    local x, y = middle("A", 1280, 800)
+    t.tapAt(x, y)
+    t.settle()
+    expect(t.has("Delete Button")).toBeTrue()
+    t.tap("Delete Button")
+    t.settle()
+    expect(#TouchKeyEditor.editing!.pages[1]!.keys).toBe(many - 1)
+    expect(t.has("Delete Button")).toBeFalse()
+    t.close()
+  end
+
+  test "adds a button, and Cancel puts the pad back" do
+    local t = opened(1280, 800)
+    local many = #TouchKeyEditor.editing!.pages[1]!.keys
+    t.tap("Add Button")
+    t.settle()
+    expect(#TouchKeyEditor.editing!.pages[1]!.keys).toBe(many + 1)
+    PadEditor.card = false
+    PadEditor.onChange()
+    t.settle()
+    t.tap("Cancel")
+    t.settle()
+    expect(#TouchKeyEditor.editing!.pages[1]!.keys).toBe(many)
+    expect(TouchLayouts.changed("Gaming")).toBeFalse()
+    t.close()
+  end
+end

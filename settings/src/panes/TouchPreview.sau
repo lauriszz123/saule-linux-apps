@@ -8,8 +8,9 @@ from theme import Style
 from views import BackLink, Field, Group, PaneTitle, Row, RowButton, Said, SliderControl
 
 -- The layout as it is drawn, a key tapped chosen. Keys are a tablet's
--- width (800 points, upright), scaled to fit; a pad is on a screen the
--- tablet's shape, on its side.
+-- width (800 points, upright), scaled to fit; a pad is on a screen of the
+-- tablet's shape the way up it is held, a tap anywhere opening it full
+-- screen (`PadEditor`).
 export class TouchPreview extends View
   layout: TouchLayout
   page: TouchPage
@@ -18,6 +19,9 @@ export class TouchPreview extends View
   onChosen: fn(integer, integer) -> nil
 
   static wide: float = 533.0
+  -- A pad's screen: its longer side, and how tall its picture may be.
+  static long: float = 853.0
+  static most: float = 300.0
 
   fn init(layout: TouchLayout, page: TouchPage, row: integer, index: integer, onChosen: fn(integer, integer) -> nil, key: string? = nil)
     self.super(key)
@@ -31,9 +35,14 @@ export class TouchPreview extends View
   -- The size it is drawn at, and how much smaller than the tablet's.
   local fn drawn(width: float) -> table<float>
     if self.layout.pad() then
-      local h = TouchPreview.wide * 0.625
-      local scale = Math.min(width / TouchPreview.wide, 1.0)
-      return {TouchPreview.wide, h, scale}
+      local w = TouchPreview.long
+      local h = TouchPreview.wide
+      local sw, sh = Window.getSize()
+      if Touch.on() and sh > sw then
+        w = TouchPreview.wide
+        h = TouchPreview.long
+      end
+      return {w, h, Math.min(width / w, TouchPreview.most / h)}
     end
     local tall = self.layout.tall()
     local scale = Math.min(width / TouchPreview.wide, 1.0)
@@ -53,6 +62,10 @@ export class TouchPreview extends View
   fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
     if event.kind != PointerKind.Down or not inside then
       return inside
+    end
+    if self.layout.pad() then
+      self.onChosen(0, 0)
+      return true
     end
     local d = self.drawn(el.size.width)
     local scale = d[3]!
@@ -80,50 +93,63 @@ export class TouchPreview extends View
       Graphics.setColor(0.17, 0.17, 0.19, 1.0)
     end
     Graphics.rectangle("fill", offset, y, d[1]! * scale, d[2]! * scale, 10.0)
+    if pad then
+      TouchPreview.pad(self.layout, self.frames(), offset, y, scale, self.index)
+      return
+    end
     for f in self.frames() do
       local key = f.key
       local left = offset + f.left * scale
       local top = y + f.top * scale
       local w = f.width * scale
       local h = f.height * scale
-      local chosen = f.row == self.row and f.index == self.index
-      if pad then
-        Graphics.setColor(0.0, 0.0, 0.0, self.layout.opacity * 0.7)
-        if key.round then
-          Graphics.circle("fill", left + w / 2.0, top + h / 2.0, w / 2.0)
-        else
-          Graphics.rectangle("fill", left, top, w, h, Math.min(h / 2.0, 8.0))
-        end
-        Graphics.setColor(1.0, 1.0, 1.0, Math.max(self.layout.opacity, 0.35))
-      elseif key.special() then
+      if key.special() then
         Graphics.setColor(1.0, 1.0, 1.0, 0.11)
       else
         Graphics.setColor(1.0, 1.0, 1.0, 0.26)
       end
-      if not pad then
-        Graphics.rectangle("fill", left, top, w, h, 4.0)
-      end
-      if chosen then
+      Graphics.rectangle("fill", left, top, w, h, 4.0)
+      if f.row == self.row and f.index == self.index then
         Graphics.setColor(SystemLook.accent.r, SystemLook.accent.g, SystemLook.accent.b, 1.0)
         Graphics.setLineWidth(2.0)
-        if pad and key.round then
-          Graphics.circle("line", left + w / 2.0, top + h / 2.0, w / 2.0)
-        else
-          Graphics.rectangle("line", left, top, w, h, 4.0)
-        end
-      elseif pad then
-        Graphics.setLineWidth(1.5)
-        if key.round then
-          Graphics.circle("line", left + w / 2.0, top + h / 2.0, w / 2.0)
-        else
-          Graphics.rectangle("line", left, top, w, h, Math.min(h / 2.0, 8.0))
-        end
+        Graphics.rectangle("line", left, top, w, h, 4.0)
+      end
+      TouchPreview.text(key.label, left + w / 2.0, top + h / 2.0, Math.clamp(h * 0.42, 8.0, 18.0))
+    end
+  end
+
+  -- A pad's buttons, `scale` as large, its screen's corner at (x, y), the
+  -- one at `index` chosen.
+  static fn pad(layout: TouchLayout, frames: table<TouchFrame>, x: float, y: float, scale: float, index: integer) -> nil
+    for f in frames do
+      local key = f.key
+      local left = x + f.left * scale
+      local top = y + f.top * scale
+      local w = f.width * scale
+      local h = f.height * scale
+      local corner = Math.min(h / 2.0, 12.0 * Math.max(scale, 0.6))
+      Graphics.setColor(0.0, 0.0, 0.0, layout.opacity * 0.7)
+      if key.round then
+        Graphics.circle("fill", left + w / 2.0, top + h / 2.0, w / 2.0)
+      else
+        Graphics.rectangle("fill", left, top, w, h, corner)
+      end
+      Graphics.setColor(1.0, 1.0, 1.0, Math.max(layout.opacity, 0.35))
+      Graphics.setLineWidth(1.5)
+      if f.index == index then
+        Graphics.setColor(SystemLook.accent.r, SystemLook.accent.g, SystemLook.accent.b, 1.0)
+        Graphics.setLineWidth(2.0)
+      end
+      if key.round then
+        Graphics.circle("line", left + w / 2.0, top + h / 2.0, w / 2.0)
+      else
+        Graphics.rectangle("line", left, top, w, h, corner)
       end
       local label = key.label
       if key.kind() == "dpad" then
         label = "✛"
       end
-      TouchPreview.text(label, left + w / 2.0, top + h / 2.0, Math.clamp(h * 0.42, 8.0, 18.0))
+      TouchPreview.text(label, left + w / 2.0, top + h / 2.0, Math.clamp(h * 0.36, 4.0, 30.0))
     end
   end
 

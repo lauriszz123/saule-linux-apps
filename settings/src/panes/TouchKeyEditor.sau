@@ -150,14 +150,6 @@ export class TouchKeyEditor
     end
 
     if layout.pad() then
-      Table.insert(rows, Row("Across", SliderControl(key.x * 100.0, 0.0, 100.0, 1.0, "%", fn(v: float)
-        key.x = v / 100.0
-        again()
-      end)))
-      Table.insert(rows, Row("Down", SliderControl(key.y * 100.0, 0.0, 100.0, 1.0, "%", fn(v: float)
-        key.y = v / 100.0
-        again()
-      end)))
       Table.insert(rows, Row("Size", SliderControl(key.size * 100.0, 4.0, 50.0, 1.0, "%", fn(v: float)
         key.size = v / 100.0
         again()

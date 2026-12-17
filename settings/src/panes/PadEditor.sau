@@ -1,0 +1,270 @@
+-- A game pad's buttons arranged over the whole screen, at the size and in
+-- the places they have over a game: a button dragged with a finger goes
+-- where it is put, one tapped opens what it shows and does, and deletes
+-- it. While one is dragged, the parts of the screen the thumbs reach are
+-- lit; it can be put anywhere. The places are the ones for the way up the
+-- screen is held (`TouchKey.put`): the other way up keeps its own.
+--
+-- It stands over Settings' whole window (`SettingsWindow`), over the
+-- layout opened in Keyboard (`TouchKeyEditor.editing`), from `start` until
+-- Done, which keeps the layout, or Cancel, which puts it back.
+
+import shine
+from uikit import *
+from "wmapi" import SystemLook, TouchLayout, TouchLayouts, TouchKey, TouchPage, TouchFrame
+from views import Group, PaneTitle
+from TouchKeyEditor import TouchKeyEditor
+from TouchPreview import TouchPreview
+
+export class PadEditor extends View
+  static open: boolean = false
+  -- Whether the button chosen has its settings open.
+  static card: boolean = false
+  -- Heard by the window, to be built again.
+  static onChange: Action = fn() end
+  -- The layout as it was, for Cancel.
+  static local before: TouchLayout? = nil
+
+  static fn start() -> nil
+    local layout = TouchKeyEditor.editing
+    if layout == nil or not layout!.pad() then
+      return
+    end
+    local was = layout!.copy(layout!.name)
+    was.builtIn = layout!.builtIn
+    PadEditor.before = was
+    TouchKeyEditor.index = 0
+    PadEditor.card = false
+    PadEditor.open = true
+    PadEditor.onChange()
+  end
+
+  static fn finish(keep: boolean) -> nil
+    local layout = TouchKeyEditor.editing
+    if keep and layout != nil then
+      TouchLayouts.save(layout!)
+    elseif PadEditor.before != nil then
+      TouchKeyEditor.editing = PadEditor.before
+    end
+    PadEditor.before = nil
+    TouchKeyEditor.index = 0
+    PadEditor.card = false
+    PadEditor.open = false
+    PadEditor.onChange()
+  end
+
+  fn init(key: string? = nil)
+    self.super(key)
+  end
+
+  fn body(context: BuildContext) -> View
+    local layout = TouchKeyEditor.editing
+    if not PadEditor.open or layout == nil or #layout!.pages == 0 then
+      return Spacer()
+    end
+    local page = layout!.pages[1]!
+    local add = fn()
+      local made = TouchKey("B", "key:x")
+      made.x = 0.5
+      made.y = 0.5
+      made.size = 0.13
+      Table.insert(page.keys, made)
+      TouchKeyEditor.index = #page.keys
+      PadEditor.card = true
+      PadEditor.onChange()
+    end
+    local bar = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      Button(label: "Cancel", onPressed: fn()
+        PadEditor.finish(false)
+      end, style: ButtonStyle.Standard)
+      Button(label: "Add Button", onPressed: add, style: ButtonStyle.Standard)
+      Button(label: "Done", onPressed: fn()
+        PadEditor.finish(true)
+      end)
+    end
+    local top = VStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      show(bar)
+      Text("Drag a button to move it. Tap it to change it.").role(TextRole.Callout).foregroundStyle(Color(1.0, 1.0, 1.0, 0.7))
+    end
+    local card: View? = nil
+    local key: TouchKey? = page.keys[TouchKeyEditor.index]
+    if PadEditor.card and key != nil then
+      card = PadEditor.settings(layout!, page, key!)
+    end
+    local whole = ZStack(children: {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: PadCanvas(layout!, page, key: "canvas"), key: "canvas"),
+      Positioned(left: 0.0, top: 16.0, right: 0.0, child: HStack() do
+        Spacer()
+        show(top)
+        Spacer()
+      end, key: "bar"),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: Presence(card, key: "card"), key: "card"),
+    })
+    -- Escape is Cancel, or puts a button's settings away.
+    return BackKey(whole, fn()
+      if PadEditor.card then
+        PadEditor.card = false
+        PadEditor.onChange()
+      else
+        PadEditor.finish(false)
+      end
+    end)
+  end
+
+  static fn settings(layout: TouchLayout, page: TouchPage, key: TouchKey) -> View
+    local close = fn()
+      PadEditor.card = false
+      PadEditor.onChange()
+    end
+    local again = fn()
+      -- Deleted: its settings go with it.
+      if TouchKeyEditor.index == 0 then
+        PadEditor.card = false
+      end
+      PadEditor.onChange()
+    end
+    local form = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 14.0) do
+      Group("Button", TouchKeyEditor.rows(layout, page, key, again))
+      HStack() do
+        Spacer()
+        Button(label: "Done", onPressed: close)
+      end
+    end
+    return Sheet(form.padding(18.0), close, width: 440.0, cancelOutside: true)
+  end
+end
+
+-- The pad over a stand-in for a game, its buttons dragged.
+class PadCanvas extends View
+  layout: TouchLayout
+  page: TouchPage
+
+  -- How far from where the tablet is held a thumb reaches, in points:
+  -- some 6 cm, from the side, below the middle.
+  static reach: float = 280.0
+  static grip: float = 0.7
+  -- How far a finger goes before it is moving a button, not tapping it.
+  static slack: float = 6.0
+
+  fn init(layout: TouchLayout, page: TouchPage, key: string? = nil)
+    self.super(key)
+    self.layout = layout
+    self.page = page
+  end
+
+  -- Left to right in every language, as the screen is.
+  fn keepsDirection() -> boolean
+    return true
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  -- The whole screen, a pad's own: the window's, under the status bar and
+  -- the home bar's line too; and where this view begins in it.
+  static fn screen() -> (float, float, float, float)
+    local w, h = Window.getSize()
+    local top, _, _, left = Window.getInsets()
+    return Display.toLogical(w as float), Display.toLogical(h as float), Display.toLogical(left), Display.toLogical(top)
+  end
+
+  local fn frames() -> table<TouchFrame>
+    local w, h, _, _ = PadCanvas.screen()
+    return self.layout.frames(self.page, w, h)
+  end
+
+  -- The button at (x, y) of the screen: the one drawn last, over others.
+  local fn at(x: float, y: float) -> TouchFrame?
+    local frames = self.frames()
+    for i = #frames, 1, -1 do
+      if frames[i]!.contains(x, y) then
+        return frames[i]
+      end
+    end
+    return nil
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local bag = el.data.scratch
+    local w, h, left, top = PadCanvas.screen()
+    local sx = x + left
+    local sy = y + top
+    match event.kind
+      case PointerKind.Down then
+        if not inside or not event.isPrimary() then
+          return inside
+        end
+        local f = self.at(sx, sy)
+        bag.held = f != nil
+        bag.moving = false
+        TouchKeyEditor.index = 0
+        if f != nil then
+          TouchKeyEditor.index = f!.index
+          bag.fromX = sx
+          bag.fromY = sy
+          bag.offX = f!.left + f!.width / 2.0 - sx
+          bag.offY = f!.top + f!.height / 2.0 - sy
+        end
+        el.markNeedsPaint()
+        return true
+      case PointerKind.Move then
+        if not ((bag.held as boolean?) ?? false) then
+          return inside
+        end
+        local dx = sx - ((bag.fromX as float?) ?? sx)
+        local dy = sy - ((bag.fromY as float?) ?? sy)
+        if not ((bag.moving as boolean?) ?? false) and Math.sqrt(dx * dx + dy * dy) < PadCanvas.slack then
+          return true
+        end
+        bag.moving = true
+        local key: TouchKey? = self.page.keys[TouchKeyEditor.index]
+        if key != nil then
+          local side = key!.size * Math.min(w, h)
+          local wide = side
+          if not key!.round then
+            wide = side * Math.max(key!.width, 0.5)
+          end
+          -- All of it stays on the screen.
+          local cx = Math.clamp(sx + ((bag.offX as float?) ?? 0.0), wide / 2.0, Math.max(w - wide / 2.0, wide / 2.0))
+          local cy = Math.clamp(sy + ((bag.offY as float?) ?? 0.0), side / 2.0, Math.max(h - side / 2.0, side / 2.0))
+          key!.put(h > w, cx / w, cy / h)
+        end
+        el.markNeedsPaint()
+        return true
+      case PointerKind.Up then
+        if not ((bag.held as boolean?) ?? false) then
+          return inside
+        end
+        bag.held = false
+        if not ((bag.moving as boolean?) ?? false) then
+          PadEditor.card = true
+          PadEditor.onChange()
+        end
+        bag.moving = false
+        el.markNeedsPaint()
+        return true
+      case _ then return inside
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local bag = el.data.scratch
+    local w, h, left, top = PadCanvas.screen()
+    local ox = x - left
+    local oy = y - top
+    Graphics.setColor(0.11, 0.14, 0.20, 1.0)
+    Graphics.rectangle("fill", ox, oy, w, h)
+    if (bag.moving as boolean?) ?? false then
+      local a = SystemLook.accent
+      for cx in {ox, ox + w} do
+        Graphics.setColor(a.r, a.g, a.b, 0.16)
+        Graphics.circle("fill", cx, oy + h * PadCanvas.grip, PadCanvas.reach)
+        Graphics.setColor(a.r, a.g, a.b, 0.5)
+        Graphics.setLineWidth(1.5)
+        Graphics.circle("line", cx, oy + h * PadCanvas.grip, PadCanvas.reach)
+      end
+    end
+    TouchPreview.pad(self.layout, self.frames(), ox, oy, 1.0, TouchKeyEditor.index)
+  end
+end

@@ -28,6 +28,7 @@ from theme import Style
 from views import BackLink, Field, Group, PaneTitle, Row, RowButton, Said, SliderControl
 from TouchKeyEditor import TouchKeyEditor
 from TouchPreview import TouchPreview
+from PadEditor import PadEditor
 
 export class TouchKeyboardPane extends View
   -- The way back to the Keyboard pane; none where this is the pane (a
@@ -256,6 +257,10 @@ export class TouchKeyboardPane extends View
       TouchKeyboardPane.backRow("Touch Keyboard", close),
       PaneTitle(layout.name),
       TouchPreview(layout, page, TouchKeyEditor.row, TouchKeyEditor.index, fn(row: integer, index: integer)
+        if layout.pad() then
+          PadEditor.start()
+          return
+        end
         TouchKeyEditor.row = row
         TouchKeyEditor.index = index
         again()
@@ -270,6 +275,9 @@ export class TouchKeyboardPane extends View
       end, wide: 180.0)),
     }
     if layout.pad() then
+      Table.insert(layoutRows, Row("Buttons", RowButton("Arrange", fn()
+        PadEditor.start()
+      end)))
       Table.insert(layoutRows, Row("Opacity", SliderControl(layout.opacity * 100.0, 10.0, 100.0, 5.0, "%", fn(v: float)
         layout.opacity = v / 100.0
         again()
@@ -322,24 +330,15 @@ export class TouchKeyboardPane extends View
     Table.insert(items, Group("Layout", layoutRows))
 
     -- The key chosen.
-    local key = TouchKeyboardPane.chosen()
-    if key != nil then
-      Table.insert(items, Group("Key", TouchKeyEditor.rows(layout, page, key!, again)))
-    elseif layout.pad() then
-      Table.insert(items, Said.note("Tap a button in the preview to change it."))
-    else
-      Table.insert(items, Said.note("Tap a key in the preview to change it."))
-    end
     if layout.pad() then
-      Table.insert(items, Row("", RowButton("Add Button", fn()
-        local made = TouchKey("B", "key:x")
-        made.x = 0.5
-        made.y = 0.5
-        made.size = 0.12
-        Table.insert(page.keys, made)
-        TouchKeyEditor.index = #page.keys
-        again()
-      end)))
+      Table.insert(items, Said.note("Arrange moves, adds and deletes buttons on the whole screen. Upright and sideways have their own places."))
+    else
+      local key = TouchKeyboardPane.chosen()
+      if key != nil then
+        Table.insert(items, Group("Key", TouchKeyEditor.rows(layout, page, key!, again)))
+      else
+        Table.insert(items, Said.note("Tap a key in the preview to change it."))
+      end
     end
 
     -- Kept, as it was, or taken away.

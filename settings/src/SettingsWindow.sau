@@ -25,7 +25,7 @@ from panes import WindowsPane
 from panes import DateTimePane, DisplaysPane, GeneralPane, NetworkPane
 from panes import BluetoothPane, ControllersPane, PasswordPane, SoundPane, TrackpadPane
 from panes import BatteryPane, NotificationsPane, ProgramUpdatesPane, RegionPane, UpdatePane
-from panes import WifiPane, LinuxAppsPane
+from panes import WifiPane, LinuxAppsPane, PadEditor
 from "wmapi" import SystemLook
 from SettingsMenus import SettingsMenus
 
@@ -162,6 +162,7 @@ export class SettingsWindow extends View
       end
     end
     BackLink.onInside = refresh
+    PadEditor.onChange = refresh
 
     SettingsMenus.give(groups, open, openPane)
     -- Before the first tick has measured it, from the window: laid out
@@ -260,9 +261,13 @@ export class SettingsWindow extends View
         listing.set(true)
       end, background: SystemLook.window, key: "stack")
     end
+    -- A game pad's buttons arranged stand over all of the window.
     return Theme(
       data: Style.theme(SystemLook.accent),
-      child: layout.background(SystemLook.window)
+      child: ZStack(children: {
+        Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: layout, key: "window"),
+        Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: PadEditor(key: "pad"), key: "pad"),
+      }).background(SystemLook.window)
     )
   end
 
