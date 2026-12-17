@@ -214,6 +214,22 @@ describe "Dragging files out" do
     t.close()
   end
 
+  test "opens on the icons, with the list a key away" do
+    local t = opened()
+    expect(Shown.browser!.layout).toBe("icons")
+    t.press("ctrl+2")
+    expect(Shown.browser!.layout).toBe("list")
+    t.close()
+  end
+
+  test "dragged from the list too" do
+    local t = opened()
+    t.press("ctrl+2")
+    t.drag("notes.txt", 120.0, 40.0, AccessRole.ListItem)
+    expect(Shown.wm!.dragged).toEqual({here("notes.txt")})
+    t.close()
+  end
+
   test "dragged from the icons too" do
     local t = opened()
     t.press("ctrl+1")

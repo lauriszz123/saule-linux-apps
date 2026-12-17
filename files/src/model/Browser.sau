@@ -28,7 +28,7 @@ export class Browser extends Picking
   by: SortBy
   ascending: boolean
   hidden: boolean
-  -- "list" or "icons".
+  -- "icons", as a window opens, or "list".
   layout: string
   -- What is typed in the search field: only names holding it are shown.
   query: string
@@ -97,7 +97,7 @@ export class Browser extends Picking
     self.by = SortBy.Name
     self.ascending = true
     self.hidden = false
-    self.layout = "list"
+    self.layout = "icons"
     self.query = ""
     self.renaming = ""
     self.typed = ""

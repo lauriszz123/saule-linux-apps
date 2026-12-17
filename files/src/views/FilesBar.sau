@@ -88,8 +88,8 @@ export class FilesBar extends View
     end, on: browser.selecting, enabled: #browser.entries > 0 or browser.selecting, size: Look.buttonSize)
 
     local layout = Segmented(
-      {"list", "icons"},
-      {"List", "Icons"},
+      {"icons", "list"},
+      {"Icons", "List"},
       browser.layout,
       fn(chosen: string)
         browser.layout = chosen
