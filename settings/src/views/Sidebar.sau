@@ -82,7 +82,10 @@ export class Sidebar extends View
       case Pane.Sound then machine.soundCard
       case Pane.Battery then machine.battery
       case Pane.Password then machine.managed and machine.kept
-      case Pane.Keyboard then not known or machine.has("keyboard")
+      -- A touchscreen's keyboard is a keyboard: its layouts, and the
+      -- pads games are played with.
+      case Pane.Keyboard then
+        not known or machine.has("keyboard") or machine.has("touchscreen")
       case Pane.Mouse then
         not known or machine.has("mouse") or machine.has("tablet")
       case Pane.Trackpad then machine.has("touchpad")

@@ -1,4 +1,4 @@
-from "wmapi" import MachineInfo
+from "wmapi" import InputDevice, MachineInfo
 from model import Pane
 from views import Sidebar
 from SettingsWindow import SettingsWindow
@@ -18,6 +18,17 @@ describe "The sidebar" do
     expect(Sidebar.has(Pane.Network, machine)).toBeTrue()
     expect(Sidebar.has(Pane.Battery, machine)).toBeTrue()
     expect(Sidebar.has(Pane.Update, machine)).toBeTrue()
+  end
+
+  -- The touch keyboard's layouts and the pads for games are there.
+  test "has Keyboard on a touchscreen with no keyboard" do
+    local machine = MachineInfo()
+    local screen = InputDevice()
+    screen.kind = "touchscreen"
+    machine.devices = {screen}
+    expect(Sidebar.has(Pane.Keyboard, machine)).toBeTrue()
+    screen.kind = "mouse"
+    expect(Sidebar.has(Pane.Keyboard, machine)).toBeFalse()
   end
 
   test "leaves out a group with nothing in it" do
