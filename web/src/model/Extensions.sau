@@ -19,7 +19,9 @@ export class Extensions
   -- before is made again. 2: a page opened, or a window it opens, is no
   -- longer blocked by a rule that does not say so. 3: a site a list lets
   -- alone (`$generichide`, `#@#`) has nothing hidden that others have.
-  static rulesMade: integer = 3
+  -- 4: a rule for any address on the sites it names (`*$script,3p,
+  -- domain=…`), and the sites it lets alone (`denyallow`).
+  static rulesMade: integer = 4
 
   list: table<Extension> = {}
   -- The engine has started: what is added from now goes on the pages.
