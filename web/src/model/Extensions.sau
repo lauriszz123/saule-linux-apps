@@ -20,8 +20,9 @@ export class Extensions
   -- longer blocked by a rule that does not say so. 3: a site a list lets
   -- alone (`$generichide`, `#@#`) has nothing hidden that others have.
   -- 4: a rule for any address on the sites it names (`*$script,3p,
-  -- domain=…`), and the sites it lets alone (`denyallow`).
-  static rulesMade: integer = 4
+  -- domain=…`), and the sites it lets alone (`denyallow`). 5: its
+  -- scriptlets (`##+js`), run by the engine on the sites they name.
+  static rulesMade: integer = 5
 
   list: table<Extension> = {}
   -- The engine has started: what is added from now goes on the pages.
@@ -407,6 +408,10 @@ export class Extensions
       if mark != nil then
         mark!.write(tostring(Extensions.rulesMade) .. "\n")
         mark!.close()
+      end
+      -- The marks of the rules made before, no longer read.
+      for made = 1, Extensions.rulesMade - 1 do
+        Os.remove(extension.file(Extensions.folder()) .. ".made-" .. tostring(made))
       end
     end
     self.moved = true
