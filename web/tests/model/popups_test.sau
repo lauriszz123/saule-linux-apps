@@ -1,0 +1,48 @@
+import webengine
+from model import PopUps, Tab
+
+-- Windows a page opens (saule-linux-apps#43): a link's opens, a
+-- script's to another site is held back and offered on its page, one a
+-- blocker's pop-up rules name never opens.
+
+describe "Pop-ups" do
+  test "a link that opens a new window opens, wherever it goes" do
+    local tab = Tab("https://news.example/story")
+    expect(PopUps.opens(tab, "https://elsewhere.example/", "link")).toBeTrue()
+    expect(PopUps.offered(tab)).toBe("")
+  end
+
+  test "a script's window to the same site opens" do
+    local tab = Tab("https://www.shop.example/basket")
+    expect(PopUps.opens(tab, "https://pay.shop.example/card", "script")).toBeTrue()
+  end
+
+  test "a script's window to another site is held back and offered on its page" do
+    local tab = Tab("https://files.example/get/1")
+    expect(PopUps.opens(tab, "https://casino.example/?c=9", "script")).toBeFalse()
+    expect(PopUps.offered(tab)).toBe("https://casino.example/?c=9")
+    -- Gone from another page.
+    tab.address = "https://files.example/get/2"
+    expect(PopUps.offered(tab)).toBe("")
+    tab.address = "https://files.example/get/1"
+    expect(PopUps.take(tab)).toBe("https://casino.example/?c=9")
+    expect(PopUps.offered(tab)).toBe("")
+  end
+
+  test "a window a blocker's pop-up rules name never opens, nor is offered" do
+    local list = Fake.home() .. "/ads.txt"
+    local file = Io.open(list, IoMode.Write)!
+    file.write("||popads.example^$popup\n$popup,third-party,domain=files.example\n")
+    file.close()
+    Web.popupRules("ads", list)
+    local tab = Tab("https://news.example/")
+    expect(PopUps.opens(tab, "https://popads.example/go", "link")).toBeFalse()
+    expect(PopUps.offered(tab)).toBe("")
+    local host = Tab("https://files.example/get/1")
+    expect(PopUps.opens(host, "https://anything.example/", "script")).toBeFalse()
+    expect(PopUps.offered(host)).toBe("")
+    -- The blocker off: the link's window opens again.
+    Web.popupRulesOff("ads")
+    expect(PopUps.opens(tab, "https://popads.example/go", "link")).toBeTrue()
+  end
+end

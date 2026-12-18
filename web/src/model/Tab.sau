@@ -44,6 +44,10 @@ export class Tab
   -- Where the pointer was last said to the page to be.
   pointerX: float
   pointerY: float
+  -- A pop-up window its page asked for, held back (`PopUps`), and the
+  -- address of the page it was held on: offered while that page is shown.
+  popup: string = ""
+  popupOn: string = ""
 
   static local made: integer = 0
 

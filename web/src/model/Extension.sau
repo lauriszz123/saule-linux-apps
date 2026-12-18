@@ -15,7 +15,8 @@ export class Extension
   name: string
   -- "blocker", "script" or "style".
   kind: string
-  -- Where it is fetched from, and again to update it.
+  -- Where it is fetched from, and again to update it: for a blocker,
+  -- the addresses of the lists it is made of, a space between each.
   address: string
   about: string
   on: boolean
@@ -42,15 +43,37 @@ export class Extension
   -- Web's content blockers, which are not there until added.
   static fn catalogue() -> table<Extension>
     return {
-      Extension("ads", "Ad Blocker", "blocker", "https://easylist.to/easylist/easylist.txt",
-        about: "Blocks ads on webpages. EasyList."),
-      Extension("trackers", "Tracker Blocker", "blocker", "https://easylist.to/easylist/easyprivacy.txt",
-        about: "Blocks scripts that follow you across websites. EasyPrivacy."),
+      Extension("ads", "Ad Blocker", "blocker", "https://easylist.to/easylist/easylist.txt "
+        .. Extension.ublock("filters badware quick-fixes unbreak"),
+        about: "Blocks ads and pop-ups on webpages. EasyList and uBlock Origin filters."),
+      Extension("trackers", "Tracker Blocker", "blocker", "https://easylist.to/easylist/easyprivacy.txt "
+        .. Extension.ublock("privacy"),
+        about: "Blocks scripts that follow you across websites. EasyPrivacy and uBlock Origin Privacy."),
       Extension("cookies", "Cookie Notices", "blocker", "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
         about: "Hides cookie consent notices. Fanboy's Cookie Monster List."),
       Extension("annoyances", "Annoyances", "blocker", "https://secure.fanboy.co.nz/fanboy-annoyance.txt",
         about: "Hides pop-ups, newsletter prompts and social media buttons. Fanboy's Annoyance List."),
     }
+  end
+
+  -- uBlock Origin's lists of `names`: the addresses of each.
+  static fn ublock(names: string) -> string
+    local out: table<string> = {}
+    for name in String.split(names, " ") do
+      Table.insert(out, "https://ublockorigin.github.io/uAssets/filters/" .. name .. ".txt")
+    end
+    return String.join(" ", out)
+  end
+
+  -- The addresses it is fetched from, in order.
+  fn addresses() -> table<string>
+    local out: table<string> = {}
+    for address in String.split(self.address, " ") do
+      if address != "" then
+        Table.insert(out, address)
+      end
+    end
+    return out
   end
 
   -- Where user scripts and styles are found.

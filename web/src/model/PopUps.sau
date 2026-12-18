@@ -1,0 +1,45 @@
+-- Windows a page opens, as Safari's "Block and Notify" lets them: a link
+-- clicked that opens in a new window opens as a tab; one a page's script
+-- opens (`window.open`) to another site is held back, the address field
+-- offering it while that page is shown. Ad pop-ups are a script's, on
+-- any click on the page, through ad domains that change by the day.
+--
+-- One a content blocker's pop-up rules name (`$popup`, `Web.blocksPopup`)
+-- never opens, nor is offered: uBlock Origin's lists so name file hosts,
+-- every pop-up of theirs to another site an ad.
+
+import webengine
+from Tab import Tab
+
+export class PopUps
+  -- Whether the window at `address` that `tab`'s page asked for opens
+  -- now; `how` is how it was asked for ("link" or "script"). One held
+  -- back is kept on the tab (`offered`).
+  static fn opens(tab: Tab, address: string, how: string) -> boolean
+    if address == "" or Web.blocksPopup(address, tab.address) then
+      return false
+    end
+    if how != "script" or Web.sameSite(address, tab.address) then
+      return true
+    end
+    tab.popup = address
+    tab.popupOn = tab.address
+    return false
+  end
+
+  -- The pop-up held back on the page `tab` shows, or "".
+  static fn offered(tab: Tab) -> string
+    if tab.popup != "" and tab.popupOn == tab.address then
+      return tab.popup
+    end
+    return ""
+  end
+
+  -- The pop-up held back on `tab`, taken to be opened: "" for none.
+  static fn take(tab: Tab) -> string
+    local address = PopUps.offered(tab)
+    tab.popup = ""
+    tab.popupOn = ""
+    return address
+  end
+end

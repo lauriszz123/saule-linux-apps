@@ -6,6 +6,7 @@ export from Kept import *
 export from History import *
 export from Favorites import *
 export from Tab import *
+export from PopUps import *
 export from FileDownload import *
 export from Engine import *
 export from PageAsks import *

@@ -19,6 +19,7 @@ from NowPlaying import NowPlaying
 from PageAsks import PageChoices, PageQuestion
 from PageFiles import PageFiles
 from Pointers import Pointers
+from PopUps import PopUps
 from Extension import Extension
 from Extensions import Extensions
 from "wmapi" import WmApp
@@ -477,9 +478,11 @@ export class Browser
         self.history.visited(tab.address, tab.title)
         self.saveSession()
       case "open" then
-        local address = parts[2] ?? ""
-        if address != "" then
-          self.openTab(address, false)
+        local first = PopUps.offered(tab) == ""
+        if PopUps.opens(tab, parts[2] ?? "", parts[3] ?? "link") then
+          self.openTab(parts[2]!, false)
+        elseif first and PopUps.offered(tab) != "" then
+          self.say("Pop-up Window Blocked")
         end
       case "close" then
         self.closeTab(self.indexOf(tab))
@@ -539,13 +542,7 @@ export class Browser
 
   -- Those that are over taken off the list; those going or paused stay.
   fn clearDownloads() -> nil
-    local going: table<FileDownload> = {}
-    for download in self.downloads do
-      if download.open() then
-        Table.insert(going, download)
-      end
-    end
-    self.downloads = going
+    self.downloads = FileDownload.going(self.downloads)
     self.keepDownloads()
     self.touch()
   end

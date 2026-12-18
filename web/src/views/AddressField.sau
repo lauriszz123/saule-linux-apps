@@ -1,6 +1,6 @@
 -- The address field at the middle of the bar, as Safari's on an iPad:
 --
---   ( aA     🔒 en.wikipedia.org      ↻ )
+--   ( aA     🔒 en.wikipedia.org    ⧉ ↻ )   ⧉: a pop-up held back
 --   ═══════════════                         ← how far the page loaded
 --
 -- The site alone while it is looked at; tapped, the whole address (or
@@ -8,7 +8,7 @@
 
 from shine import Graphics
 from uikit import *
-from model import Address, Browser
+from model import Address, Browser, PopUps
 from Look import Look
 from Glyph import Glyph
 from Spot import Spot
@@ -100,7 +100,11 @@ export class AddressField extends View
     end
     -- Cut short, with an ellipsis, to the room between "aA" and the
     -- reload button (and the lock): a tablet upright has a narrow field.
+    local popup = PopUps.offered(tab)
     local room = self.width - 2.0 * Look.button - 8.0
+    if popup != "" then
+      room -= Look.button
+    end
     if secure then
       room -= Look.textSize + 5.0
     end
@@ -137,9 +141,18 @@ export class AddressField extends View
       onTap: self.onMenu
     ).accessibility(role: AccessRole.Button, label: "Page Menu")
 
+    -- A pop-up window held back (`PopUps`), as Safari's field shows one:
+    -- tapped, it opens in a new tab.
+    local opener = Glyph(Icons.openInNew, fn()
+      browser.openTab(PopUps.take(tab), false)
+    end, size: Look.glyph - 4.0, colour: Look.accent, label: "Open Blocked Pop-up Window")
+
     local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
       show(menu)
       middleTap.expanded()
+      if popup != "" then
+        show(opener.frame(width: Look.button, height: Look.fieldHeight))
+      end
       show(reload.frame(width: Look.button, height: Look.fieldHeight))
     end
 

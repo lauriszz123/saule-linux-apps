@@ -126,6 +126,58 @@ describe "Extensions" do
     Extensions.pkg = was
   end
 
+  test "a blocker of several lists, and of the lists they take in, is them all in order" do
+    local home = Fake.home()
+    local was = Extensions.pkg
+    Extensions.pkg = home .. "/pkg"
+    -- A fake pkg that gives each address's own lines; the first list
+    -- takes in one beside it, as uBlock Origin's filters.txt does.
+    local fake = Io.open(Extensions.pkg, IoMode.Write)!
+    fake.write("#!/bin/sh\ncase \"$2\" in\n"
+      .. "  */one.txt) printf '! one\\n!#include more.txt\\n||one.example^\\n' > \"$3\" ;;\n"
+      .. "  */more.txt) printf '||more.example^\\n' > \"$3\" ;;\n"
+      .. "  */two.txt) printf '||two.example^$popup\\n' > \"$3\" ;;\n"
+      .. "  *) exit 1 ;;\nesac\n")
+    fake.close()
+    Os.execute("chmod +x " .. Extensions.pkg)
+    local extensions = Extensions()
+    extensions.list = {}
+    extensions.add(Extension("both", "Both", "blocker", "https://lists.example/one.txt https://other.example/two.txt"))
+    local extension = extensions.find("both")!
+    local turns = 0
+    while extension.state == "downloading" and turns < 500 do
+      Os.sleep(0.01)
+      extensions.turn()
+      turns += 1
+    end
+    expect(extension.state).toBe("")
+    expect(Extensions.read(extension.file(Extensions.folder())))
+      .toBe("! one\n!#include more.txt\n||one.example^\n\n||more.example^\n\n||two.example^$popup\n")
+    Extensions.pkg = was
+  end
+
+  test "a list takes in only lists beside it" do
+    local at = "https://lists.example/filters/one.txt"
+    local found = Extensions.includes("!#include a.txt\n!#include ../b.txt\n!#include https://x.example/c.txt\n!#include  d.txt \n", at)
+    expect(#found).toBe(2)
+    expect(found[1]).toBe("https://lists.example/filters/a.txt")
+    expect(found[2]).toBe("https://lists.example/filters/d.txt")
+  end
+
+  test "a blocker added from an older catalogue is fetched again from today's lists" do
+    Fake.home()
+    Os.mkdir(Kept.folder(), true)
+    local old = Extension("ads", "Ad Blocker", "blocker", "https://easylist.to/easylist/easylist.txt")
+    old.fetched = Os.time()
+    Kept.write(Extensions.kept, {old.row()})
+    local ads = Extensions().find("ads")!
+    expect(ads.address).toBe(Extension.catalogue()[1].address)
+    expect(#ads.addresses()).toBe(5)
+    expect(ads.fetched).toBe(0)
+    -- And so kept: not fetched again at each start.
+    expect(Extensions().find("ads")!.address).toBe(Extension.catalogue()[1].address)
+  end
+
   test "a list of extensions kept under the folder's name is moved beside it" do
     Fake.home()
     Os.mkdir(Kept.folder(), true)
