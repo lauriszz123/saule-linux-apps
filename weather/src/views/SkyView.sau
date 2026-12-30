@@ -46,7 +46,16 @@ export class SkyView extends View
         SkyView.still(colours, x, y, width, height)
       end
     end
-    return Canvas(painter: paint, child: self.child, clip: true)
+    if SkyView.moving() or SkyShader.chip() then
+      return Canvas(painter: paint, child: self.child, clip: true)
+    end
+    -- Drawn by the processor, a gradient over the window is by far the
+    -- most of a frame as the page is scrolled: worked out once, and kept
+    -- as a picture.
+    return ZStack(children: {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: LazyView(child: Canvas(painter: paint, clip: true))),
+      self.child,
+    })
   end
 
   -- The gradient alone, its corners rounded by `radius`.

@@ -8,6 +8,8 @@ from WeatherLook import SkyColours
 export class SkyShader
   -- The shader, once asked for, and the white pixel it is drawn over.
   static local tried: boolean = false
+  static local asked: boolean = false
+  static local drawnByChip: boolean = false
   static local shader: Shader? = nil
   static local blank: Canvas? = nil
 
@@ -31,6 +33,16 @@ export class SkyShader
     Graphics.setShader(shader)
     Graphics.draw(SkyShader.blank!, x, y, 0.0, width, height)
     Graphics.setShader()
+  end
+
+  -- Whether a graphics chip draws, asked of Shine once: only one takes a
+  -- shader, and this one is nothing to compile.
+  static fn chip() -> boolean
+    if not SkyShader.asked then
+      SkyShader.asked = true
+      SkyShader.drawnByChip = Graphics.newShader("vec4 effect(vec4 colour, sampler2D image, vec2 uv, vec2 pixel) { return colour; }") != nil
+    end
+    return SkyShader.drawnByChip
   end
 
   -- Whether the shader is to be had: asked of Shine once.
