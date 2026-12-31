@@ -58,8 +58,8 @@ export class LoginAppRow extends View
   end
 
   fn body(context: BuildContext) -> View
-    local remove = GestureArea(
-      child: Icon(Icons.remove, size: 16.0, color: SystemLook.dimText).padding(4.0),
+    local remove = Pressable(
+      Icon(Icons.remove, size: 16.0, color: SystemLook.dimText).padding(4.0),
       onTap: self.onRemove
     ).accessibility(role: AccessRole.Button, label: "Remove " .. self.name)
     return HStack(alignment: StackAlignment.Center, spacing: 10.0) do
@@ -179,9 +179,11 @@ class AppPick extends View
       AppTile(self.name, size: 22.0)
       Text(self.name).font(13.0).foregroundStyle(ink).lineLimit(1).expanded()
     end
-    return GestureArea(
-      child: row.padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)).background(fill, 6.0),
+    return Pressable(
+      row.padding(insets: EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0)).background(fill, 6.0),
       onTap: self.onTap,
+      shrink: 1.0,
+      radius: 6.0,
       onHover: fn(inside: boolean)
         data.hovered = inside
         context.markNeedsBuild()

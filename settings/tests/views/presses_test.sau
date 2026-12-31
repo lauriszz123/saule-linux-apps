@@ -1,0 +1,105 @@
+from shine import Headless
+from uikit import *
+from "wmapi" import FakeWm, WifiNetwork
+from model import SystemSettings
+from panes import DateTimePane, TouchKeyboardPane, WifiPane
+from views import BackLink, LoginAppRow
+from SettingsWindow import SettingsWindow
+from support.Service import laptop, service
+
+-- What is pressed in the panes' lists shows it, while it is held and
+-- however short the press.
+
+-- The colours across the window, one every few points.
+fn seen(t: Tester) -> table<integer>
+  local all: table<integer> = {}
+  for y = 2, 58, 4 do
+    for x = 2, 398, 4 do
+      Table.insert(all, t.pixel(x as float, y as float))
+    end
+  end
+  return all
+end
+
+-- How many of them change as `view` is held at (`x`, `y`), having had the
+-- pointer over it for a while.
+fn changed(view: View, x: float, y: float) -> integer
+  local t = Tester(view.frame(width: 400.0, height: 44.0), width: 400, height: 60)
+  t.settle()
+  Headless.moveMouse(x, y)
+  t.wait(0.5)
+  local rest = seen(t)
+  Headless.pressMouse(1)
+  t.wait(0.2)
+  local held = seen(t)
+  Headless.releaseMouse(1)
+  t.wait(0.5)
+  t.close()
+  local count = 0
+  for i = 1, #rest do
+    if rest[i] != held[i] then
+      count += 1
+    end
+  end
+  return count
+end
+
+describe "Pressed, in Settings" do
+  local nothing = fn()
+    local _ = 0
+  end
+
+  before do
+    MotionPrefs.reduced = false
+  end
+
+  test "a network, a city and a keyboard layout light up along the row" do
+    local network = WifiNetwork()
+    network.name = "Home"
+    expect(changed(WifiPane.row(network, false, nothing), 200.0, 22.0) > 400).toBeTrue()
+    expect(changed(DateTimePane.row("Vilnius", "Europe", nothing), 200.0, 22.0) > 400).toBeTrue()
+    expect(changed(TouchKeyboardPane.layoutRow("Gaming", "2 pages", Text("On"), nothing), 200.0, 22.0) > 400).toBeTrue()
+  end
+
+  test "the way back and taking an app off answer too" do
+    expect(changed(BackLink("Settings", nothing), 20.0, 22.0) > 0).toBeTrue()
+    expect(changed(LoginAppRow("Files", nothing), 374.0, 22.0) > 0).toBeTrue()
+  end
+end
+
+describe "An app chosen to open at login" do
+  before do
+    MotionPrefs.reduced = false
+    FakeWm.install()
+  end
+
+  test "comes in where it is added, those there before staying as they are" do
+    local settings = SystemSettings(service(laptop()))
+    settings.options.loginApps = "Clock"
+    local t = Tester(SettingsWindow(settings, first: SettingsWindow.place("General")), width: 1000, height: 900)
+    t.settle()
+    t.tap("Add App")
+    t.tap("Calculator")
+    t.tap("Add", settles: false)
+    -- The two rows end in the same button: unlike while one is still on
+    -- its way in, alike once it is there.
+    local unlike = fn() -> integer
+      local x, y = t.middle("Remove Clock")
+      local _, below = t.middle("Remove Calculator")
+      local count = 0
+      for dx = -8, 8 do
+        for dy = -8, 8 do
+          if t.pixel(x + (dx as float), y + (dy as float)) != t.pixel(x + (dx as float), below + (dy as float)) then
+            count += 1
+          end
+        end
+      end
+      return count
+    end
+    t.pump(2)
+    expect(unlike() > 0).toBeTrue()
+    t.settle()
+    expect(unlike()).toBe(0)
+    t.close()
+  end
+end

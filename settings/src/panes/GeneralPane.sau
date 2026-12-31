@@ -115,8 +115,15 @@ export class GeneralPane extends View
       changed()
     end
 
+    -- An app added while the pane is open comes in; those there as it
+    -- opens are simply there.
+    local seen = context.data().scratch
+    local shown = seen.loginApps as table<string, boolean>?
+    local now: table<string, boolean> = {}
+
     local rows: table<View> = {}
     for name in chosen do
+      now[name] = shown == nil or shown![name] == true
       local remove = fn()
         local left: table<string> = {}
         for other in chosen do
@@ -126,20 +133,24 @@ export class GeneralPane extends View
         end
         keep(left)
       end
-      Table.insert(rows, Appear(LoginAppRow(name, remove, key: "app " .. name), id: name, key: "in " .. name))
+      Table.insert(rows, Appear(LoginAppRow(name, remove, key: "app " .. name), id: name, arrives: now[name] != true, key: "in " .. name))
+      now[name] = true
     end
+    seen.loginApps = now
     if #rows == 0 then
       Table.insert(rows, Row("No apps", Said("")))
     end
-    local add = GestureArea(
-      child: HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+    local add = Pressable(
+      HStack(alignment: StackAlignment.Center, spacing: 6.0) do
         Icon(Icons.add, size: 14.0, color: SystemLook.accent)
         Text("Add App…").font(13.0).foregroundStyle(SystemLook.accent)
         Spacer()
       end.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0)),
       onTap: fn()
         adding.set(1)
-      end
+      end,
+      shrink: 1.0,
+      radius: Radius.md()
     ).accessibility(role: AccessRole.Button, label: "Add App")
     Table.insert(rows, add)
 

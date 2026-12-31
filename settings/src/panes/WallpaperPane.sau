@@ -73,6 +73,6 @@ export class WallpaperPane extends View
     end
     -- Room round the picture for the ring that marks the chosen one.
     local ring = EdgeInsets.all(3.0)
-    return GestureArea(child: shown.padding(insets: ring), onTap: pick)
+    return Pressable(shown.padding(insets: ring), onTap: pick)
   end
 end

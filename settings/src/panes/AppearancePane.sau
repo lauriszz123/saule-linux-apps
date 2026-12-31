@@ -55,7 +55,7 @@ export class AppearancePane extends View
         changed()
       end
       local sized = swatch.frame(width: AppearancePane.swatch(), height: AppearancePane.swatch())
-      Table.insert(swatches, GestureArea(child: sized, onTap: pick))
+      Table.insert(swatches, Pressable(sized, onTap: pick))
     end
     -- The wheel opens the colour panel, as a Mac's colour well does: a
     -- colour chosen there is the accent.

@@ -186,8 +186,8 @@ export class SystemUpdateCard extends View
       words = "Show Less"
     end
     local room = EdgeInsets.only(top: 2.0, right: 12.0, bottom: Touch.pick(2.0, 12.0))
-    return GestureArea(
-      child: Text(words).role(TextRole.Body).foregroundStyle(SystemLook.link).padding(insets: room),
+    return Pressable(
+      Text(words).role(TextRole.Body).foregroundStyle(SystemLook.link).padding(insets: room),
       onTap: self.onShowMore
     ).accessibility(role: AccessRole.Button, label: words)
   end

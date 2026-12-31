@@ -180,7 +180,7 @@ export class WifiPane extends View
       said.foregroundStyle(SystemLook.dimText)
     end
     local inset = EdgeInsets.symmetric(horizontal: 14.0, vertical: 11.0)
-    return GestureArea(child: row.padding(insets: inset), onTap: choose)
+    return Pressable(row.padding(insets: inset), onTap: choose, shrink: 1.0, radius: Radius.md())
   end
 
   static fn strength(signal: integer) -> string

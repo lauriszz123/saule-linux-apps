@@ -40,7 +40,7 @@ export class BackLink extends View
       Text(self.to).role(TextRole.Body).foregroundStyle(SystemLook.dimText)
     end
     -- A link: the pointing hand over it.
-    local link = GestureArea(child: label.padding(insets: inset), onTap: self.go)
+    local link = Pressable(label.padding(insets: inset), onTap: self.go)
       .cursor("pointer")
       .accessibility(role: AccessRole.Button, label: "Back to " .. self.to)
     local row = HStack(alignment: StackAlignment.Center) do

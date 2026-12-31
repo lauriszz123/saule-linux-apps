@@ -66,6 +66,6 @@ export class ShortcutField extends View
     local inset = EdgeInsets.symmetric(horizontal: 8.0)
     local field = line.padding(insets: inset).frame(height: 26.0)
     local shown = field.background(fill, radius: SystemLook.corner(6.0), border: ring)
-    return GestureArea(child: shown, onTap: self.onPress)
+    return Pressable(shown, onTap: self.onPress, radius: SystemLook.corner(6.0))
   end
 end
