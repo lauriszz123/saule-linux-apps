@@ -12,6 +12,7 @@ from uikit import *
 from model import Browser, FileDownload
 from Look import Look
 from Glyph import Glyph
+from SwapIcon import Nudge
 from AddressField import AddressField
 from DownloadList import DownloadList
 from "wmapi" import SystemLook, WmApp
@@ -36,7 +37,7 @@ export class WebBar extends View
   -- come back as it closes.
   fn tick(el: Element, dt: float) -> nil
     local bag: table = el.data.scratch
-    local typing = motionOn(bag, "typing", self.browser.editing, 0.2, EasingTypes.OutCubic)
+    local typing = motionOn(bag, "typing", self.browser.editing, Durations.fast, Easings.enter)
     if typing.step(Math.min(dt, 0.05)) then
       Repaint.requestMarked()
     end
@@ -64,41 +65,54 @@ export class WebBar extends View
     local forward = Glyph(Icons.chevronRight, fn()
       browser.forward()
     end, enabled: canForward, size: Look.glyph + 6.0, label: "Forward")
-    local star = Glyph(Icons.starBorder, fn()
-      browser.favorites.add(tab.title, tab.address)
-      browser.say("Added to Favorites.")
-    end, enabled: not tab.blank(), label: "Add to Favorites")
+    -- An empty star grows into a full one as the page is made a favourite.
+    local sign = Icons.starBorder
+    local does = "Add to Favorites"
     if favourite then
-      star = Glyph(Icons.star, fn()
+      sign = Icons.star
+      does = "Remove from Favorites"
+    end
+    local star = Glyph(sign, fn()
+      if favourite then
         browser.favorites.remove(tab.address)
         browser.say("Removed from Favorites.")
-      end, label: "Remove from Favorites")
-    end
+      else
+        browser.favorites.add(tab.title, tab.address)
+        browser.say("Added to Favorites.")
+      end
+    end, enabled: favourite or not tab.blank(), label: does)
     local add = Glyph(Icons.add, fn()
       browser.newTab()
     end, label: "New Tab")
-    local tabs = Glyph(Icons.gridView, fn()
+    -- It hops as a tab is opened behind the one shown.
+    local tabs = Nudge(Glyph(Icons.gridView, fn()
       browser.stopEditing()
       browser.overview = true
       browser.touch()
-    end, label: "Show All Tabs")
+    end, label: "Show All Tabs"), WebBar.behind(bag, browser), far: -3.0)
 
     -- Safari's downloads button: there once anything is downloaded, a
     -- bar under its arrow filling as what is going comes in (moving to
     -- and fro where no size is known), the list under it when pressed.
+    -- The arrow hops as one is there.
     local downloads: View? = nil
     if #browser.downloads > 0 then
       local element = context.element()
       local width = self.width
-      local arrow = Glyph(Icons.arrowDownward, fn()
+      local arrow = Nudge(Glyph(Icons.arrowDownward, fn()
         DownloadList.present(context, browser, absoluteOf(element).dx + width - 8.0, absoluteOf(element).dy + Look.barHeight)
-      end, label: "Downloads")
-      local children: table<View> = {arrow}
+      end, label: "Downloads"), WebBar.done(browser))
       local done = FileDownload.progress(browser.downloads)
+      local bar: View = Frame()
+      local shows = "none"
       if done == nil or done! >= 0.0 then
-        Table.insert(children, Positioned(child: ProgressView(value: done, height: 3.0, color: Look.accent), left: 9.0, right: 9.0, bottom: 4.0, height: 3.0))
+        bar = ProgressView(value: done, height: 3.0, color: Look.accent)
+        shows = "bar"
       end
-      downloads = ZStack(alignment: Alignment.center(), children: children)
+      downloads = ZStack(alignment: Alignment.center(), children: {
+        arrow,
+        Positioned(child: Appear(bar, id: shows, rise: 0.0), left: 9.0, right: 9.0, bottom: 4.0, height: 3.0),
+      })
     end
 
     local fieldWidth = Look.barFieldWidth(self.width)
@@ -116,9 +130,7 @@ export class WebBar extends View
     end
     local right = HStack(alignment: StackAlignment.Center, spacing: 2.0) do
       Spacer()
-      if downloads != nil then
-        show(downloads!)
-      end
+      Presence(downloads, fade: true)
       show(star)
       show(add)
       show(tabs)
@@ -161,6 +173,30 @@ export class WebBar extends View
       return StripClaim(bar, Look.barHeight)
     end
     return bar
+  end
+
+  -- How many downloads are there now.
+  static fn done(browser: Browser) -> integer
+    local count = 0
+    for download in browser.downloads do
+      if download.state == "done" then
+        count += 1
+      end
+    end
+    return count
+  end
+
+  -- How many times a tab was opened behind the one shown: there is one
+  -- more, and the one shown is the same.
+  static fn behind(bag: table, browser: Browser) -> integer
+    local count = (bag.behind as integer?) ?? 0
+    if #browser.tabs > ((bag.tabs as integer?) ?? #browser.tabs) and bag.shown == browser.tab().id then
+      count += 1
+    end
+    bag.behind = count
+    bag.tabs = #browser.tabs
+    bag.shown = browser.tab().id
+    return count
   end
 
   -- The phone's foot: the field, then the buttons spread across a

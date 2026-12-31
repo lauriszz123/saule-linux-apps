@@ -6,38 +6,17 @@
 -- The page zooms down into its card as the grid comes, and a card
 -- tapped zooms up into the page (BrowserWindow's `zoom`): the card the
 -- picture is on its way to or from is left empty meanwhile (`lifted`).
--- A tab closed, the cards after it slide into their new places.
+-- A tab closed, the cards after it slide into their new places
+-- (`CardGrid`).
 
 from shine import Graphics
 from uikit import *
 from model import Browser, Tab
 from Look import Look
+from Glyph import Glyph, wordButton
+from CardGrid import CardGrid
 from PageView import PageView
 from "wmapi" import SystemLook
-
--- Where a card is drawn on its way to a new place in the grid.
-class CardPlace
-  fromX: float = 0.0
-  fromY: float = 0.0
-  toX: float = 0.0
-  toY: float = 0.0
-  since: float = -10.0
-
-  fn init(x: float, y: float)
-    self.fromX = x
-    self.fromY = y
-    self.toX = x
-    self.toY = y
-  end
-
-  -- How far from its place it is drawn now: quick at first, settling.
-  fn off(now: float) -> (float, float)
-    local t = Math.clamp((now - self.since) / TabOverview.slideTime, 0.0, 1.0)
-    local u = 1.0 - t
-    local left = u * u * u
-    return (self.fromX - self.toX) * left, (self.fromY - self.toY) * left
-  end
-end
 
 export class TabOverview extends View
   browser: Browser
@@ -49,11 +28,6 @@ export class TabOverview extends View
   -- Where each tab's picture was last drawn on the screen, by tab: what
   -- a card tapped zooms up from, wherever the grid was scrolled to.
   static seen: table<integer, table<float>> = {}
-
-  -- Each card's place in the grid, for the slide to a new one.
-  static places: table<integer, CardPlace> = {}
-  static slideTime: float = 0.3
-  static placesWidth: float = 0.0
 
   fn init(browser: Browser, width: float, key: string? = nil)
     self.super(key)
@@ -100,46 +74,21 @@ export class TabOverview extends View
     local width = Math.max(self.width, 300.0)
     local columns, gap, cardWidth, pictureHeight = TabOverview.grid(browser, width)
 
-    -- Cards in a grid of another width (the screen turned) are put
-    -- where they are, not slid there.
-    if width != TabOverview.placesWidth then
-      TabOverview.places = {}
-      TabOverview.placesWidth = width
-    end
-    local now = Os.clock()
     local cards: table<View> = {}
+    local names: table<string> = {}
     for i = 1, #browser.tabs do
-      local column = ((i - 1) % columns) as float
-      local row = Math.floor((i - 1) / columns) as float
-      local x = column * (cardWidth + gap)
-      local y = row * (TabOverview.headHeight + pictureHeight + gap)
-      Table.insert(cards, TabOverview.sliding(browser.tabs[i].id, x, y, now, TabOverview.card(browser, i, cardWidth, pictureHeight)))
+      Table.insert(cards, TabOverview.card(browser, browser.tabs[i], i == browser.current, cardWidth, pictureHeight))
+      Table.insert(names, "card:" .. browser.tabs[i].id)
     end
-    local rows: table<View> = {}
-    local i = 1
-    while i <= #cards do
-      local row: table<View> = {}
-      for j = i, Math.min(i + columns - 1, #cards) do
-        Table.insert(row, cards[j])
-      end
-      Table.insert(rows, HStack(alignment: StackAlignment.Leading, spacing: gap, children: row))
-      i += columns
-    end
-    local grid = VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, spacing: gap, children: rows)
+    local grid = CardGrid(cards, names, columns, cardWidth, TabOverview.headHeight + pictureHeight, gap)
 
-    local done = GestureArea(
-      child: Text("Done").font(Look.textSize + 2.0).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0)),
-      onTap: fn()
-        browser.overview = false
-        browser.touch()
-      end
-    ).accessibility(role: AccessRole.Button, label: "Done")
-    local add = GestureArea(
-      child: Icon(Icons.add, size: Look.glyph + 2.0, color: Look.accent).frame(width: Look.button, height: Look.button),
-      onTap: fn()
-        browser.newTab()
-      end
-    ).accessibility(role: AccessRole.Button, label: "New Tab")
+    local done = wordButton("Done", fn()
+      browser.overview = false
+      browser.touch()
+    end, size: Look.textSize + 2.0, inset: EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0))
+    local add = Glyph(Icons.add, fn()
+      browser.newTab()
+    end, size: Look.glyph + 2.0, label: "New Tab")
     local count = #browser.tabs .. " Tabs"
     if #browser.tabs == 1 then
       count = "1 Tab"
@@ -147,7 +96,7 @@ export class TabOverview extends View
     local bar = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
       Spacer().frame(width: Look.button + 70.0)
       Spacer()
-      Text(count).font(Look.textSize + 2.0).foregroundStyle(SystemLook.text)
+      Appear(Text(count).font(Look.textSize + 2.0).foregroundStyle(SystemLook.text).lineLimit(1), id: count, rise: 0.0)
       Spacer()
       show(add)
       show(done)
@@ -170,12 +119,11 @@ export class TabOverview extends View
     return page.background(Look.start)
   end
 
-  static fn card(browser: Browser, index: integer, width: float, pictureHeight: float) -> View
-    local tab = browser.tabs[index]
-    local close = GestureArea(
-      child: Icon(Icons.close, size: Look.smallSize + 4.0, color: SystemLook.dimText).frame(width: 30.0, height: 30.0),
+  static fn card(browser: Browser, tab: Tab, shown: boolean, width: float, pictureHeight: float) -> View
+    local close = Pressable(
+      Icon(Icons.close, size: Look.smallSize + 4.0, color: SystemLook.dimText).frame(width: 30.0, height: 30.0),
       onTap: fn()
-        browser.closeTab(index)
+        browser.closeTab(Table.indexOf(browser.tabs, tab) ?? 0)
       end
     ).accessibility(role: AccessRole.Button, label: "Close Tab")
     local head = HStack(alignment: StackAlignment.Center, spacing: 4.0) do
@@ -198,46 +146,20 @@ export class TabOverview extends View
       Graphics.pop()
     end, width: width, height: pictureHeight)
     local body = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
-      head.frame(height: TabOverview.headHeight).background(SystemLook.sheet)
+      head.frame(height: TabOverview.headHeight)
       show(picture)
     end
     local ring = SystemLook.edge
-    if index == browser.current then
+    if shown then
       ring = Look.accent
     end
-    return GestureArea(
-      child: body.frame(width: width).clipped().background(SystemLook.sheet, 12.0, border: ring),
+    return Pressable(
+      body.frame(width: width).clipped().background(SystemLook.sheet, 12.0, border: ring),
       onTap: fn()
-        browser.select(index)
+        browser.select(Table.indexOf(browser.tabs, tab) ?? 0)
         browser.overview = false
         browser.touch()
-      end,
-      key: "card:" .. tab.id
-    ).accessibility(role: AccessRole.Button, label: tab.label(), selected: index == browser.current)
-  end
-
-  -- The card of tab `id`, laid out at (`x`, `y`) in the grid, drawn on
-  -- its way there from where it was: a tab before it closed, it slides
-  -- along into the gap. A card seen for the first time is where it is.
-  static fn sliding(id: integer, x: float, y: float, now: float, card: View) -> View
-    local place: CardPlace? = TabOverview.places[id]
-    if place == nil then
-      TabOverview.places[id] = CardPlace(x, y)
-    elseif place!.toX != x or place!.toY != y then
-      local ox, oy = place!.off(now)
-      place!.fromX = place!.toX + ox
-      place!.fromY = place!.toY + oy
-      place!.toX = x
-      place!.toY = y
-      place!.since = now
-    end
-    local kept = TabOverview.places[id]!
-    return Motion(child: card, dx: fn() -> float
-      local ox, oy = kept.off(Os.clock())
-      return ox
-    end, dy: fn() -> float
-      local ox, oy = kept.off(Os.clock())
-      return oy
-    end, key: "slide:" .. id)
+      end
+    ).accessibility(role: AccessRole.Button, label: tab.label(), selected: shown)
   end
 end

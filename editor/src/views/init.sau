@@ -7,3 +7,5 @@ export from SettingsSheet import *
 export from EditorWindow import *
 export from DocumentTabs import *
 export from FindSheet import *
+export from TabRow import *
+export from TopStrip import *

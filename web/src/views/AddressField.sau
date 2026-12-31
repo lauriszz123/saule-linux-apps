@@ -10,7 +10,7 @@ from shine import Graphics
 from uikit import *
 from model import Address, Browser, PopUps
 from Look import Look
-from Glyph import Glyph
+from Glyph import Glyph, wordButton
 from Spot import Spot
 from "wmapi" import SystemLook
 
@@ -38,29 +38,27 @@ export class AddressField extends View
   fn tick(el: Element, dt: float) -> nil
     local bag: table = el.data.scratch
     local page = self.browser.tab().page
+    local id = self.browser.tab().id
     local loading = page != nil and page!.loading
-    local line = trackerIn(bag, "line", 0.0, 0.35, EasingTypes.OutCubic)
-    local strength = motionIn(bag, "strength", 0.3, EasingTypes.OutQuad)
+    local progress = 0.0
     if loading then
-      if strength.value <= 0.0 then
-        line.snap(0.0)
-      end
-      strength.value = 1.0
-      strength.stop()
-      line.target(Math.clamp(page!.progress, 0.08, 1.0))
-    elseif strength.value > 0.0 then
-      line.target(1.0)
-      if line.current >= 0.999 then
-        strength.animateTo(0.0)
-      end
+      progress = page!.progress
     end
+    LoadLine.follow(bag, id, loading, progress)
+    local line = LoadLine.line(bag)
+    local strength = LoadLine.strength(bag)
     local step = Math.min(dt, 0.05)
     local moved = line.step(step)
     if strength.step(step) then
       moved = true
     end
-    if motionOn(bag, "typing", self.browser.editing, 0.2, EasingTypes.OutCubic).step(step) then
+    local typing = motionOn(bag, "typing", self.browser.editing, Durations.fast, Easings.enter)
+    if typing.step(step) then
       Repaint.requestMarked()
+      -- The pane is all there: what it covers goes from under it.
+      if not typing.isRunning() then
+        el.markNeedsBuild()
+      end
     end
     if moved then
       el.markNeedsPaint()
@@ -74,7 +72,9 @@ export class AddressField extends View
     if self.browser.editing and Look.phone() then
       return self.typing(bag)
     end
-    if self.browser.editing then
+    -- Until the pane is all there, what it fades in over.
+    local typing = bag.typing as AnimationController?
+    if self.browser.editing and typing != nil and typing!.value >= 1.0 then
       return Spot("field", Spacer().frame(width: self.width, height: Look.fieldHeight))
     end
     return Spot("field", self.showing(bag))
@@ -123,22 +123,27 @@ export class AddressField extends View
       Text(said).font(Look.textSize).foregroundStyle(ink).lineLimit(1)
       Spacer()
     end
-    local middleTap = GestureArea(child: middle.frame(height: Look.fieldHeight), onTap: fn()
+    -- Another site, one fading into the next.
+    local site = Appear(middle.frame(height: Look.fieldHeight), id: said .. tostring(secure), rise: 0.0)
+    local middleTap = Pressable(site, onTap: fn()
       browser.edit()
       AddressField.node.requestFocus()
     end).accessibility(role: AccessRole.TextField, label: "Address", value: said)
 
-    local reload = Glyph(Icons.refresh, fn()
-      browser.reloadOrStop()
-    end, enabled: page != nil, size: Look.glyph - 4.0, colour: SystemLook.text, label: "Reload")
+    -- One button, its arrow turning into the cross while a page loads.
+    local sign = Icons.refresh
+    local does = "Reload"
     if loading then
-      reload = Glyph(Icons.close, fn()
-        browser.reloadOrStop()
-      end, size: Look.glyph - 4.0, colour: SystemLook.text, label: "Stop")
+      sign = Icons.close
+      does = "Stop"
     end
-    local menu = GestureArea(
-      child: Text("aA").font(Look.textSize).foregroundStyle(SystemLook.text).centered().frame(width: Look.button, height: Look.fieldHeight),
-      onTap: self.onMenu
+    local reload = Glyph(sign, fn()
+      browser.reloadOrStop()
+    end, enabled: page != nil, size: Look.glyph - 4.0, colour: SystemLook.text, label: does)
+    -- A menu opens on the press.
+    local menu = Pressable(
+      Text("aA").font(Look.textSize).foregroundStyle(SystemLook.text).centered().frame(width: Look.button, height: Look.fieldHeight),
+      onTapDown: self.onMenu
     ).accessibility(role: AccessRole.Button, label: "Page Menu")
 
     -- A pop-up window held back (`PopUps`), as Safari's field shows one:
@@ -151,20 +156,20 @@ export class AddressField extends View
       show(menu)
       middleTap.expanded()
       if popup != "" then
-        show(opener.frame(width: Look.button, height: Look.fieldHeight))
+        Appear(opener.frame(width: Look.button, height: Look.fieldHeight), id: "popup", rise: 0.0, arrives: true)
       end
       show(reload.frame(width: Look.button, height: Look.fieldHeight))
     end
 
     local layers: table<View> = {row.frame(width: self.width, height: Look.fieldHeight)}
     local line = Canvas(painter: fn(x: float, y: float, w: float, h: float)
-      local along = bag.line as Tracker?
-      local strength = bag.strength as AnimationController?
-      if along == nil or strength == nil or strength!.value <= 0.0 then
+      local along = LoadLine.line(bag)
+      local strength = LoadLine.strength(bag)
+      if strength.value <= 0.0 then
         return
       end
-      Look.accent.withAlpha(strength!.value).apply()
-      Graphics.rectangle("fill", x, y, w * along!.current, h, 1.0, 1.0)
+      Look.accent.withAlpha(strength.value).apply()
+      Graphics.rectangle("fill", x, y, w * along.current, h, 1.0, 1.0)
     end, width: self.width - 16.0, height: 2.0)
     Table.insert(layers, Positioned(child: line, left: 8.0, bottom: 0.0))
     return ZStack(children: layers).frame(width: self.width, height: Look.fieldHeight).background(Look.field, Look.fieldHeight * 0.3)
@@ -194,12 +199,9 @@ export class AddressField extends View
       end,
       key: "typing"
     ).accessibilityLabel("Address")
-    local cancel = GestureArea(
-      child: Text("Cancel").font(Look.textSize).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 8.0)),
-      onTap: fn()
-        browser.stopEditing()
-      end
-    ).accessibility(role: AccessRole.Button, label: "Cancel")
+    local cancel = wordButton("Cancel", fn()
+      browser.stopEditing()
+    end, inset: EdgeInsets.symmetric(horizontal: 8.0))
     -- As it opens, Cancel fades in from the right, and the field moves
     -- from the middle of the bar to make room for it, rather than either
     -- jumping there.
@@ -212,13 +214,70 @@ export class AddressField extends View
     end
     local room = TextStyle(Look.accent, Look.textSize).measure("Cancel").width + 16.0 + 6.0
     local row = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
-      field.frame(width: self.width, height: Look.fieldHeight)
+      field.frame(height: Look.fieldHeight).expanded()
       Motion(child: cancel, dx: fn() -> float
-        return (1.0 - opened()) * 12.0
+        return (1.0 - opened()) * MotionPrefs.travel(12.0)
       end, opacity: opened)
     end
-    return Motion(child: row, dx: fn() -> float
-      return (1.0 - opened()) * room / 2.0
+    return Motion(child: row.frame(width: self.width), dx: fn() -> float
+      return (1.0 - opened()) * MotionPrefs.travel(room / 2.0)
     end)
+  end
+end
+
+-- The line along the field's foot: it goes smoothly forward as the page
+-- loads, never back, runs to the end once the page is there, and fades.
+-- Kept in the field's own bag.
+export class LoadLine
+  static fn line(bag: table) -> Tracker
+    local kept = bag.line as Tracker?
+    if kept != nil then
+      return kept!
+    end
+    local made = Tracker(value: 0.0, duration: 0.35, easing: Easings.enter)
+    bag.line = made
+    return made
+  end
+
+  static fn strength(bag: table) -> AnimationController
+    return motionIn(bag, "strength", Durations.slow, Easings.fade)
+  end
+
+  -- How the page of tab `id` stands now: loading, `progress` of the way.
+  static fn follow(bag: table, id: integer, loading: boolean, progress: float) -> nil
+    local line = LoadLine.line(bag)
+    local strength = LoadLine.strength(bag)
+    local was = bag.loading == true
+    bag.loading = loading
+    if bag.tab != id then
+      -- Another tab: its own page's line, where that one has got to.
+      bag.tab = id
+      bag.far = 0.0
+      strength.stop()
+      strength.value = 0.0
+      line.snap(0.0)
+      if loading then
+        bag.far = Math.clamp(progress, 0.08, 1.0)
+        strength.value = 1.0
+        line.snap((bag.far as float)!)
+      end
+      return
+    end
+    if loading then
+      if not was then
+        -- Another page: from the start.
+        line.snap(0.0)
+        bag.far = 0.0
+      end
+      strength.stop()
+      strength.value = 1.0
+      bag.far = Math.max((bag.far as float?) ?? 0.0, Math.clamp(progress, 0.08, 1.0))
+      line.target((bag.far as float)!)
+    elseif strength.value > 0.0 then
+      line.target(1.0)
+      if line.current >= 0.999 then
+        strength.animateTo(0.0)
+      end
+    end
   end
 end

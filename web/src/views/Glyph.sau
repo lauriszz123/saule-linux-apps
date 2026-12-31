@@ -1,8 +1,11 @@
 -- A button that is a picture alone, as Safari's bar has them: the icon
--- in the accent colour, dimmed where it does nothing now.
+-- in the accent colour, dimmed where it does nothing now. Another icon,
+-- or another colour, comes in its place rather than switching
+-- (`SwapIcon`).
 
 from uikit import *
 from Look import Look
+from SwapIcon import SwapIcon
 from "wmapi" import SystemLook
 
 export class Glyph extends View
@@ -29,24 +32,6 @@ export class Glyph extends View
     return Semantics(role: AccessRole.Button, label: self.label, disabled: not self.enabled)
   end
 
-  fn ticks() -> boolean
-    return true
-  end
-
-  -- Dimmed at once as it is pressed; let go, it comes back gently.
-  fn tick(el: Element, dt: float) -> nil
-    local bag: table = el.data.scratch
-    local dim = trackerIn(bag, "dim", 1.0, 0.25, EasingTypes.OutQuad)
-    if el.data.pressed then
-      dim.snap(0.4)
-    else
-      dim.target(1.0)
-    end
-    if dim.step(Math.min(dt, 0.05)) then
-      Repaint.requestMarked()
-    end
-  end
-
   fn body(context: BuildContext) -> View
     local size = self.size
     if size <= 0.0 then
@@ -56,32 +41,23 @@ export class Glyph extends View
     if not self.enabled then
       colour = SystemLook.faintText
     end
-    local action = self.action
-    local enabled = self.enabled
-    local bag: table = context.element().data.scratch
-    local icon = Icon(self.icon, size: size, color: colour).frame(width: Look.button, height: Look.button)
-    local faded = fn() -> float
-      local dim = bag.dim as Tracker?
-      if dim == nil then
-        return 1.0
-      end
-      return dim!.current
-    end
-    return GestureArea(
-      child: Motion(child: icon, opacity: faded),
-      onTapDown: fn()
-        context.data().pressed = true
-        context.markNeedsBuild()
-      end,
-      onTapUp: fn()
-        context.data().pressed = false
-        context.markNeedsBuild()
-      end,
-      onTap: fn()
-        if enabled then
-          action()
-        end
-      end
-    )
+    local icon = SwapIcon(self.icon, size, colour).centered().frame(width: Look.button, height: Look.button)
+    return Pressable(icon, onTap: self.action, enabled: self.enabled)
   end
+end
+
+-- A word in the accent colour to press ("Done", "Cancel", "Clear"), with
+-- room round it for a finger.
+export fn wordButton(label: string, action: Action, colour: Color? = nil, size: float = 0.0, inset: EdgeInsets? = nil, says: string = "") -> View
+  local large = size
+  if large <= 0.0 then
+    large = Look.textSize
+  end
+  local said = says
+  if said == "" then
+    said = label
+  end
+  local word = Text(label).font(large).foregroundStyle(colour ?? Look.accent).lineLimit(1)
+  local room = inset ?? EdgeInsets.symmetric(horizontal: 10.0, vertical: 4.0)
+  return Pressable(word.padding(insets: room), onTap: action).accessibility(role: AccessRole.Button, label: said)
 end

@@ -69,7 +69,7 @@ export class QuestionSheet extends View
           show(field)
           show(buttons)
         end
-        return Sheet(column, cancel, width: 380.0, onReturn: send)
+        return Sheet(column, cancel, width: 380.0, onReturn: send, pulls: true)
       case _ then
         return Alert(question.message, "", {SheetButton("OK", ok, role: SheetRole.Default)}, onCancel: ok)
     end
@@ -97,9 +97,10 @@ export class TextButton extends View
       fill = Look.accent
     end
     local text = Text(self.label).font(Look.textSize).foregroundStyle(ink)
-    return GestureArea(
-      child: text.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 6.0)).background(fill, 8.0),
-      onTap: self.action
+    return Pressable(
+      text.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 6.0)).background(fill, 8.0),
+      onTap: self.action,
+      radius: 8.0
     ).accessibility(role: AccessRole.Button, label: self.label)
   end
 end

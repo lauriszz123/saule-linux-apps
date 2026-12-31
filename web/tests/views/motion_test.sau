@@ -1,0 +1,423 @@
+from shine import Headless
+from uikit import *
+from "wmapi" import FakeWm, SystemLook
+from model import Browser, EngineStart, FileDownload
+from views import BrowserWindow, DownloadList, LoadLine, Look, SwapIcon, TopStrip
+
+-- An engine that never comes: the page's place is the window's.
+class Asleep extends EngineStart
+  fn init()
+    self.super(fn()
+      return
+    end)
+  end
+
+  fn start() -> boolean
+    return false
+  end
+end
+
+-- What a page of the web is to the strip over it: counts each size it is
+-- given.
+class Paper extends View
+  static sizes: table<string> = {}
+  static times: integer = 0
+
+  fn init()
+    self.super(nil)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = constraints.biggest()
+    local said = Math.round(size.width) .. "x" .. Math.round(size.height)
+    if Paper.sizes[#Paper.sizes] != said then
+      Table.insert(Paper.sizes, said)
+    end
+    Paper.times += 1
+    return size
+  end
+end
+
+-- The strip of tabs over a page, in and out.
+class Leaf extends View
+  static open: boolean = false
+  static owner: Element? = nil
+
+  fn init()
+    self.super(nil)
+  end
+
+  fn body(context: BuildContext) -> View
+    Leaf.owner = context.element()
+    return TopStrip(Leaf.open, 30.0, fn() -> View
+      return Text("Strip")
+    end, Paper(), Color(0.0, 0.0, 0.0))
+  end
+end
+
+local fn asleep(tabs: integer = 1) -> Browser
+  Look.follow()
+  local browser = Browser()
+  browser.engine = Asleep()
+  for i = 2, tabs do
+    browser.openTab("https://site" .. i .. ".example/", false)
+  end
+  return browser
+end
+
+local fn shown(browser: Browser, device: Device? = nil) -> Tester
+  return Tester(BrowserWindow(browser), width: 1200, height: 800, device: device)
+end
+
+-- A second of the loading line.
+local fn run(bag: table) -> nil
+  for i = 1, 60 do
+    LoadLine.line(bag).step(1.0 / 60.0)
+    LoadLine.strength(bag).step(1.0 / 60.0)
+  end
+end
+
+local fn near(a: float, b: float, by: float) -> boolean
+  return Math.abs(a - b) <= by
+end
+
+local fn left(t: Tester, tab: string) -> float
+  return t.find(tab, AccessRole.Tab).frame.x
+end
+
+local fn middle(t: Tester, tab: string) -> float
+  local frame = t.find(tab, AccessRole.Tab).frame
+  return frame.x + frame.width / 2.0
+end
+
+local fn heard(browser: Browser, line: string) -> nil
+  FileDownload.heard(browser.downloads, String.split(line, "\t"))
+  browser.touch()
+end
+
+describe "Web's tabs" do
+  before do
+    FakeWm.install()
+    Fake.home()
+  end
+
+  after do
+    MotionPrefs.reduced = false
+    FakeWm.remove()
+  end
+
+  test "a new one makes its own room as the others move up" do
+    local browser = asleep(2)
+    local t = shown(browser)
+    local was = middle(t, "https://site2.example/")
+    browser.openTab("https://new.example/", true)
+    t.pump(4)
+    local now = middle(t, "https://site2.example/")
+    expect(middle(t, "https://new.example/")).toBeGreaterThan(1100.0)
+    t.settle()
+    expect(near(middle(t, "https://new.example/"), 1000.0, 3.0)).toBe(true)
+    local home = middle(t, "https://site2.example/")
+    expect(near(home, 600.0, 3.0)).toBe(true)
+    expect(now).toBeLessThan(was - 1.0)
+    expect(now).toBeGreaterThan(home + 1.0)
+    t.close()
+  end
+
+  test "one closed is no longer pressed as the others close over it" do
+    local browser = asleep(3)
+    local t = shown(browser)
+    local was = left(t, "https://site3.example/")
+    browser.closeTab(2)
+    t.pump(4)
+    local now = left(t, "https://site3.example/")
+    expect(now).toBeLessThan(was)
+    expect(now).toBeGreaterThan(was * 0.76)
+    t.settle()
+    expect(#browser.tabs).toBe(2)
+    expect(near(left(t, "https://site3.example/"), 600.0, 3.0)).toBe(true)
+    t.close()
+  end
+
+  test "one dragged past another takes its place, and stays shown" do
+    local browser = asleep(3)
+    local t = shown(browser)
+    local id = browser.tabs[1].id
+    t.drag("Start Page", 420.0, 0.0, AccessRole.Tab)
+    t.settle()
+    expect(browser.tabs[2].id).toBe(id)
+    expect(browser.tab().id).toBe(id)
+    expect(near(left(t, "Start Page"), 400.0, 3.0)).toBe(true)
+    t.close()
+  end
+
+  test "a press that hardly moves only shows the tab" do
+    local browser = asleep(3)
+    local t = shown(browser)
+    t.drag("Start Page", 3.0, 0.0, AccessRole.Tab)
+    t.settle()
+    expect(browser.current).toBe(1)
+    expect(browser.tabs[3].label()).toBe("https://site3.example/")
+    t.close()
+  end
+
+  test "with Reduce motion they are where they go at once" do
+    MotionPrefs.reduced = true
+    local browser = asleep(3)
+    local t = shown(browser)
+    browser.closeTab(2)
+    t.pump(2)
+    expect(near(left(t, "https://site3.example/"), 600.0, 3.0)).toBe(true)
+    t.close()
+  end
+
+  test "the strip comes in with the page given its new size once" do
+    Paper.sizes = {}
+    Leaf.open = false
+    local t = Tester(Leaf(), width: 400, height: 300)
+    expect(String.join(" ", Paper.sizes)).toBe("400x300")
+    Leaf.open = true
+    Leaf.owner!.markNeedsBuild()
+    t.pump(3)
+    t.settle()
+    expect(String.join(" ", Paper.sizes)).toBe("400x300 400x270")
+    expect(Paper.times).toBe(2)
+    Leaf.open = false
+    Leaf.owner!.markNeedsBuild()
+    t.settle()
+    expect(String.join(" ", Paper.sizes)).toBe("400x300 400x270 400x300")
+    expect(t.has("Strip")).toBe(false)
+    t.close()
+  end
+
+  test "the overview's cards slide together as one is closed" do
+    local browser = asleep(3)
+    local t = shown(browser)
+    t.tap("Show All Tabs", AccessRole.Button)
+    local was = t.find("https://site3.example/", AccessRole.Button).frame.x
+    browser.closeTab(1)
+    t.pump(4)
+    local now = t.find("https://site3.example/", AccessRole.Button).frame.x
+    t.settle()
+    local home = t.find("https://site3.example/", AccessRole.Button).frame.x
+    expect(home).toBeLessThan(was - 100.0)
+    expect(now).toBeLessThan(was)
+    expect(now).toBeGreaterThan(home)
+    t.close()
+  end
+end
+
+describe "Web's bar" do
+  before do
+    FakeWm.install()
+    Fake.home()
+  end
+
+  after do
+    MotionPrefs.reduced = false
+    FakeWm.remove()
+  end
+
+  test "the loading line goes forward only, and to the end once the page is there" do
+    local bag: table = {}
+    LoadLine.follow(bag, 1, false, 0.0)
+    LoadLine.follow(bag, 1, true, 0.6)
+    local line = LoadLine.line(bag)
+    expect(line.current).toBe(0.0)
+    run(bag)
+    expect(near(line.current, 0.6, 0.001)).toBe(true)
+    -- The engine starts a page's frame again: it says less.
+    LoadLine.follow(bag, 1, true, 0.2)
+    run(bag)
+    expect(near(line.current, 0.6, 0.001)).toBe(true)
+    LoadLine.follow(bag, 1, false, 0.0)
+    run(bag)
+    expect(near(line.current, 1.0, 0.001)).toBe(true)
+    LoadLine.follow(bag, 1, false, 0.0)
+    run(bag)
+    expect(LoadLine.strength(bag).value).toBe(0.0)
+    -- The next page starts from the start, not back from the end.
+    LoadLine.follow(bag, 1, true, 0.1)
+    expect(line.current).toBe(0.0)
+  end
+
+  test "another tab has its own line at once" do
+    local bag: table = {}
+    LoadLine.follow(bag, 1, true, 0.6)
+    run(bag)
+    LoadLine.follow(bag, 2, false, 0.0)
+    expect(LoadLine.strength(bag).value).toBe(0.0)
+    LoadLine.follow(bag, 1, true, 0.7)
+    expect(near(LoadLine.line(bag).current, 0.7, 0.001)).toBe(true)
+  end
+
+  test "typing is taken as the address pane is still fading in" do
+    local browser = asleep()
+    local t = shown(browser)
+    t.tap("Address", settles: false)
+    t.pump()
+    t.typeText("x")
+    expect(browser.typed).toBe("x")
+    t.close()
+  end
+
+  test "the address pane fades away, and takes no press on its way" do
+    local browser = asleep()
+    local t = shown(browser)
+    t.tap("Address")
+    browser.stopEditing()
+    t.pump(3)
+    expect(t.has("Cancel", AccessRole.Button)).toBe(true)
+    t.typeText("lost")
+    expect(browser.editing).toBe(false)
+    expect(t.has("Cancel", AccessRole.Button)).toBe(false)
+    t.close()
+  end
+
+  test "the page's menu opens as it is pressed" do
+    local browser = asleep(2)
+    local t = shown(browser)
+    local x, y = t.middle("Page Menu", AccessRole.Button)
+    t.hover("Page Menu", AccessRole.Button)
+    Headless.pressMouse(1)
+    t.settle()
+    expect(t.has("Extensions")).toBe(true)
+    Headless.releaseMouse(1)
+    t.close()
+  end
+
+  test "the downloads button comes with the first one" do
+    local browser = asleep()
+    local t = shown(browser)
+    expect(t.has("Downloads", AccessRole.Button)).toBe(false)
+    heard(browser, "downloading\t1\t0.25\t2500000\t10000000\ta.zip")
+    t.settle()
+    expect(t.has("Downloads", AccessRole.Button)).toBe(true)
+    t.close()
+  end
+
+  test "all is at rest once it has come" do
+    local browser = asleep(3)
+    local t = shown(browser)
+    t.settle()
+    LayoutStats.reset()
+    t.pump(20)
+    expect(LayoutStats.ran).toBe(0)
+    expect(t.frame.resting()).toBe(true)
+    t.close()
+  end
+
+  test "the field typed in on a phone keeps the bar's margins, Cancel beside it" do
+    local browser = asleep()
+    local t = shown(browser, Device.phoneUpright())
+    Look.follow()
+    browser.touch()
+    t.settle()
+    t.tap("Address")
+    expect(t.focused()!.frame.x).toBeGreaterThan(8.0)
+    local cancel = t.find("Cancel", AccessRole.Button).frame
+    expect(cancel.x + cancel.width).toBeLessThan(382.0)
+    t.close()
+    Look.follow()
+  end
+
+  test "Find on Page fits a phone, all of it on the screen" do
+    local browser = asleep(2)
+    local t = shown(browser, Device.phoneUpright())
+    Look.follow()
+    browser.showFind(true)
+    browser.found = 12
+    browser.touch()
+    t.settle()
+    local done = t.find("Done", AccessRole.Button).frame
+    expect(done.x + done.width).toBeLessThan(391.0)
+    local field = t.focused()!.frame
+    expect(field.width).toBeGreaterThan(100.0)
+    t.close()
+    Look.follow()
+  end
+end
+
+describe "Web's downloads" do
+  before do
+    FakeWm.install()
+    Fake.home()
+    Look.follow()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "one cancelled goes as those under it close up" do
+    local browser = asleep()
+    heard(browser, "downloading\t2\t0.6\t600000000\t1000000000\tbig.iso")
+    heard(browser, "downloading\t1\t0.25\t2500000\t10000000\ta.zip")
+    local t = Tester(DownloadList(browser, fn()
+      return
+    end), width: 340, height: 300)
+    local was = t.find("big.iso").frame.y
+    FileDownload.heard(browser.downloads, {"download-cancelled", "1"})
+    t.pump(5)
+    local now = t.find("big.iso").frame.y
+    t.settle()
+    local home = t.find("big.iso").frame.y
+    expect(home).toBeLessThan(was - 30.0)
+    expect(now).toBeLessThan(was)
+    expect(now).toBeGreaterThan(home)
+    t.close()
+  end
+
+  test "one that is there is pressed as a whole, and has no bar" do
+    local browser = asleep()
+    heard(browser, "downloading\t1\t0.25\t2500000\t10000000\ta.zip")
+    local t = Tester(DownloadList(browser, fn()
+      return
+    end), width: 340, height: 300)
+    expect(t.has("Pause a.zip", AccessRole.Button)).toBe(true)
+    FileDownload.heard(browser.downloads, {"downloaded", "/home/me/Downloads/a.zip", "1"})
+    t.settle()
+    expect(t.has("Pause a.zip", AccessRole.Button)).toBe(false)
+    expect(t.has("Show a.zip in Files", AccessRole.Button)).toBe(true)
+    t.close()
+  end
+end
+
+-- An icon in the middle of nothing, changed under it.
+class Sign extends View
+  static icon: integer = Icons.refresh
+  static owner: Element? = nil
+
+  fn init()
+    self.super(nil)
+  end
+
+  fn body(context: BuildContext) -> View
+    Sign.owner = context.element()
+    return SwapIcon(Sign.icon, 40.0, Color(1.0, 1.0, 1.0)).centered()
+  end
+end
+
+describe "an icon that turns into another" do
+  after do
+    MotionPrefs.reduced = false
+  end
+
+  test "is on its way for a few frames, then still, and nothing laid out for it" do
+    for reduced in {false, true} do
+      MotionPrefs.reduced = reduced
+      Sign.icon = Icons.refresh
+      local t = Tester(Sign(), width: 100, height: 100)
+      t.settle()
+      Sign.icon = Icons.close
+      Sign.owner!.markNeedsBuild()
+      t.pump(1)
+      LayoutStats.reset()
+      t.pump(2)
+      expect(t.frame.resting()).toBe(false)
+      expect(LayoutStats.ran).toBe(0)
+      t.settle()
+      expect(t.frame.resting()).toBe(true)
+      t.close()
+    end
+  end
+end

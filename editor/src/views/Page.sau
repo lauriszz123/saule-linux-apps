@@ -10,7 +10,10 @@
 -- Keys, beyond typing:
 --
 --   arrows, Home, End           move; with Shift, select
---   Ctrl+arrows                 by word; Ctrl+Home / End, the whole text
+--   Ctrl or Option+arrows,      by word; Ctrl+Home / End, the whole text
+--     Backspace, Delete
+--   Command+Left / Right,       to the ends of the line, as on a Mac;
+--     Backspace, Delete           Command+Up / Down, of the whole text
 --   Page Up / Down              a windowful
 --   Ctrl+A C X V Z Y            all, copy, cut, paste, undo, redo
 --   Tab                         four spaces
@@ -95,6 +98,12 @@ export class Page extends View
       return
     end
     bag.followed = now
+    -- Typing is in sight in the very next frame; so is a page just opened
+    -- or shown again. Only the caret sent far off (a windowful, the end of
+    -- the text) has the page glide after it.
+    local looks = length .. ":" .. self.size .. tostring(self.fixed) .. ":" .. (bag.revision as integer?)!
+    local typed = bag.followedAs != looks
+    bag.followedAs = looks
 
     local style = self.style()
     local map = LineMap(
@@ -105,12 +114,22 @@ export class Page extends View
     )
     local line = style.lineHeight()
     local top = map.pointAt(caret).dy + Look.margin
-    local offset = Page.scroller.offset
+    local scroller = Page.scroller
+    local offset = scroller.target
     local room = el.size.height
+    local to = offset
     if top - line < offset then
-      Page.scroller.jumpTo(Math.max(top - line, 0.0))
+      to = Math.max(top - line, 0.0)
     elseif top + line * 2.0 > offset + room then
-      Page.scroller.jumpTo(top + line * 2.0 - room)
+      to = top + line * 2.0 - room
+    end
+    if to == offset then
+      return
+    end
+    if typed or Math.abs(to - offset) < line * 3.0 and offset == scroller.offset then
+      scroller.jumpTo(to)
+    else
+      scroller.glideBy(to - offset)
     end
   end
 
@@ -269,7 +288,18 @@ export class Page extends View
   ) -> boolean
     local key = e.key
 
+    -- A Mac's: Command goes to the ends, where Ctrl goes by a word.
+    if e.meta and not e.ctrl and Page.toEnds(e, editor, style, width, wrap) then
+      return true
+    end
+    -- Option goes by a word too.
+    if e.alt and not e.command() and Page.byWord(e, editor) then
+      return true
+    end
     if e.command() then
+      if Page.byWord(e, editor) then
+        return true
+      end
       match key
         case "a" then editor.selectAll()
         case "c" then editor.copy()
@@ -282,10 +312,6 @@ export class Page extends View
           else
             editor.undo()
           end
-        case "left" then editor.moveWord(-1, e.shift)
-        case "right" then editor.moveWord(1, e.shift)
-        case "backspace" then editor.deleteWordBack()
-        case "delete" then editor.deleteWordForward()
         case "home" then editor.placeCaret(0, e.shift)
         case "end" then editor.placeCaret(String.len(editor.text()), e.shift)
         case _ then
@@ -306,6 +332,65 @@ export class Page extends View
         return Page.byLine(e, editor, style, width, wrap, pageRows)
     end
     return true
+  end
+
+  static local fn byWord(e: KeyEvent, editor: TextEngine) -> boolean
+    match e.key
+      case "left" then editor.moveWord(-1, e.shift)
+      case "right" then editor.moveWord(1, e.shift)
+      case "backspace" then editor.deleteWordBack()
+      case "delete" then editor.deleteWordForward()
+      case _ then return false
+    end
+    return true
+  end
+
+  -- To the ends of the line the caret is on, as it is shown, or of the
+  -- text; deleting to an end where the caret is already there takes the
+  -- one character beside it, as on a Mac.
+  static local fn toEnds(e: KeyEvent, editor: TextEngine, style: TextStyle, width: float, wrap: boolean) -> boolean
+    match e.key
+      case "up" then
+        editor.placeCaret(0, e.shift)
+        return true
+      case "down" then
+        editor.placeCaret(String.len(editor.text()), e.shift)
+        return true
+      case "left" then nil
+      case "right" then nil
+      case "backspace" then nil
+      case "delete" then nil
+      case _ then return false
+    end
+    local map = LineMap(editor.text(), style, width, wrap)
+    local caret = editor.caret()
+    local line = map.lineAt(caret)
+    local first = map.startOf(line) - 1
+    local last = map.endOf(line) - 1
+    match e.key
+      case "left" then editor.placeCaret(first, e.shift)
+      case "right" then editor.placeCaret(last, e.shift)
+      case "backspace" then
+        if caret == first or editor.hasSelection() then
+          editor.backspace()
+        else
+          Page.deleteTo(editor, first)
+        end
+      case _ then
+        if caret == last or editor.hasSelection() then
+          editor.forwardDelete()
+        else
+          Page.deleteTo(editor, last)
+        end
+    end
+    return true
+  end
+
+  -- From the caret to `index` taken away: one step to undo. (uikit's next
+  -- `TextEngine` has it.)
+  static local fn deleteTo(editor: TextEngine, index: integer) -> nil
+    editor.placeCaret(index, true)
+    editor.deleteSelection()
   end
 
   -- The keys that go by lines: up, down, a windowful either way, and

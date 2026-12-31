@@ -1,0 +1,158 @@
+-- An icon that turns into another rather than switching: the last one
+-- shrinks away as the new one grows into its place (reload into stop, an
+-- empty star into a full one), and its colour goes to the next the same
+-- way (a way back that there now is). Only drawn, never built, for it;
+-- with Reduce motion the one fades into the other.
+
+from shine import Graphics
+from uikit import *
+
+export class SwapIcon extends View
+  icon: integer
+  size: float
+  colour: Color
+
+  -- How small an icon is as it comes or goes.
+  static const small: float = 0.55
+
+  fn init(icon: integer, size: float, colour: Color, key: string? = nil)
+    self.super(key)
+    self.icon = icon
+    self.size = size
+    self.colour = colour
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.constrain(Size(self.size, self.size))
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- What it is asked to show now, against what it showed: a change starts
+  -- on its way. Looked at as it is drawn too, so that the new icon is
+  -- never seen whole before it comes in.
+  local fn look(bag: table) -> (Snap, AnimationController)
+    local come = snapIn(bag, "come", 1.0)
+    local tone = motionIn(bag, "tone", Durations.fast, Easings.fade, 1.0)
+    if bag.icon == nil then
+      bag.icon = self.icon
+      bag.colour = self.colour
+      bag.last = self.colour
+    end
+    if bag.icon != self.icon then
+      bag.was = bag.icon
+      bag.icon = self.icon
+      come.goal = 0.0
+      come.at = 0.0
+      come.to(1.0)
+    end
+    local ink = (bag.colour as Color)!
+    if ink.r != self.colour.r or ink.g != self.colour.g or ink.b != self.colour.b or ink.a != self.colour.a then
+      bag.last = (bag.last as Color)!.lerp(ink, tone.value)
+      bag.colour = self.colour
+      tone.value = 0.0
+      tone.forward()
+    end
+    return come, tone
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local come, tone = self.look(bag)
+    if stepSnaps(el, {come}, {tone}, dt) then
+      el.markNeedsPaint()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local bag: table = el.data.scratch
+    local come, tone = self.look(bag)
+    if come.moving() or tone.isRunning() then
+      el.wake()
+      Repaint.requestMarked()
+    end
+    local ink = (bag.last as Color)!.lerp(self.colour, tone.value)
+    local at = come.at
+    if come.moving() and bag.was != nil then
+      self.draw(el, (bag.was as integer)!, x, y, ink, 1.0 - at)
+    end
+    self.draw(el, self.icon, x, y, ink, at)
+  end
+
+  -- `icon`, `share` of the way there (a little past it, on its spring).
+  local fn draw(el: Element, icon: integer, x: float, y: float, ink: Color, share: float) -> nil
+    if share <= 0.0 then
+      return
+    end
+    local face = Icon(icon, size: self.size, color: ink)
+    claimed(face)
+    if share == 1.0 then
+      face.paint(el, x, y)
+      return
+    end
+    local was = Graphics.getOpacity()
+    Graphics.setOpacity(was * Math.min(share, 1.0))
+    if MotionPrefs.reduced then
+      face.paint(el, x, y)
+    else
+      local k = SwapIcon.small + (1.0 - SwapIcon.small) * share
+      local cx = x + el.size.width / 2.0
+      local cy = y + el.size.height / 2.0
+      Graphics.push()
+      Graphics.translate(cx, cy)
+      Graphics.scale(k, k)
+      Graphics.translate(-cx, -cy)
+      face.paint(el, x, y)
+      Graphics.pop()
+    end
+    Graphics.setOpacity(was)
+  end
+end
+
+-- What it holds gives a little hop as `mark` goes up: something has come
+-- of it (a download there, a tab opened behind). Once, then still.
+export class Nudge extends View
+  child: View
+  mark: integer
+  -- How far it hops, in points; less than 0, up.
+  far: float
+
+  fn init(child: View, mark: integer, far: float = 4.0, key: string? = nil)
+    self.super(key)
+    self.child = claimed(child) ?? child
+    self.mark = mark
+    self.far = far
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local hop = motionIn(bag, "hop", Durations.slow, EasingTypes.Linear, 1.0)
+    local was = (bag.mark as integer?) ?? self.mark
+    bag.mark = self.mark
+    if self.mark > was then
+      hop.forward()
+    end
+    stepMotions(el, {hop}, dt)
+  end
+
+  fn body(context: BuildContext) -> View
+    local hop = motionIn(context.data().scratch, "hop", Durations.slow, EasingTypes.Linear, 1.0)
+    local far = self.far
+    -- There and back, and as much again smaller.
+    return Motion(child: self.child, dy: fn() -> float
+      local left = 1.0 - hop.value
+      return MotionPrefs.travel(far) * Math.sin(hop.value * 2.0 * Math.pi) * left
+    end, opacity: fn() -> float
+      if MotionPrefs.reduced then
+        return 1.0 - 0.5 * Math.sin(hop.value * Math.pi)
+      end
+      return 1.0
+    end)
+  end
+end

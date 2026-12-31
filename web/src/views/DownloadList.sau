@@ -9,6 +9,8 @@
 from uikit import *
 from model import Browser, FileDownload
 from Look import Look
+from Glyph import wordButton
+from SwapIcon import SwapIcon
 from "wmapi" import SystemLook, WmApp
 
 export class DownloadList extends View
@@ -64,7 +66,6 @@ export class DownloadList extends View
               width: width,
               child: OverlayMotion(
                 handle: handle,
-                rise: 6.0,
                 child: Glass.surface(list, 14.0).accessibility(role: AccessRole.Group, label: "Downloads")
               )
             ),
@@ -91,6 +92,15 @@ export class DownloadList extends View
     end
   end
 
+  -- A download's own name in the list: the engine's number, or the path
+  -- of one kept from before.
+  static fn named(download: FileDownload) -> string
+    if download.id > 0 then
+      return "download:" .. tostring(download.id)
+    end
+    return "download:" .. download.path
+  end
+
   -- What the list shows of `list`, as one line: it is built again when
   -- this changes.
   static fn shape(list: table<FileDownload>) -> string
@@ -107,74 +117,29 @@ export class DownloadList extends View
     local head = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
       Text("Downloads").font(Look.textSize).bold().foregroundStyle(SystemLook.text)
       Spacer()
-      GestureArea(
-        child: Text("Clear").font(Look.textSize).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 4.0)),
-        onTap: fn()
-          browser.clearDownloads()
-        end
-      ).accessibility(role: AccessRole.Button, label: "Clear Downloads")
+      show(wordButton("Clear", fn()
+        browser.clearDownloads()
+      end, inset: EdgeInsets.symmetric(horizontal: 4.0, vertical: 4.0), says: "Clear Downloads"))
     end.padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 10.0))
 
-    local rows = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
-      if #browser.downloads == 0 then
-        Text("No Downloads").font(Look.textSize).foregroundStyle(SystemLook.dimText).padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 18.0))
-      end
-      for download in browser.downloads do
-        show(DownloadList.row(download, browser, onClose))
+    -- One cancelled fades as those under it close over it; with none left,
+    -- the words fade in in their place.
+    local state = "none"
+    local listed: View = Text("No Downloads").font(Look.textSize).foregroundStyle(SystemLook.dimText).padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 18.0))
+    if #browser.downloads > 0 then
+      state = "some"
+      listed = MovingRows() do
+        for download in browser.downloads do
+          DownloadRow(download, browser, onClose, key: DownloadList.named(download))
+        end
       end
     end
+    local rows = Appear(listed, id: state, rise: 0.0)
     return VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
       show(head)
       Divider()
       show(ScrollView(child: rows.padding(insets: EdgeInsets.symmetric(vertical: 4.0))).frame(maxHeight: DownloadList.tallest))
     end
-  end
-
-  -- A download: its file's name, the bar while it is going, and how it
-  -- stands (`said`); one going or paused, with its buttons; one that is
-  -- there, with the folder it is in.
-  static fn row(download: FileDownload, browser: Browser, onClose: Action) -> View
-    local name = download.name
-    if name == "" then
-      name = "Download"
-    end
-    local failed = download.state == "failed"
-    local there = download.state == "done" and download.path != ""
-    local info = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 5.0) do
-      Text(name).font(Look.textSize).foregroundStyle(SystemLook.text).lineLimit(1)
-      if download.open() then
-        local value: float? = nil
-        if download.sized() then
-          value = download.done
-        end
-        ProgressView(value: value, height: 4.0, color: Look.accent)
-      end
-      local colour = SystemLook.dimText
-      if failed then
-        colour = Colors.danger
-      end
-      Text(download.said()).font(Look.smallSize).foregroundStyle(colour).lineLimit(1)
-    end
-    local line = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
-      Icon(Icons.insertDriveFile, size: Look.glyph + 6.0, color: SystemLook.dimText)
-      show(info.expanded())
-      if there then
-        Icon(Icons.folder, size: Look.glyph - 2.0, color: Look.accent)
-      end
-      if download.open() then
-        show(DownloadList.buttons(download, browser))
-      end
-    end.padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 9.0))
-    if not there then
-      return line.accessibility(role: AccessRole.Group, label: name .. ", " .. download.said())
-    end
-    local path = download.path
-    return GestureArea(child: line, onTap: fn()
-      local parts = String.split(path, "/")
-      Table.remove(parts)
-      WmApp.launch("files", {Table.concat(parts, "/")})
-      onClose()
-    end).accessibility(role: AccessRole.Button, label: "Show " .. name .. " in Files")
   end
 
   -- Pause (Resume once paused) and Cancel, as round buttons.
@@ -207,7 +172,81 @@ export class DownloadList extends View
 
   static fn button(icon: integer, label: string, onTap: Action) -> View
     local size = 24.0
-    local face = Icon(icon, size: Look.glyph - 4.0, color: SystemLook.text).frame(width: size, height: size).background(SystemLook.text.withAlpha(0.10), size / 2.0)
-    return GestureArea(child: face, onTap: onTap).accessibility(role: AccessRole.Button, label: label)
+    local face = SwapIcon(icon, Look.glyph - 4.0, SystemLook.text).centered().frame(width: size, height: size).background(SystemLook.text.withAlpha(0.10), size / 2.0)
+    return Pressable(face, onTap: onTap).accessibility(role: AccessRole.Button, label: label)
+  end
+end
+
+-- A download: its file's name, the bar while it is going, and how it
+-- stands (`said`); one going or paused, with its buttons; one that is
+-- there, with the folder it is in. Once it is there the bar closes up,
+-- and the folder comes in where the buttons were.
+class DownloadRow extends View
+  download: FileDownload
+  browser: Browser
+  onClose: Action
+
+  fn init(download: FileDownload, browser: Browser, onClose: Action, key: string? = nil)
+    self.super(key)
+    self.download = download
+    self.browser = browser
+    self.onClose = onClose
+  end
+
+  fn body(context: BuildContext) -> View
+    local download = self.download
+    local onClose = self.onClose
+    local name = download.name
+    if name == "" then
+      name = "Download"
+    end
+    local there = download.state == "done" and download.path != ""
+    local bar: View? = nil
+    if download.open() then
+      local value: float? = nil
+      if download.sized() then
+        value = download.done
+      end
+      bar = ProgressView(value: value, height: 4.0, color: Look.accent).padding(insets: EdgeInsets.only(left: 0.0, right: 0.0, top: 5.0, bottom: 0.0))
+    end
+    local colour = SystemLook.dimText
+    if download.state == "failed" then
+      colour = Colors.danger
+    end
+    -- Another state fades into this one; how far it has come is only
+    -- written anew.
+    local said = Text(download.said()).font(Look.smallSize).foregroundStyle(colour).lineLimit(1)
+    local info = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
+      Text(name).font(Look.textSize).foregroundStyle(SystemLook.text).lineLimit(1)
+      Presence(bar, fade: true, grows: true)
+      Spacer().frame(height: 5.0)
+      Appear(said, id: download.state, rise: 0.0)
+    end
+    -- As wide whichever it is, so that nothing beside it moves.
+    local mark: View = Spacer().frame(width: 54.0, height: 24.0)
+    local shows = "nothing"
+    if there then
+      shows = "folder"
+      mark = Icon(Icons.folder, size: Look.glyph - 2.0, color: Look.accent).aligned(Alignment.centerRight()).frame(width: 54.0, height: 24.0)
+    elseif download.open() then
+      shows = "buttons"
+      mark = DownloadList.buttons(download, self.browser)
+    end
+    local line = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
+      Icon(Icons.insertDriveFile, size: Look.glyph + 6.0, color: SystemLook.dimText)
+      show(info.expanded())
+      Appear(mark, id: shows, rise: 0.0)
+    end.padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 9.0))
+    local path = download.path
+    local row = Pressable.row(line, enabled: there, onTap: fn()
+      local parts = String.split(path, "/")
+      Table.remove(parts)
+      WmApp.launch("files", {Table.concat(parts, "/")})
+      onClose()
+    end)
+    if there then
+      return row.accessibility(role: AccessRole.Button, label: "Show " .. name .. " in Files")
+    end
+    return row.accessibility(role: AccessRole.Group, label: name .. ", " .. download.said())
   end
 end

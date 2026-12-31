@@ -1,0 +1,297 @@
+from shine import Keyboard
+from uikit import *
+from "wmapi" import FakeWm
+from model import Settings, Tabs
+from views import EditorWindow, Page
+from views.FindSheet import FindState
+from "fileskit" import PanelState
+from support.Files import home, write
+
+local fn opened(tabs: Tabs) -> Tester
+  local state = EditorWindow.state
+  state.panel = PanelState()
+  state.settings = Settings()
+  state.find = FindState()
+  state.asking = false
+  state.next = ""
+  state.settingsShown = false
+  state.findShown = false
+  return Tester(EditorWindow(tabs), width: 640, height: 460)
+end
+
+-- Two tabs and more: `names`, each a file of its own.
+local fn files(names: table<string>) -> Tabs
+  local tabs = Tabs()
+  for name in names do
+    local path = home() .. "/Documents/" .. name
+    write(path, "one two three\nfour five six\n")
+    tabs.open(path)
+  end
+  return tabs
+end
+
+-- With Command: taken at the end of a frame, so seen in the next.
+local fn pressed(t: Tester, keys: string) -> nil
+  t.press(keys)
+  t.settle()
+end
+
+local fn left(t: Tester, tab: string) -> float
+  return t.find(tab, AccessRole.Tab).frame.x
+end
+
+local fn titles(tabs: Tabs) -> string
+  local names: table<string> = {}
+  for document in tabs.documents do
+    Table.insert(names, document.title())
+  end
+  return String.join(" ", names)
+end
+
+describe "The editor's tabs" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    MotionPrefs.reduced = false
+    FakeWm.remove()
+  end
+
+  test "one closed lets the others slide over its place" do
+    local tabs = files({"a.txt", "b.txt", "c.txt"})
+    local t = opened(tabs)
+    tabs.show(1)
+    EditorWindow.state.stale = true
+    t.settle()
+    local was = left(t, "c.txt")
+    Keyboard.pressKey("w", {"ctrl"})
+    t.pump(4)
+    local now = left(t, "c.txt")
+    t.settle()
+    expect(titles(tabs)).toBe("b.txt c.txt")
+    expect(now).toBeLessThan(was)
+    expect(now).toBeGreaterThan(left(t, "c.txt"))
+    t.close()
+  end
+
+  test "one dragged along the row takes another's place, and is the one shown" do
+    local tabs = files({"a.txt", "b.txt", "c.txt"})
+    local t = opened(tabs)
+    t.drag("a.txt", 230.0, 0.0, AccessRole.Tab)
+    t.settle()
+    expect(titles(tabs)).toBe("b.txt a.txt c.txt")
+    expect(tabs.document().title()).toBe("a.txt")
+    t.close()
+  end
+
+  test "the page is laid out once as the tabs come in, and typed in meanwhile" do
+    local tabs = files({"a.txt"})
+    local t = opened(tabs)
+    Keyboard.pressKey("n", {"ctrl"})
+    t.pump(3)
+    LayoutStats.reset()
+    t.pump(3)
+    expect(t.frame.resting()).toBe(false)
+    expect(LayoutStats.ran).toBeLessThan(80)
+    t.typeText("x")
+    expect(tabs.document().text).toBe("x")
+    t.close()
+  end
+
+  test "with Reduce motion a tab is in its place at once" do
+    MotionPrefs.reduced = true
+    local tabs = files({"a.txt", "b.txt", "c.txt"})
+    local t = opened(tabs)
+    t.tap("a.txt", AccessRole.Tab)
+    tabs.move(1, 3)
+    EditorWindow.state.stale = true
+    t.pump(3)
+    local now = left(t, "a.txt")
+    t.settle()
+    expect(now).toBe(left(t, "a.txt"))
+    expect(now).toBeGreaterThan(300.0)
+    t.close()
+  end
+
+  test "“— Edited” fades in after the name with one letter typed" do
+    local tabs = files({"a.txt"})
+    local t = opened(tabs)
+    -- How much is drawn along the last third of the name's room.
+    local drawn = fn() -> integer
+      local bar = t.findAll(nil, AccessRole.Heading)[1]!.frame
+      local bare = t.pixel(bar.x + 1.0, bar.y + 1.0)
+      local count = 0
+      for x = 20.0, 70.0 do
+        for y = -6.0, 6.0 do
+          if t.pixel(bar.x + bar.width / 2.0 + x, bar.y + bar.height / 2.0 + y) != bare then
+            count += 1
+          end
+        end
+      end
+      return count
+    end
+    local alone = drawn()
+    Keyboard.pressKey("x", {})
+    Keyboard.typeText("x")
+    t.settle()
+    expect(t.has("a.txt, edited", AccessRole.Heading)).toBe(true)
+    expect(drawn()).toBeGreaterThan(alone + 40)
+    t.press("ctrl+z")
+    t.settle()
+    expect(drawn()).toBe(alone)
+    t.close()
+  end
+
+  test "all is at rest once it has come" do
+    local tabs = files({"a.txt", "b.txt"})
+    local t = opened(tabs)
+    t.settle()
+    LayoutStats.reset()
+    t.pump(10)
+    expect(LayoutStats.ran).toBe(0)
+    t.close()
+  end
+end
+
+describe "The page's keys" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "Command with an arrow goes to the ends of the line, and of the text" do
+    local tabs = files({"a.txt"})
+    local t = opened(tabs)
+    local document = tabs.document()
+    for i = 1, 5 do
+      t.press("right")
+    end
+    pressed(t, "cmd+right")
+    expect(document.caret).toBe(13)
+    pressed(t, "cmd+shift+left")
+    expect(document.caret).toBe(0)
+    expect(document.anchor).toBe(13)
+    pressed(t, "cmd+down")
+    expect(document.caret).toBe(28)
+    pressed(t, "cmd+up")
+    expect(document.caret).toBe(0)
+    t.close()
+  end
+
+  test "Command with Backspace and Delete takes the line away to its ends, one step to undo" do
+    local tabs = files({"a.txt"})
+    local t = opened(tabs)
+    local document = tabs.document()
+    for i = 1, 4 do
+      t.press("right")
+    end
+    pressed(t, "cmd+backspace")
+    expect(document.text).toBe("two three\nfour five six\n")
+    pressed(t, "cmd+z")
+    expect(document.text).toBe("one two three\nfour five six\n")
+    pressed(t, "cmd+up")
+    pressed(t, "cmd+delete")
+    expect(document.text).toBe("\nfour five six\n")
+    -- At the start of a line, the line before is joined.
+    t.press("down")
+    pressed(t, "cmd+backspace")
+    expect(document.text).toBe("four five six\n")
+    t.close()
+  end
+
+  test "Ctrl and Option go and delete by a word" do
+    for held in {"ctrl", "alt"} do
+      local tabs = files({"a.txt"})
+      local t = opened(tabs)
+      local document = tabs.document()
+      t.press(held .. "+right")
+      t.press(held .. "+right")
+      t.settle()
+      expect(document.caret).toBe(7)
+      t.press(held .. "+left")
+      t.settle()
+      expect(document.caret).toBe(4)
+      t.press(held .. "+delete")
+      expect(document.text).toBe("one  three\nfour five six\n")
+      t.press(held .. "+backspace")
+      expect(document.text).toBe(" three\nfour five six\n")
+      t.close()
+    end
+  end
+
+  test "Command opens and closes tabs, and sets the text's size" do
+    local tabs = files({"a.txt"})
+    local t = opened(tabs)
+    pressed(t, "cmd+t")
+    expect(#tabs.documents).toBe(2)
+    pressed(t, "cmd+w")
+    expect(#tabs.documents).toBe(1)
+    pressed(t, "cmd+=")
+    expect(EditorWindow.state.settings.size).toBe(15.0)
+    pressed(t, "cmd+0")
+    expect(EditorWindow.state.settings.size).toBe(Settings.usual)
+    t.close()
+  end
+end
+
+describe "The page" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    MotionPrefs.reduced = false
+    FakeWm.remove()
+  end
+
+  local long = fn() -> Tabs
+    local path = home() .. "/Documents/long.txt"
+    write(path, String.rep("a line of it\n", 400))
+    local tabs = Tabs()
+    tabs.open(path)
+    return tabs
+  end
+
+  test "glides a windowful, and jumps for what is typed" do
+    local t = opened(long())
+    t.press("pagedown")
+    t.settle()
+    t.press("pagedown")
+    t.settle()
+    local was = Page.scroller.offset
+    Keyboard.pressKey("pagedown", {})
+    t.pump(4)
+    local now = Page.scroller.offset
+    t.settle()
+    local home = Page.scroller.offset
+    expect(home).toBeGreaterThan(was + 200.0)
+    expect(now).toBeGreaterThan(was)
+    expect(now).toBeLessThan(home)
+    -- The caret far below, out of sight; a letter brings it back at once.
+    Page.scroller.jumpTo(0.0)
+    t.settle()
+    Keyboard.pressKey("x", {})
+    Keyboard.typeText("x")
+    t.pump(3)
+    expect(Page.scroller.offset).toBeGreaterThan(was)
+    expect(Page.scroller.target).toBe(Page.scroller.offset)
+    t.close()
+  end
+
+  test "a hundred lines found are not a hundred rows built" do
+    local tabs = long()
+    local t = opened(tabs)
+    t.press("ctrl+shift+f")
+    t.typeText("line")
+    LayoutStats.reset()
+    t.press("return")
+    expect(t.has("300 found in 1 file.")).toBe(true)
+    expect(#t.findAll("long.txt, line 1", AccessRole.Button)).toBeGreaterThan(0)
+    expect(t.has("long.txt, line 200", AccessRole.Button)).toBe(false)
+    t.close()
+  end
+end

@@ -105,22 +105,59 @@ export class StartPage extends View
     if letter == "" then
       letter = "•"
     end
-    local square = Text(letter).font(StartPage.tileSize() / Sizes.grown() * 0.42).foregroundStyle(Look.accent)
+    return StartTile(name, letter, fn()
+      browser.load(address)
+    end, key: "tile:" .. address)
+  end
+end
+
+-- One site, sinking as it is pressed, its square a little lighter under
+-- the pointer.
+class StartTile extends View
+  name: string
+  letter: string
+  open: Action
+
+  fn init(name: string, letter: string, open: Action, key: string? = nil)
+    self.super(key)
+    self.name = name
+    self.letter = letter
+    self.open = open
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if stepMotions(el, {self.over(el.data.scratch)}, dt) then
+      el.markNeedsPaint()
+    end
+  end
+
+  local fn over(bag: table) -> AnimationController
+    return motionOn(bag, "over", bag.hovered == true, Durations.hover)
+  end
+
+  fn body(context: BuildContext) -> View
+    local bag: table = context.data().scratch
+    local over = self.over(bag)
+    local size = StartPage.tileSize()
+    local letter = Text(self.letter).font(size / Sizes.grown() * 0.42).foregroundStyle(Look.accent)
       .centered()
-      .frame(width: StartPage.tileSize(), height: StartPage.tileSize())
-      .background(Look.tile, StartPage.tileSize() * 0.22)
-    local label = Text(name).font(Look.smallSize).foregroundStyle(SystemLook.text).lineLimit(2)
+      .frame(width: size, height: size)
+    local square = LitGround(letter, fn() -> Color
+      return Look.tile.lerp(SystemLook.text.withAlpha(Look.tile.a), 0.07 * over.value)
+    end, radius: size * 0.22)
+    local label = Text(self.name).font(Look.smallSize).foregroundStyle(SystemLook.text).lineLimit(2)
       .multilineTextAlignment(TextAlign.Center)
     local cell = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 6.0) do
       show(square)
       label.frame(width: StartPage.cellWidth() - 12.0)
     end
-    return GestureArea(
-      child: cell.frame(width: StartPage.cellWidth()),
-      onTap: fn()
-        browser.load(address)
-      end,
-      key: "tile:" .. address
-    ).accessibility(role: AccessRole.Button, label: name)
+    return Pressable(cell.frame(width: StartPage.cellWidth()), onTap: self.open, onHover: fn(inside: boolean)
+      bag.hovered = inside
+      stirred(context)
+    end).accessibility(role: AccessRole.Button, label: self.name)
   end
 end

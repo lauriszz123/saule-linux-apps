@@ -12,7 +12,10 @@
 --            Ctrl+W          close the tab
 --            Ctrl+Tab        the next tab; with Shift, the one before
 --   A− A+    Ctrl+- Ctrl+=   the text smaller or larger
+--            Ctrl+0          the text as large as it is at first
 --   Wrap                     long lines fold at the window's edge, or run on
+--
+-- Command does what Ctrl does here, as on a Mac.
 --
 -- Closing a tab, or the window, with changes not saved asks first, a tab
 -- at a time.
@@ -25,6 +28,7 @@ from Page import Page
 from EditorBar import EditorBar
 from SettingsSheet import SettingsSheet
 from DocumentTabs import DocumentTabs
+from TopStrip import TopStrip
 from FindSheet import FindSheet, FindState
 from EditorMenus import EditorMenus
 from "wmapi" import SystemLook
@@ -218,6 +222,7 @@ export class EditorWindow extends View
           refresh()
         case "=" then resize(1.0)
         case "-" then resize(-1.0)
+        case "0" then resize(Settings.usual - settings.size)
         case _ then
           return false
       end
@@ -259,13 +264,14 @@ export class EditorWindow extends View
     )
     local window = VStack(alignment: StackAlignment.Fill) do
       show(toolbar)
-      if #tabs.documents > 1 then
-        DocumentTabs(tabs, fn(index: integer)
+      -- The tabs slide out from under the bar once there are two; the
+      -- page is laid out once for it.
+      TopStrip(#tabs.documents > 1, Touch.pick(32.0, 44.0), fn() -> View
+        return DocumentTabs(tabs, fn(index: integer)
           tabs.show(index)
           refresh()
         end, closeTab, newTab)
-      end
-      page.expanded()
+      end, page).expanded()
       BarArea(EditorWindow.foot(document))
     end
 
@@ -357,7 +363,7 @@ export class EditorWindow extends View
     elseif said == "" then
       said = "Not saved yet"
     end
-    local text = Text(said).role(TextRole.Subheadline).foregroundStyle(ink).lineLimit(1)
+    local text = Appear(Text(said).role(TextRole.Subheadline).foregroundStyle(ink).lineLimit(1), id: said, rise: 0.0)
     local row = HStack(alignment: StackAlignment.Center) do
       show(text)
       Spacer()

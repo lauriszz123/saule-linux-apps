@@ -1,0 +1,499 @@
+-- Tabs side by side, as wide as each other, that move as Safari's do:
+-- one opened makes its own room as the others move up, one closed fades
+-- as they close over it, one dragged along the row follows the pointer
+-- while the others make room for it, and the lit ground goes from the tab
+-- that was shown to the one that is.
+--
+-- What `MovingRows` is to a column. A change builds the tabs and lays
+-- them out once; each frame after only puts them where they have got to,
+-- and at rest there is none. The same file in Web and in Editor, until uikit has one.
+
+import shine
+from uikit import *
+
+-- A tab as it is shown: where it has got to, and how far it has come.
+export class TabSlot
+  id: string
+  kept: KeptView
+  index: integer = 0
+  leaving: boolean = false
+  left: Spring
+  wide: Spring
+  fade: AnimationController
+  -- Whether it has been given a place yet.
+  placed: boolean = false
+  -- How far into its room it is drawn from.
+  shift: float = 0.0
+
+  fn init(id: string, view: View)
+    self.id = id
+    self.kept = KeptView(view)
+    self.left = Spring(0.0, TabRow.response)
+    self.wide = Spring(0.0, TabRow.response)
+    self.fade = AnimationController(duration: Durations.base, easing: Easings.enter)
+  end
+end
+
+-- A tab dragged along its row: kept by whoever builds the row, and given
+-- to each tab as what a press that moves does (`follow`).
+export class TabDrag
+  -- The tab in hand, or "".
+  name: string = ""
+  -- Where the pointer is, and how far into the row's own points it
+  -- took hold.
+  at: float = 0.0
+  grab: float? = nil
+  -- The row's element, woken as the pointer moves.
+  row: Element? = nil
+  local press: integer = -1
+  local start: float = 0.0
+
+  -- How far a press moves before it is a drag.
+  static fn slop() -> float
+    return Touch.pick(5.0, 10.0)
+  end
+
+  -- What tab `name` does with a press that moves; `taken` as it is
+  -- picked up, to show it.
+  fn follow(name: string, taken: Action) -> PointAction
+    return fn(x: float, y: float)
+      local now = pointerPosition().dx
+      if self.press != PointerEvent.presses then
+        self.press = PointerEvent.presses
+        self.start = now
+      end
+      if self.name == "" then
+        if Math.abs(now - self.start) < TabDrag.slop() then
+          return
+        end
+        self.name = name
+        self.grab = nil
+        taken()
+      end
+      self.at = now
+      if self.row != nil then
+        self.row!.wake()
+        self.row!.markNeedsLayout()
+      end
+    end
+  end
+end
+
+export class TabRow extends View
+  tabs: table<View>
+  names: table<string>
+  chosen: integer
+  -- The ground of the tab shown, and its corners.
+  lit: Color
+  radius: float
+  gap: float
+  -- Which part of a tab stays in its place in its room while that opens
+  -- or closes: 0.5 the middle, for a name in the middle; 0 the start.
+  anchor: float
+  drag: TabDrag?
+  -- The tab at the first place is now at the second.
+  onMove: (fn(integer, integer) -> nil)?
+
+  -- About how long a tab takes to its new place, in seconds.
+  static const response: float = 0.26
+
+  -- `names`: each tab's own, the same for as long as it is there;
+  -- `chosen`: which is shown.
+  fn init(
+    tabs: table<View>,
+    names: table<string>,
+    chosen: integer,
+    lit: Color,
+    radius: float = 0.0,
+    gap: float = 1.0,
+    anchor: float = 0.5,
+    drag: TabDrag? = nil,
+    onMove: (fn(integer, integer) -> nil)? = nil,
+    key: string? = nil
+  )
+    self.super(key)
+    self.tabs = claimedAll(tabs)
+    self.names = names
+    self.chosen = chosen
+    self.lit = lit
+    self.radius = radius
+    self.gap = gap
+    self.anchor = anchor
+    self.drag = drag
+    self.onMove = onMove
+  end
+
+  fn body(context: BuildContext) -> View
+    local owner = context.element()
+    local bag: table = owner.data.scratch
+    local was = (bag.slots as table<TabSlot>?) ?? {}
+    local first = bag.by == nil
+    -- Built again only for one having gone: the rest stay as they are.
+    local own = bag.own == true and bag.by == owner.view
+    bag.own = false
+    bag.by = owner.view
+
+    local known: table<string, TabSlot> = {}
+    for slot in was do
+      known[slot.id] = slot
+      slot.leaving = true
+    end
+    local shown: table<TabSlot> = {}
+    for i = 1, #self.tabs do
+      local id = self.names[i]
+      local slot: TabSlot? = known[id]
+      if slot == nil then
+        slot = TabSlot(id, self.tabs[i])
+        if first then
+          slot!.fade.value = 1.0
+        end
+      else
+        slot!.kept = KeptView.of(slot!.kept, self.tabs[i], own)
+        slot!.leaving = false
+      end
+      slot!.index = i
+      Table.insert(shown, slot!)
+    end
+    -- What is going is under those that close over it.
+    local all: table<TabSlot> = {}
+    for slot in was do
+      if slot.leaving then
+        Table.insert(all, slot)
+      end
+    end
+    for slot in shown do
+      Table.insert(all, slot)
+    end
+    bag.slots = all
+
+    return TabPlaces(self, all, bag, fn()
+      local left: table<TabSlot> = {}
+      for slot in (bag.slots as table<TabSlot>?) ?? {} do
+        if not slot.leaving or slot.fade.value > 0.0 then
+          Table.insert(left, slot)
+        end
+      end
+      bag.slots = left
+      if not owner.needsBuild() then
+        bag.own = true
+      end
+      owner.markNeedsBuild()
+    end)
+  end
+end
+
+-- The tabs laid out, each where it has got to.
+class TabPlaces extends View
+  row: TabRow
+  slots: table<TabSlot>
+  bag: table
+  onGone: Action
+
+  fn init(row: TabRow, slots: table<TabSlot>, bag: table, onGone: Action)
+    self.super(nil)
+    self.row = row
+    self.slots = slots
+    self.bag = bag
+    self.onGone = onGone
+  end
+
+  fn childViews() -> table<View>
+    local views: table<View> = {}
+    for slot in self.slots do
+      Table.insert(views, TabFace(slot, key: slot.id))
+    end
+    return views
+  end
+
+  -- Placed from the right itself, where a language is written so.
+  fn mirrors() -> boolean
+    return false
+  end
+
+  -- The tab in hand, where one is.
+  local fn held() -> TabSlot?
+    local drag = self.row.drag
+    if drag == nil or drag!.name == "" then
+      return nil
+    end
+    for slot in self.slots do
+      if slot.id == drag!.name and not slot.leaving then
+        return slot
+      end
+    end
+    return nil
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local bag = self.bag
+    local size = Size(constraints.maxWidth, constraints.maxHeight)
+    local gap = self.row.gap
+    local count = Math.max(#self.row.tabs, 1)
+    local each = Math.max((size.width + gap) / (count as float) - gap, 0.0)
+    -- Another width is the window's, resized: they are where it has them.
+    local settled = MotionPrefs.reduced or bag.across != size.width
+    bag.across = size.width
+    local eachWas = (bag.each as float?) ?? each
+    bag.each = each
+    if self.row.drag != nil then
+      self.row.drag!.row = el
+    end
+    local held = self.held()
+    local front = self.front()
+    local anchor = self.row.anchor
+    if Locale.rightToLeft() then
+      anchor = 1.0 - anchor
+    end
+
+    for i = 1, #self.slots do
+      local slot = self.slots[i]
+      local place = slot.index - 1
+      if Locale.rightToLeft() then
+        place = count - slot.index
+      end
+      local left = Math.min((place as float) * (each + gap), size.width)
+      if slot.leaving then
+        TabPlaces.head(slot.left, left, settled)
+        TabPlaces.head(slot.wide, 0.0, settled)
+      else
+        if not slot.placed then
+          -- A new one opens between those it comes between, from no width.
+          slot.left.snap(Math.min((place as float) * (eachWas + gap), size.width))
+          if slot.fade.value >= 1.0 then
+            slot.wide.snap(each)
+          end
+          slot.placed = true
+        end
+        if slot == held then
+          local drag = self.row.drag!
+          if drag.grab == nil then
+            drag.grab = drag.at - slot.left.at
+          end
+          slot.left.snap(Math.clamp(drag.at - drag.grab!, 0.0, Math.max(size.width - each, 0.0)))
+        else
+          TabPlaces.head(slot.left, left, settled)
+        end
+        TabPlaces.head(slot.wide, each, settled)
+      end
+      local child = el.childAt(i)!
+      -- Laid out once, as wide as it ends up; on its way there it is cut
+      -- to the room it has got (`TabFace`). The one shown
+      -- alone is laid out as it goes: what is at its end stays there.
+      local across = each
+      if slot == front then
+        across = Math.max(slot.wide.at, 0.0)
+      end
+      child.layout(Constraints.tight(Size(across, size.height)))
+      slot.shift = (slot.wide.at - across) * anchor
+      child.offset = Offset(slot.left.at + slot.shift, 0.0)
+    end
+
+    if front != nil then
+      local lit = (bag.lit as TabSlot?) ?? TabSlot("lit", Spacer())
+      if bag.lit == nil then
+        lit.left.snap(front!.left.target)
+        lit.wide.snap(each)
+        bag.lit = lit
+      end
+      if front == held then
+        lit.left.snap(front!.left.at)
+      else
+        TabPlaces.head(lit.left, front!.left.target, settled)
+      end
+      TabPlaces.head(lit.wide, each, settled)
+    end
+    if self.moving() or held != nil then
+      el.wake()
+      Repaint.requestMarked()
+    end
+    return size
+  end
+
+  local fn front() -> TabSlot?
+    for slot in self.slots do
+      if not slot.leaving and slot.index == self.row.chosen then
+        return slot
+      end
+    end
+    return nil
+  end
+
+  static local fn head(spring: Spring, to: float, settled: boolean) -> nil
+    if settled then
+      spring.snap(to)
+    elseif spring.target != to then
+      if spring.resting() then
+        spring.begin()
+      end
+      spring.target = to
+    end
+  end
+
+  local fn moving() -> boolean
+    for slot in self.slots do
+      if slot.leaving or slot.fade.value < 1.0 or not slot.left.resting() or not slot.wide.resting() then
+        return true
+      end
+    end
+    local lit = self.bag.lit as TabSlot?
+    return lit != nil and not (lit!.left.resting() and lit!.wide.resting())
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local drag = self.row.drag
+    local held = self.held()
+    if drag != nil and drag!.name != "" and (held == nil or not PointerEvent.primaryHeld) then
+      -- Let go of: it goes home from where it is.
+      drag!.name = ""
+      held = nil
+      el.markNeedsLayout()
+    end
+    if held != nil then
+      self.trade(held!)
+    end
+    local moved = false
+    local gone = false
+    for slot in self.slots do
+      if slot.leaving then
+        slot.fade.duration = Durations.away(Durations.base)
+        slot.fade.setEasing(Easings.exit)
+      end
+      slot.fade.animate(not slot.leaving)
+      if slot.fade.step(dt) then
+        moved = true
+      end
+      if slot.leaving and slot.fade.value <= 0.0 then
+        gone = true
+      end
+      if slot.left.step(dt, 0.25) then
+        moved = true
+      end
+      if slot.wide.step(dt, 0.25) then
+        moved = true
+      end
+    end
+    local lit = self.bag.lit as TabSlot?
+    if lit != nil then
+      if lit!.left.step(dt, 0.25) then
+        moved = true
+      end
+      if lit!.wide.step(dt, 0.25) then
+        moved = true
+      end
+    end
+    if moved then
+      Repaint.moving()
+      el.markNeedsLayout()
+      el.markNeedsPaint()
+    elseif held == nil and not self.moving() then
+      el.rest()
+    end
+    if gone then
+      self.onGone()
+    end
+  end
+
+  -- The tab in hand has its middle over another's place: they trade.
+  local fn trade(held: TabSlot) -> nil
+    local move = self.row.onMove
+    local each = (self.bag.each as float?) ?? 0.0
+    if move == nil or each <= 0.0 then
+      return
+    end
+    local count = #self.row.tabs
+    local to = Math.clamp(Math.floor((held.left.at + each / 2.0) / (each + self.row.gap)) + 1, 1, count)
+    if Locale.rightToLeft() then
+      to = count + 1 - to
+    end
+    if to != held.index then
+      move!(held.index, to)
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    -- The one in hand is over those it passes, on its own ground, and so
+    -- is it on its way home; else the ground is under them all.
+    local front = self.front()
+    local over = false
+    if front != nil then
+      over = front == self.held() or (self.bag.above == front!.id and not front!.left.resting())
+      if over then
+        self.bag.above = front!.id
+      else
+        self.bag.above = nil
+      end
+    end
+    if not over then
+      self.ground(el, x, y)
+    end
+    for i = 1, #self.slots do
+      if not over or self.slots[i] != front then
+        el.childAt(i)!.paint(x, y)
+      end
+    end
+    if over then
+      self.ground(el, x, y)
+      for i = 1, #self.slots do
+        if self.slots[i] == front then
+          el.childAt(i)!.paint(x, y)
+        end
+      end
+    end
+  end
+
+  local fn ground(el: Element, x: float, y: float) -> nil
+    local lit = self.bag.lit as TabSlot?
+    if lit == nil or #self.row.tabs == 0 then
+      return
+    end
+    self.row.lit.apply()
+    local round = self.row.radius
+    shine.Graphics.rectangle("fill", x + lit!.left.at, y, Math.max(lit!.wide.at, 0.0), el.size.height, round, round)
+  end
+end
+
+-- A tab as it is drawn: as strongly as it has come, cut off at its sides
+-- while its room opens or closes, and not pressed once it is going.
+class TabFace extends View
+  slot: TabSlot
+
+  fn init(slot: TabSlot, key: string? = nil)
+    self.super(key)
+    self.slot = slot
+  end
+
+  fn childViews() -> table<View>
+    return {self.slot.kept, Shield(self.slot.leaving)}
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = el.childAt(1)!.layout(constraints)
+    el.childAt(1)!.offset = Offset(0.0, 0.0)
+    el.childAt(2)!.layout(Constraints.tight(size))
+    el.childAt(2)!.offset = Offset(0.0, 0.0)
+    return size
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local shown = self.slot.fade.value
+    if shown <= 0.0 then
+      return
+    end
+    if shown >= 1.0 and self.slot.wide.resting() then
+      el.paintChildren(x, y)
+      return
+    end
+    local sx, sy, sw, sh = shine.Graphics.getScissor()
+    local was = shine.Graphics.getOpacity()
+    local wide = Math.max(self.slot.wide.at, 0.0)
+    shine.Graphics.intersectScissor(x - self.slot.shift, y, wide, el.size.height)
+    shine.Graphics.setOpacity(was * shown)
+    el.paintChildren(x, y)
+    shine.Graphics.setOpacity(was)
+    shine.Graphics.setScissor(sx, sy, sw, sh)
+  end
+end

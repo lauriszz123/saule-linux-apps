@@ -5,8 +5,14 @@ export from Glyph import *
 export from AddressField import *
 export from DownloadList import *
 export from WebBar import *
+export from TabRow import *
+export from TopStrip import *
 export from TabStrip import *
+export from SwapIcon import *
+export from CardGrid import *
+export from Shortcuts import *
 export from PageView import *
+export from PageKeys import *
 export from StartPage import *
 export from Spot import *
 export from Suggestions import *

@@ -1,0 +1,266 @@
+-- Cards in a grid that come, go and change places: one closed shrinks
+-- away as those after it slide along into the gap, one opened fades in.
+-- What `TabRow` is to a row of tabs. The cards are built once for a
+-- change and then only drawn on their way.
+
+from shine import Graphics
+from uikit import *
+
+class CardSlot
+  id: string
+  kept: KeptView
+  leaving: boolean = false
+  across: Spring
+  down: Spring
+  fade: AnimationController
+  placed: boolean = false
+
+  fn init(id: string, view: View)
+    self.id = id
+    self.kept = KeptView(view)
+    self.across = Spring(0.0, CardGrid.response)
+    self.down = Spring(0.0, CardGrid.response)
+    self.fade = AnimationController(duration: Durations.base, easing: Easings.enter)
+  end
+end
+
+export class CardGrid extends View
+  cards: table<View>
+  names: table<string>
+  columns: integer
+  wide: float
+  high: float
+  gap: float
+
+  static const response: float = 0.32
+
+  -- `names`: each card's own, the same for as long as it is there.
+  fn init(cards: table<View>, names: table<string>, columns: integer, wide: float, high: float, gap: float, key: string? = nil)
+    self.super(key)
+    self.cards = claimedAll(cards)
+    self.names = names
+    self.columns = columns
+    self.wide = wide
+    self.high = high
+    self.gap = gap
+  end
+
+  fn body(context: BuildContext) -> View
+    local owner = context.element()
+    local bag: table = owner.data.scratch
+    local was = (bag.slots as table<CardSlot>?) ?? {}
+    local first = bag.by == nil
+    local own = bag.own == true and bag.by == owner.view
+    bag.own = false
+    bag.by = owner.view
+    local known: table<string, CardSlot> = {}
+    for slot in was do
+      known[slot.id] = slot
+      slot.leaving = true
+    end
+    local shown: table<CardSlot> = {}
+    for i = 1, #self.cards do
+      local slot: CardSlot? = known[self.names[i]]
+      if slot == nil then
+        slot = CardSlot(self.names[i], self.cards[i])
+        if first then
+          slot!.fade.value = 1.0
+        end
+      else
+        slot!.kept = KeptView.of(slot!.kept, self.cards[i], own)
+        slot!.leaving = false
+      end
+      Table.insert(shown, slot!)
+    end
+    local all: table<CardSlot> = {}
+    for slot in was do
+      if slot.leaving then
+        Table.insert(all, slot)
+      end
+    end
+    for slot in shown do
+      Table.insert(all, slot)
+    end
+    bag.slots = all
+    return CardPlaces(self, all, bag, fn()
+      local left: table<CardSlot> = {}
+      for slot in (bag.slots as table<CardSlot>?) ?? {} do
+        if not slot.leaving or slot.fade.value > 0.0 then
+          Table.insert(left, slot)
+        end
+      end
+      bag.slots = left
+      if not owner.needsBuild() then
+        bag.own = true
+      end
+      owner.markNeedsBuild()
+    end)
+  end
+end
+
+class CardPlaces extends View
+  grid: CardGrid
+  slots: table<CardSlot>
+  bag: table
+  onGone: Action
+
+  fn init(grid: CardGrid, slots: table<CardSlot>, bag: table, onGone: Action)
+    self.super(nil)
+    self.grid = grid
+    self.slots = slots
+    self.bag = bag
+    self.onGone = onGone
+  end
+
+  fn childViews() -> table<View>
+    local views: table<View> = {}
+    for slot in self.slots do
+      Table.insert(views, CardFace(slot, key: slot.id))
+    end
+    return views
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local grid = self.grid
+    local across = grid.columns as float
+    local width = across * grid.wide + (across - 1.0) * grid.gap
+    -- Another width (the screen turned) is another grid: nothing slides
+    -- to its place there.
+    local settled = MotionPrefs.reduced or self.bag.width != width
+    self.bag.width = width
+    local at = 0
+    for i = 1, #self.slots do
+      local slot = self.slots[i]
+      local child = el.childAt(i)!
+      child.layout(Constraints.tight(Size(grid.wide, grid.high)))
+      if not slot.leaving then
+        local x = ((at % grid.columns) as float) * (grid.wide + grid.gap)
+        local y = (Math.floor(at / grid.columns) as float) * (grid.high + grid.gap)
+        if settled or not slot.placed then
+          slot.across.snap(x)
+          slot.down.snap(y)
+        else
+          CardPlaces.head(slot.across, x)
+          CardPlaces.head(slot.down, y)
+        end
+        slot.placed = true
+        at += 1
+      end
+      child.offset = Offset(slot.across.at, slot.down.at)
+    end
+    if self.moving() then
+      el.wake()
+      Repaint.requestMarked()
+    end
+    local rows = Math.ceil((at as float) / across) as float
+    return Size(width, Math.max(rows * (grid.high + grid.gap) - grid.gap, 0.0))
+  end
+
+  static local fn head(spring: Spring, to: float) -> nil
+    if spring.target != to then
+      if spring.resting() then
+        spring.begin()
+      end
+      spring.target = to
+    end
+  end
+
+  local fn moving() -> boolean
+    for slot in self.slots do
+      if slot.leaving or slot.fade.value < 1.0 or not slot.across.resting() or not slot.down.resting() then
+        return true
+      end
+    end
+    return false
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if not self.moving() then
+      el.rest()
+      return
+    end
+    local moved = false
+    local gone = false
+    for i = 1, #self.slots do
+      local slot = self.slots[i]
+      if slot.leaving then
+        slot.fade.duration = Durations.away(Durations.base)
+      end
+      slot.fade.animate(not slot.leaving)
+      if slot.fade.step(dt) then
+        moved = true
+      end
+      if slot.leaving and slot.fade.value <= 0.0 then
+        gone = true
+      end
+      local across = slot.across.step(dt, 0.25)
+      local down = slot.down.step(dt, 0.25)
+      if across or down then
+        moved = true
+        el.childAt(i)!.offset = Offset(slot.across.at, slot.down.at)
+      end
+    end
+    if moved then
+      Repaint.moving()
+      el.markNeedsPaint()
+    end
+    if gone then
+      self.onGone()
+    end
+  end
+end
+
+-- A card as strongly as it has come, a little smaller until it has.
+class CardFace extends View
+  slot: CardSlot
+
+  static const small: float = 0.85
+
+  fn init(slot: CardSlot, key: string? = nil)
+    self.super(key)
+    self.slot = slot
+  end
+
+  fn childViews() -> table<View>
+    return {self.slot.kept, Shield(self.slot.leaving)}
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = el.childAt(1)!.layout(constraints)
+    el.childAt(1)!.offset = Offset(0.0, 0.0)
+    el.childAt(2)!.layout(Constraints.tight(size))
+    el.childAt(2)!.offset = Offset(0.0, 0.0)
+    return size
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local shown = self.slot.fade.value
+    if shown >= 1.0 then
+      el.paintChildren(x, y)
+      return
+    end
+    if shown <= 0.0 then
+      return
+    end
+    local was = Graphics.getOpacity()
+    Graphics.setOpacity(was * shown)
+    if MotionPrefs.reduced then
+      el.paintChildren(x, y)
+    else
+      local k = CardFace.small + (1.0 - CardFace.small) * shown
+      local cx = x + el.size.width / 2.0
+      local cy = y + el.size.height / 2.0
+      Graphics.push()
+      Graphics.translate(cx, cy)
+      Graphics.scale(k, k)
+      Graphics.translate(-cx, -cy)
+      el.paintChildren(x, y)
+      Graphics.pop()
+    end
+    Graphics.setOpacity(was)
+  end
+end

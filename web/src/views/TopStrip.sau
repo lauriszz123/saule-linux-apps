@@ -1,0 +1,147 @@
+-- A strip that comes in along the top of what is under it (the tabs, once
+-- there are two), and goes again: it slides out from under the bar over
+-- it, and what is below moves down with it.
+--
+-- What is below is laid out once, at its last size, as the strip starts to
+-- come or go, and only drawn on its way there: a page of the web is a
+-- picture of one size, and a long text is not laid out for each frame.
+-- With Reduce motion the strip fades in, all else in its place. The same
+-- file in Web and in Editor, until uikit has one.
+
+import shine
+from uikit import *
+
+export class TopStrip extends View
+  open: boolean
+  high: float
+  -- Asked for only while it is seen.
+  strip: fn() -> View
+  below: View
+  -- What shows at the foot while what is below is on its way down; with
+  -- none, what the window is cleared to.
+  ground: Color?
+  -- Whether it is just there, or gone, with nothing moving (a video
+  -- taking the whole screen).
+  atOnce: boolean
+
+  fn init(open: boolean, high: float, strip: fn() -> View, below: View, ground: Color? = nil, atOnce: boolean = false, key: string? = nil)
+    self.super(key)
+    self.open = open
+    self.high = high
+    self.strip = strip
+    self.below = claimed(below) ?? below
+    self.ground = ground
+    self.atOnce = atOnce
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  local fn share(bag: table) -> AnimationController
+    local home = 0.0
+    if self.open then
+      home = 1.0
+    end
+    local share = motionIn(bag, "share", Durations.base, Easings.enter, home)
+    share.duration = Durations.away(Durations.base)
+    if self.open then
+      share.duration = Durations.base
+    end
+    if self.atOnce then
+      share.stop()
+      share.value = home
+    end
+    share.animate(self.open)
+    return share
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local share = self.share(el.data.scratch)
+    if share.step(dt) then
+      Repaint.moving()
+      el.markNeedsPaint()
+      -- Gone all the way: built without it.
+      if not share.isRunning() and not self.open then
+        el.markNeedsBuild()
+      end
+    elseif not share.isRunning() then
+      el.rest()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local share = self.share(context.element().data.scratch)
+    local high = self.high
+    local home = 0.0
+    if self.open then
+      home = 1.0
+    end
+    local children: table<View> = {}
+    if self.open or share.value > 0.0 then
+      local make: fn() -> View = self.strip
+      Table.insert(children, Motion(child: make(), dy: fn() -> float
+        return (share.value - 1.0) * MotionPrefs.travel(high)
+      end, opacity: fn() -> float
+        if MotionPrefs.reduced then
+          return share.value
+        end
+        return 1.0
+      end, key: "strip"))
+    end
+    Table.insert(children, Motion(child: self.below, dy: fn() -> float
+      return (share.value - home) * MotionPrefs.travel(high)
+    end, key: "below"))
+    return TopStripPlaces(children, high * home, high, self.ground, share)
+  end
+end
+
+class TopStripPlaces extends View
+  children: table<View>
+  -- How far down what is below ends up, and how high the strip is.
+  top: float
+  high: float
+  ground: Color?
+  share: AnimationController
+
+  fn init(children: table<View>, top: float, high: float, ground: Color?, share: AnimationController)
+    self.super(nil)
+    self.children = claimedAll(children)
+    self.top = top
+    self.high = high
+    self.ground = ground
+    self.share = share
+  end
+
+  fn childViews() -> table<View>
+    return self.children
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = constraints.biggest()
+    local count = el.childCount()
+    if count > 1 then
+      el.childAt(1)!.layout(Constraints.tight(Size(size.width, self.high)))
+      el.childAt(1)!.offset = Offset(0.0, 0.0)
+    end
+    local below = el.childAt(count)!
+    below.layout(Constraints.tight(Size(size.width, Math.max(size.height - self.top, 0.0))))
+    below.offset = Offset(0.0, self.top)
+    return size
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    if not self.share.isRunning() then
+      el.paintChildren(x, y)
+      return
+    end
+    local sx, sy, sw, sh = shine.Graphics.getScissor()
+    shine.Graphics.intersectScissor(x, y, el.size.width, el.size.height)
+    if self.ground != nil then
+      self.ground!.apply()
+      shine.Graphics.rectangle("fill", x, y, el.size.width, el.size.height)
+    end
+    el.paintChildren(x, y)
+    shine.Graphics.setScissor(sx, sy, sw, sh)
+  end
+end

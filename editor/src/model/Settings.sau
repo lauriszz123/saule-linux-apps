@@ -11,9 +11,10 @@ export class Settings
 
   static smallest: float = 10.0
   static largest: float = 28.0
+  static usual: float = 14.0
 
   fn init()
-    self.size = 14.0
+    self.size = Settings.usual
     self.wrap = true
     self.fixed = false
     self.load()

@@ -1,14 +1,16 @@
 -- The tabs, one to a document, along the top of the page when there is
 -- more than one: each its document's name, a dot while it has changes
 -- not saved, and a cross to close it (shown on the one in front); the
--- one shown lit. Clicking one shows it; "+" opens a new one.
+-- one shown lit. Clicking one shows it, dragging one along the row moves
+-- it; "+" opens a new one.
 --
 --   [ notes.txt × ] [ todo.md • ] [ Untitled ]   +
 
 import shine
 from uikit import *
-from model import Tabs
+from model import Document, Tabs
 from Look import Look
+from TabRow import TabDrag, TabRow
 from "wmapi" import SystemLook
 
 export class DocumentTabs extends View
@@ -16,6 +18,8 @@ export class DocumentTabs extends View
   onShow: ValueChanged<integer>
   onClose: ValueChanged<integer>
   onAdd: Action
+
+  static drag: TabDrag = TabDrag()
 
   fn init(tabs: Tabs, onShow: ValueChanged<integer>, onClose: ValueChanged<integer>, onAdd: Action, key: string? = nil)
     self.super(key)
@@ -27,52 +31,72 @@ export class DocumentTabs extends View
 
   fn body(context: BuildContext) -> View
     local items: table<View> = {}
+    local names: table<string> = {}
     local tabs = self.tabs
     for i = 1, #tabs.documents do
-      Table.insert(items, self.tab(i, context).expanded())
+      Table.insert(items, self.tab(i, context))
+      Table.insert(names, DocumentTabs.named(tabs.documents[i]))
     end
+    local onShow = self.onShow
+    local documents = TabRow(items, names, tabs.shown, SystemLook.page, radius: SystemLook.corner(6.0), gap: 4.0, anchor: 0.0, drag: DocumentTabs.drag, onMove: fn(at: integer, to: integer)
+      tabs.move(at, to)
+      onShow(tabs.shown)
+    end)
     local add = Text("+").role(TextRole.Title3).foregroundStyle(SystemLook.dimText).centered().frame(width: Touch.pick(28.0, 40.0))
-    local onAdd = self.onAdd
-    Table.insert(items, GestureArea(child: add, onTap: onAdd).accessibility(role: AccessRole.Button, label: "New Tab"))
-    local row = HStack(alignment: StackAlignment.Fill, spacing: 4.0, children: items).accessibility(role: AccessRole.TabList, label: "Documents")
+    local row = HStack(alignment: StackAlignment.Fill, spacing: 4.0) do
+      documents.expanded()
+      Pressable(add, onTap: self.onAdd, radius: SystemLook.corner(6.0)).accessibility(role: AccessRole.Button, label: "New Tab")
+    end.accessibility(role: AccessRole.TabList, label: "Documents")
     local inset = EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0)
     return row.padding(insets: inset).frame(height: Touch.pick(32.0, 44.0)).background(SystemLook.bar)
+  end
+
+  -- What its tab is known by, for as long as it is open.
+  static fn named(document: Document) -> string
+    return "tab:" .. tostring(document.id)
   end
 
   local fn tab(index: integer, context: BuildContext) -> View
     local document = self.tabs.documents[index]!
     local front = index == self.tabs.shown
-    local fill: Color? = nil
     local ink = SystemLook.dimText
     if front then
-      fill = SystemLook.page
       ink = SystemLook.text
     end
     local onShow = self.onShow
     local onClose = self.onClose
     local name = Text(document.title()).role(TextRole.Callout).foregroundStyle(ink).lineLimit(1)
-    local mark: View = Spacer().frame(width: 14.0)
+    -- One mark fades into the next.
+    local wide = Touch.pick(14.0, 20.0)
+    local mark: View = Spacer().frame(width: wide)
+    local marked = "none"
     if document.edited() then
-      mark = Text("•").role(TextRole.Body).foregroundStyle(ink).centered().frame(width: 14.0).accessibilityHidden()
+      marked = "edited"
+      mark = Text("•").role(TextRole.Body).foregroundStyle(ink).centered().frame(width: wide).accessibilityHidden()
     end
     if front then
-      local cross = Text("×").role(TextRole.Body).foregroundStyle(ink).centered().frame(width: 14.0)
-      mark = GestureArea(child: cross, onTap: fn()
+      local cross = Text("×").role(TextRole.Body).foregroundStyle(ink).centered().frame(width: wide)
+      marked = "cross"
+      mark = Pressable(cross, onTap: fn()
         onClose(index)
       end).accessibility(role: AccessRole.Button, label: "Close Tab")
     end
     local row = HStack(alignment: StackAlignment.Center, spacing: 4.0) do
-      show(mark)
+      Appear(mark, id: marked, rise: 0.0)
       name.expanded()
     end
-    local shown = row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0)).background(fill, SystemLook.corner(6.0))
+    local shown = row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0))
     local said = ""
     if document.edited() then
       said = "edited"
     end
-    local area = GestureArea(child: shown, onTap: fn()
+    local press = Pressable.row(shown, onTap: fn()
       onShow(index)
-    end).accessibility(role: AccessRole.Tab, label: document.title(), value: said, selected: front)
+    end, radius: SystemLook.corner(6.0))
+    press.onDragTo = DocumentTabs.drag.follow(DocumentTabs.named(document), fn()
+      onShow(index)
+    end)
+    local area = press.accessibility(role: AccessRole.Tab, label: document.title(), value: said, selected: front)
     local tabs = self.tabs
     local onAdd = self.onAdd
     -- A right-click: close it or the others, a new tab, or its path.
@@ -99,7 +123,7 @@ export class DocumentTabs extends View
           showToast(context, "Copied the path of “" .. document.title() .. "”")
         end, enabled: path != ""),
       }
-    end, key: "tab:" .. tostring(document.id))
+    end, key: DocumentTabs.named(document))
   end
 
   -- Every tab but the one with document `id` closed.

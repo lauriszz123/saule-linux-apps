@@ -5,7 +5,7 @@
 from uikit import *
 from model import Browser
 from Look import Look
-from Glyph import Glyph
+from Glyph import Glyph, wordButton
 from "wmapi" import SystemLook
 
 export class FindBar extends View
@@ -45,22 +45,44 @@ export class FindBar extends View
     elseif browser.found > 1 then
       said = browser.found .. " matches"
     end
+    -- A phone's bar has room for the number only.
+    local told = said
+    local widest = "Not found"
+    if Look.phone() then
+      widest = "00"
+      if browser.found >= 0 then
+        told = tostring(browser.found)
+      end
+    end
+    -- How many, one count fading into the next; as wide for each, so that
+    -- nothing beside it moves as it is typed.
+    local style = TextStyle(SystemLook.dimText, Look.smallSize + 1.0)
+    local wide = Math.max(style.measure(widest).width, style.measure(told).width) + 1.0
+    local count = Appear(Text(told).font(Look.smallSize + 1.0).foregroundStyle(SystemLook.dimText).lineLimit(1).frame(width: wide), id: told, rise: 0.0)
+      .accessibility(role: AccessRole.Text, label: said)
     local up = Glyph(Icons.expandLess, fn()
       browser.findOnPage(browser.sought, true)
     end, enabled: browser.found > 0, label: "Previous")
     local down = Glyph(Icons.expandMore, fn()
       browser.findOnPage(browser.sought, false)
     end, enabled: browser.found > 0, label: "Next")
-    local done = GestureArea(
-      child: Text("Done").font(Look.textSize).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 10.0)),
-      onTap: fn()
-        browser.showFind(false)
+    local done = wordButton("Done", fn()
+      browser.showFind(false)
+    end)
+    local gap = 8.0
+    if Look.phone() then
+      gap = 2.0
+    end
+    local row = HStack(alignment: StackAlignment.Center, spacing: gap) do
+      if Look.phone() then
+        -- What the rest leaves it.
+        field.frame(height: Look.fieldHeight).expanded()
+        show(count.padding(insets: EdgeInsets.only(left: 8.0, right: 0.0, top: 0.0, bottom: 0.0)))
+      else
+        field.frame(width: 260.0, height: Look.fieldHeight)
+        show(count)
+        Spacer()
       end
-    ).accessibility(role: AccessRole.Button, label: "Done")
-    local row = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      field.frame(width: 260.0, height: Look.fieldHeight)
-      Text(said).font(Look.smallSize + 1.0).foregroundStyle(SystemLook.dimText)
-      Spacer()
       show(up)
       show(down)
       show(done)

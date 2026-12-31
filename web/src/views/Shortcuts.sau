@@ -1,0 +1,134 @@
+-- The window's keys. Command is a Mac's; Ctrl does the same where a
+-- browser has it so:
+--
+--   Command+L, Ctrl+L            the address field
+--   Command+T, W; Ctrl           a new tab, close the tab
+--   Command+Shift+[ and ],
+--     Ctrl+Tab (with Shift)      the tab before, the next one
+--   Command+R, Ctrl+R            reload
+--   Command+[ and ],
+--     Alt+Left, Right            back, forward
+--   Command+F, Ctrl+F            Find on Page
+--   Command+G, Ctrl+G            the next one found (with Shift, the last)
+--   Command+= - 0, Ctrl          zoom in, out, actual size
+--   Command+comma                the extensions, Web's settings
+--
+-- Ctrl+[ and ] and Ctrl+comma are the page's: editors on the web have
+-- them. In a box on the page Alt+Left and Right go by a word
+-- (`PageKeys`), as on a Mac.
+
+from uikit import *
+from model import Browser
+from AddressField import AddressField
+
+export class Shortcuts
+  -- What `e` does in the window, or "" where it is not the window's;
+  -- `boxed`, a box on the page is typed in.
+  static fn of(e: KeyEvent, boxed: boolean = false) -> string
+    if e.alt then
+      if e.command() or boxed then
+        return ""
+      end
+      match e.key
+        case "left" then return "back"
+        case "right" then return "forward"
+        case _ then return ""
+      end
+    end
+    if not e.command() then
+      return ""
+    end
+    local mac = e.meta and not e.ctrl
+    match e.key
+      case "l" then return "address"
+      case "t" then return "newTab"
+      case "w" then return "closeTab"
+      case "r" then return "reload"
+      case "f" then return "find"
+      case "g" then
+        if e.shift then
+          return "findPrevious"
+        end
+        return "findNext"
+      case "tab" then
+        if e.shift then
+          return "previousTab"
+        end
+        return "nextTab"
+      case "=" then return "zoomIn"
+      case "+" then return "zoomIn"
+      case "-" then return "zoomOut"
+      case "0" then return "actualSize"
+      case _ then nil
+    end
+    if not mac then
+      return ""
+    end
+    match e.key
+      case "[" then
+        if e.shift then
+          return "previousTab"
+        end
+        return "back"
+      case "]" then
+        if e.shift then
+          return "nextTab"
+        end
+        return "forward"
+      case "{" then return "previousTab"
+      case "}" then return "nextTab"
+      case "," then return "settings"
+      case _ then return ""
+    end
+  end
+
+  -- What `name` (`of`) says done; `settings` opens Web's.
+  static fn run(browser: Browser, name: string, settings: Action) -> boolean
+    match name
+      case "address" then
+        browser.edit()
+        AddressField.node.requestFocus()
+      case "newTab" then browser.newTab()
+      case "closeTab" then browser.closeTab(browser.current)
+      case "reload" then browser.reloadOrStop()
+      case "find" then browser.showFind(true)
+      case "findNext" then Shortcuts.found(browser, false)
+      case "findPrevious" then Shortcuts.found(browser, true)
+      case "nextTab" then browser.select(browser.current % #browser.tabs + 1)
+      case "previousTab" then
+        local count = #browser.tabs
+        browser.select((browser.current - 2 + count) % count + 1)
+      case "back" then browser.back()
+      case "forward" then browser.forward()
+      case "zoomIn" then Shortcuts.zoom(browser, 1.1)
+      case "zoomOut" then Shortcuts.zoom(browser, 1.0 / 1.1)
+      case "actualSize" then Shortcuts.zoom(browser, 0.0)
+      case "settings" then settings()
+      case _ then return false
+    end
+    return true
+  end
+
+  -- The next one found, or the one before; with nothing looked for yet,
+  -- what to look for is asked.
+  static local fn found(browser: Browser, backwards: boolean) -> nil
+    if browser.sought == "" then
+      browser.showFind(true)
+    else
+      browser.findOnPage(browser.sought, backwards)
+    end
+  end
+
+  -- The page zoomed by `by` (0, back to its size).
+  static fn zoom(browser: Browser, by: float) -> nil
+    local page = browser.tab().page
+    if page == nil then
+      return
+    end
+    if by == 0.0 then
+      page!.setZoom(1.0)
+    else
+      page!.setZoom(Math.clamp(page!.zoom * by, 0.5, 3.0))
+    end
+  end
+end

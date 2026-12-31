@@ -1,74 +1,49 @@
 -- The tabs, side by side under the bar when there are two or more, as
 -- Safari's on an iPad: each as wide as the rest, the one shown lighter,
--- its × at the right to close it.
+-- its × at the right to close it. One dragged along the strip goes to
+-- where it is let go, the others making room (`TabRow`).
 
 from uikit import *
 from model import Browser, Tab
 from Look import Look
+from TabRow import TabRow, TabDrag
 from "wmapi" import SystemLook
 
 export class TabStrip extends View
   browser: Browser
+
+  -- The tab in hand, for as long as it is.
+  static drag: TabDrag = TabDrag()
 
   fn init(browser: Browser, key: string? = nil)
     self.super(key)
     self.browser = browser
   end
 
-  fn ticks() -> boolean
-    return true
-  end
-
-  -- How lit each tab is, 0 to 1, by tab: the one shown lights up as the
-  -- one before it dims, rather than the two swapping at once. A tab
-  -- that comes while the strip is there lights up from nothing.
-  fn tick(el: Element, dt: float) -> nil
-    local bag: table = el.data.scratch
-    local browser = self.browser
-    local step = Math.min(dt, 0.05)
-    local moved = false
-    for i = 1, #browser.tabs do
-      local id = browser.tabs[i].id
-      local name = "lit:" .. id
-      local on = 0.0
-      if i == browser.current then
-        on = 1.0
-      end
-      if bag[name] == nil and bag.built == true then
-        bag[name] = Tracker(value: 0.0, duration: 0.2, easing: EasingTypes.OutQuad)
-      end
-      if trackerIn(bag, name, on, 0.2, EasingTypes.OutQuad).step(step) then
-        moved = true
-      end
-    end
-    bag.built = true
-    if moved then
-      el.markNeedsBuild()
-    end
-  end
-
   fn body(context: BuildContext) -> View
     local browser = self.browser
-    local bag: table = context.element().data.scratch
     local cells: table<View> = {}
+    local names: table<string> = {}
     for i = 1, #browser.tabs do
-      local lit = 0.0
-      if i == browser.current then
-        lit = 1.0
-      end
-      local tracker = bag["lit:" .. browser.tabs[i].id] as Tracker?
-      if tracker != nil then
-        lit = tracker!.current
-      end
-      Table.insert(cells, TabStrip.cell(browser, i, lit).expanded())
+      Table.insert(cells, TabCell(browser, browser.tabs[i], i == browser.current))
+      Table.insert(names, "tab:" .. browser.tabs[i].id)
     end
-    return HStack(alignment: StackAlignment.Fill, spacing: 1.0, children: cells).accessibility(role: AccessRole.TabList, label: "Tabs")
+    return TabRow(cells, names, browser.current, Look.tabOn, drag: TabStrip.drag, onMove: fn(at: integer, to: integer)
+      TabStrip.move(browser, at, to)
+    end).accessibility(role: AccessRole.TabList, label: "Tabs")
       .frame(height: Look.stripHeight)
       .background(Look.strip)
   end
 
-  static fn cell(browser: Browser, index: integer, lit: float) -> View
-    return TabCell(browser, index, lit, key: "tab:" .. browser.tabs[index].id)
+  -- The tab at `at` taken to `to`; the one shown stays shown.
+  static fn move(browser: Browser, at: integer, to: integer) -> nil
+    local shown = browser.tab()
+    local tab = browser.tabs[at]
+    Table.remove(browser.tabs, at)
+    Table.insert(browser.tabs, tab, to)
+    browser.current = Table.indexOf(browser.tabs, shown) ?? 1
+    browser.saveSession()
+    browser.touch()
   end
 end
 
@@ -76,52 +51,60 @@ end
 -- the one shown or the pointer is over it, as Safari's on a Mac.
 export class TabCell extends View
   browser: Browser
-  index: integer
-  lit: float
+  tab: Tab
+  shown: boolean
 
-  fn init(browser: Browser, index: integer, lit: float, key: string? = nil)
+  fn init(browser: Browser, tab: Tab, shown: boolean, key: string? = nil)
     self.super(key)
     self.browser = browser
-    self.index = index
-    self.lit = lit
+    self.tab = tab
+    self.shown = shown
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- The × fades in as the pointer comes, and out as it goes: drawn, not
+  -- built.
+  fn tick(el: Element, dt: float) -> nil
+    stepMotions(el, {self.cross(el.data)}, dt)
+  end
+
+  local fn cross(data: ElementData) -> AnimationController
+    return motionOn(data.scratch, "cross", self.shown or data.scratch.over == true, Durations.hover)
   end
 
   fn body(context: BuildContext) -> View
     local data: ElementData = context.data()
     local browser = self.browser
-    local index = self.index
-    local tab = browser.tabs[index]
-    local shown = index == browser.current
-    local hovered = data.hovered == true
-    local close = GestureArea(
-      child: Icon(Icons.close, size: Look.smallSize + 3.0, color: SystemLook.dimText).frame(width: Look.stripHeight, height: Look.stripHeight),
+    local tab = self.tab
+    local cross = self.cross(data)
+    local close = Pressable(
+      Icon(Icons.close, size: Look.smallSize + 3.0, color: SystemLook.dimText).frame(width: Look.stripHeight, height: Look.stripHeight),
       onTap: fn()
-        browser.closeTab(index)
+        browser.closeTab(Table.indexOf(browser.tabs, tab) ?? 0)
       end
     ).accessibility(role: AccessRole.Button, label: "Close Tab")
-    local ink = SystemLook.dimText.lerp(SystemLook.text, self.lit)
+    local ink = SystemLook.dimText
+    if self.shown then
+      ink = SystemLook.text
+    end
     local row = HStack(alignment: StackAlignment.Center, spacing: 0.0) do
       Spacer().frame(width: Look.stripHeight)
       Text(tab.label()).font(Look.smallSize + 1.0).foregroundStyle(ink).lineLimit(1).centered().expanded()
-      if shown or hovered then
-        show(close)
-      else
-        Spacer().frame(width: Look.stripHeight)
-      end
+      Motion(child: close, opacity: fn() -> float
+        return cross.value
+      end, still: true)
     end
-    local fill = Look.strip.lerp(Look.tabOn, self.lit)
-    if hovered and not shown then
-      fill = fill.lerp(Look.tabOn, 0.35)
+    local choose = fn()
+      browser.select(Table.indexOf(browser.tabs, tab) ?? 0)
     end
-    return GestureArea(
-      child: row.frame(height: Look.stripHeight).background(fill),
-      onTap: fn()
-        browser.select(index)
-      end,
-      onHover: fn(inside: boolean)
-        data.hovered = inside
-        context.markNeedsBuild()
-      end
-    ).accessibility(role: AccessRole.Tab, label: tab.label(), selected: shown)
+    local cell = Pressable.row(row.frame(height: Look.stripHeight), onTap: choose, onHover: fn(inside: boolean)
+      data.scratch.over = inside
+      stirred(context)
+    end)
+    cell.onDragTo = TabStrip.drag.follow("tab:" .. tab.id, choose)
+    return cell.accessibility(role: AccessRole.Tab, label: tab.label(), selected: self.shown)
   end
 end

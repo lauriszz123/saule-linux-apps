@@ -1,0 +1,178 @@
+-- The page with the keyboard: what is typed, and the keys that type
+-- nothing (Return, arrows, Backspace) or go with Ctrl, sent to it; the
+-- window's own (`Shortcuts`) go on to the window.
+--
+-- With a Mac's modifiers they do what they do on a Mac. A page knows
+-- Ctrl, Home and End, so that is what it is sent:
+--
+--   Command+Left, Right         Home, End
+--   Command+Up, Down            Ctrl+Home, Ctrl+End
+--   Command+Backspace, Delete   Shift+Home (Shift+End), then the key
+--   Option+arrows, Backspace,   the same with Ctrl
+--     Delete
+--   Command+anything else       Ctrl and it: Command+C copies
+
+import shine
+import webengine
+from uikit import *
+from model import Browser
+from PageView import PageView
+from Shortcuts import Shortcuts
+
+-- One key as a page is sent it.
+export class PagePress
+  name: string
+  ctrl: boolean
+  shift: boolean
+  alt: boolean
+
+  fn init(name: string, ctrl: boolean = false, shift: boolean = false, alt: boolean = false)
+    self.name = name
+    self.ctrl = ctrl
+    self.shift = shift
+    self.alt = alt
+  end
+
+  -- "ctrl+shift+home".
+  fn said() -> string
+    local parts: table<string> = {}
+    if self.ctrl then
+      Table.insert(parts, "ctrl")
+    end
+    if self.shift then
+      Table.insert(parts, "shift")
+    end
+    if self.alt then
+      Table.insert(parts, "alt")
+    end
+    Table.insert(parts, self.name)
+    return String.join("+", parts)
+  end
+end
+
+export class PageKeys
+  -- What each key held down was sent as, so that letting it go is told of
+  -- that, whichever modifiers are still held by then.
+  static local down: table<string, PagePress> = {}
+
+  -- What the page is sent for `e`, in order.
+  static fn of(e: KeyEvent) -> table<PagePress>
+    local name = e.key
+    if e.meta and not e.ctrl and not e.alt then
+      match name
+        case "left" then return {PagePress("home", shift: e.shift)}
+        case "right" then return {PagePress("end", shift: e.shift)}
+        case "up" then return {PagePress("home", ctrl: true, shift: e.shift)}
+        case "down" then return {PagePress("end", ctrl: true, shift: e.shift)}
+        case "backspace" then return {PagePress("home", shift: true), PagePress("backspace")}
+        case "delete" then return {PagePress("end", shift: true), PagePress("delete")}
+        case _ then nil
+      end
+    end
+    if e.alt and not e.ctrl and not e.meta and Table.contains({"left", "right", "up", "down", "backspace", "delete"}, name) then
+      return {PagePress(name, ctrl: true, shift: e.shift)}
+    end
+    if PageKeys.single(e) and e.shift then
+      name = String.upper(name)
+    end
+    return {PagePress(name, ctrl: e.ctrl or e.meta, shift: e.shift, alt: e.alt)}
+  end
+
+  -- A character with no modifier but Shift.
+  static fn single(e: KeyEvent) -> boolean
+    return String.len(e.key) == 1 and not e.ctrl and not e.alt and not e.meta
+  end
+
+  -- `e` pressed (`down`) or let go, told by `tell`: whether the page
+  -- took it.
+  static fn send(e: KeyEvent, down: boolean, tell: fn(PagePress, boolean) -> boolean) -> boolean
+    if not down then
+      local sent: PagePress? = PageKeys.down[e.key]
+      if sent != nil then
+        Table.removeKey(PageKeys.down, e.key)
+        return tell(sent!, false)
+      end
+      return tell(PagePress(e.key, ctrl: e.ctrl or e.meta, shift: e.shift, alt: e.alt), false)
+    end
+    local presses = PageKeys.of(e)
+    for i = 1, #presses - 1 do
+      tell(presses[i], true)
+      tell(presses[i], false)
+    end
+    local last = presses[#presses]
+    PageKeys.down[e.key] = last
+    return tell(last, true)
+  end
+
+  static fn keyed(browser: Browser, child: View) -> View
+    -- A key to the page as a key: all but the characters of a box that
+    -- takes typing, which come as text (a key's name is not what
+    -- Shift makes it). Outside one, a page's own keys (a video's
+    -- Space, K, J and L) reach it as pressed, a letter with Shift as
+    -- its capital.
+    local send = fn(e: KeyEvent, down: boolean) -> boolean
+      local page = browser.tab().page
+      if page == nil then
+        return false
+      end
+      -- Escape leaves a video played full screen, as on any computer.
+      if e.key == "escape" and browser.fullscreen then
+        if down then
+          browser.leaveFullscreen()
+        end
+        return true
+      end
+      -- The window's own keys: the page takes every key it is sent.
+      if Shortcuts.of(e, browser.tab().box) != "" then
+        return false
+      end
+      local character = PageKeys.single(e) or e.key == "space"
+      if character and browser.pageTyping() then
+        return true
+      end
+      -- A character typed on a keyboard into a box a script focused:
+      -- from here on it takes text, as the keyboard's layout makes it
+      -- (this key still goes as a key). The screen's keyboard stays
+      -- down, no finger having touched the box.
+      local tab = browser.tab()
+      if down and character and tab.box and not e.ctrl and not e.alt and not e.meta then
+        tab.keyed = true
+        browser.touch()
+      end
+      -- Before a paste, the page is given what is on the system's
+      -- clipboard (another app's copy).
+      if down and e.command() and e.key == "v" then
+        Web.clipboardGive(Clipboard.get())
+      end
+      return PageKeys.send(e, down, fn(press: PagePress, on: boolean) -> boolean
+        return page!.key(press.name, on, press.ctrl, press.shift, press.alt, false)
+      end)
+    end
+    return Focus(
+      -- The keyboard stays here through a click on the toolbar.
+      keepsKeyboard: true,
+      child: child,
+      node: PageView.node,
+      wantsText: browser.pageTyping(),
+      onText: fn(typed: string) -> boolean
+        local page = browser.tab().page
+        if page != nil then
+          page!.text(typed)
+        end
+        return true
+      end,
+      onKeyDown: fn(e: KeyEvent) -> boolean
+        return send(e, true)
+      end,
+      onKeyUp: fn(e: KeyEvent) -> boolean
+        return send(e, false)
+      end,
+      onFocusChange: fn(gained: boolean)
+        local page = browser.tab().page
+        if page != nil then
+          page!.focus(gained)
+        end
+      end
+    )
+  end
+end

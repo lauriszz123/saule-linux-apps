@@ -1,0 +1,167 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Browser
+from views import BrowserWindow, Look, PageKeys, PagePress, Shortcuts
+
+local fn key(name: string, shift: boolean = false, ctrl: boolean = false, alt: boolean = false, meta: boolean = false) -> KeyEvent
+  return KeyEvent(KeyEventKind.Down, key: name, shift: shift, ctrl: ctrl, alt: alt, meta: meta)
+end
+
+-- What a page is sent for `e`, one after the other.
+local fn sent(e: KeyEvent) -> string
+  local names: table<string> = {}
+  for press in PageKeys.of(e) do
+    Table.insert(names, press.said())
+  end
+  return String.join(" ", names)
+end
+
+local fn opened(browser: Browser) -> Tester
+  Look.follow()
+  return Tester(BrowserWindow(browser), width: 1280, height: 800)
+end
+
+-- With Command: taken at the end of a frame, so seen in the next.
+local fn pressed(t: Tester, keys: string) -> nil
+  t.press(keys)
+  t.settle()
+end
+
+describe "a page's keys" do
+  test "Command with an arrow goes to the ends of the line and of the page" do
+    expect(sent(key("left", meta: true))).toBe("home")
+    expect(sent(key("right", shift: true, meta: true))).toBe("shift+end")
+    expect(sent(key("up", meta: true))).toBe("ctrl+home")
+    expect(sent(key("down", shift: true, meta: true))).toBe("ctrl+shift+end")
+  end
+
+  test "Command with Backspace deletes to the start of the line, with Delete to its end" do
+    expect(sent(key("backspace", meta: true))).toBe("shift+home backspace")
+    expect(sent(key("delete", meta: true))).toBe("shift+end delete")
+  end
+
+  test "Option goes and deletes by words, as Ctrl does" do
+    expect(sent(key("left", alt: true))).toBe("ctrl+left")
+    expect(sent(key("right", shift: true, alt: true))).toBe("ctrl+shift+right")
+    expect(sent(key("backspace", alt: true))).toBe("ctrl+backspace")
+    expect(sent(key("delete", alt: true))).toBe("ctrl+delete")
+    expect(sent(key("left", ctrl: true))).toBe("ctrl+left")
+  end
+
+  test "Command is a page's Ctrl, and the rest is as pressed" do
+    expect(sent(key("c", meta: true))).toBe("ctrl+c")
+    expect(sent(key("z", shift: true, meta: true))).toBe("ctrl+shift+z")
+    expect(sent(key("left"))).toBe("left")
+    expect(sent(key("k", shift: true))).toBe("shift+K")
+  end
+
+  test "a key let go is the one that was sent, though Command is already up" do
+    local heard: table<string> = {}
+    local tell = fn(press: PagePress, on: boolean) -> boolean
+      local way = "up "
+      if on then
+        way = "down "
+      end
+      Table.insert(heard, way .. press.said())
+      return true
+    end
+    PageKeys.send(key("backspace", meta: true), true, tell)
+    PageKeys.send(key("backspace"), false, tell)
+    expect(String.join(", ", heard)).toBe("down shift+home, up shift+home, down backspace, up backspace")
+    PageKeys.send(key("left", meta: true), true, tell)
+    PageKeys.send(key("left"), false, tell)
+    expect(heard[#heard]).toBe("up home")
+  end
+end
+
+describe "the window's keys" do
+  before do
+    FakeWm.install()
+    Fake.home()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "Command does what it does in a Mac's browser" do
+    local does = {
+      {"t", "newTab"}, {"w", "closeTab"}, {"l", "address"}, {"r", "reload"}, {"[", "back"}, {"]", "forward"},
+      {"f", "find"}, {"g", "findNext"}, {"=", "zoomIn"}, {"-", "zoomOut"}, {"0", "actualSize"}, {",", "settings"},
+    }
+    for pair in does do
+      expect(Shortcuts.of(key(pair[1], meta: true))).toBe(pair[2])
+    end
+    expect(Shortcuts.of(key("[", shift: true, meta: true))).toBe("previousTab")
+    expect(Shortcuts.of(key("]", shift: true, meta: true))).toBe("nextTab")
+    expect(Shortcuts.of(key("g", shift: true, meta: true))).toBe("findPrevious")
+  end
+
+  test "Ctrl does so too, but for what a page has of its own" do
+    for name in {"t", "w", "l", "r", "f", "g", "=", "-", "0", "tab"} do
+      expect(Shortcuts.of(key(name, ctrl: true)) != "").toBe(true)
+    end
+    for name in {"[", "]", ",", "c", "k", "left"} do
+      expect(Shortcuts.of(key(name, ctrl: true))).toBe("")
+    end
+    for name in {"left", "right", "up", "down", "backspace", "delete", "c", "v", "a", "z"} do
+      expect(Shortcuts.of(key(name, meta: true))).toBe("")
+    end
+  end
+
+  test "Alt with an arrow goes back and forward, but by a word where a box is typed in" do
+    expect(Shortcuts.of(key("left", alt: true))).toBe("back")
+    expect(Shortcuts.of(key("right", alt: true))).toBe("forward")
+    expect(Shortcuts.of(key("left", alt: true), true)).toBe("")
+    expect(Shortcuts.of(key("t", alt: true, ctrl: true))).toBe("")
+  end
+
+  test "Command+T opens a tab, its address typed at once, and Command+W closes it" do
+    local browser = Browser()
+    local t = opened(browser)
+    pressed(t, "cmd+t")
+    expect(#browser.tabs).toBe(2)
+    expect(browser.current).toBe(2)
+    t.typeText("saule")
+    expect(browser.typed).toBe("saule")
+    t.press("escape")
+    pressed(t, "cmd+w")
+    expect(#browser.tabs).toBe(1)
+    t.close()
+  end
+
+  test "Command+Shift+[ and ] go from tab to tab, round and round" do
+    local browser = Browser()
+    browser.openTab("https://one.example/", false)
+    browser.openTab("https://two.example/", false)
+    local t = opened(browser)
+    expect(browser.current).toBe(3)
+    pressed(t, "cmd+shift+]")
+    expect(browser.current).toBe(1)
+    pressed(t, "cmd+shift+[")
+    expect(browser.current).toBe(3)
+    pressed(t, "cmd+shift+[")
+    expect(browser.current).toBe(2)
+    t.close()
+  end
+
+  test "Command+F asks what to find, and Command+G goes to the next one" do
+    local browser = Browser()
+    local t = opened(browser)
+    pressed(t, "cmd+g")
+    expect(browser.finding).toBe(true)
+    t.press("escape")
+    expect(browser.finding).toBe(false)
+    pressed(t, "cmd+f")
+    expect(browser.finding).toBe(true)
+    t.close()
+  end
+
+  test "Command+comma opens the extensions" do
+    local t = opened(Browser())
+    expect(t.has("More Extensions")).toBe(false)
+    pressed(t, "cmd+,")
+    expect(t.has("More Extensions")).toBe(true)
+    t.close()
+  end
+end

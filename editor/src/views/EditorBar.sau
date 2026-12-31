@@ -5,6 +5,7 @@
 --
 --   [New] [Open…] [Save]        Notes.txt — Edited        [A−] [A+] [Wrap]
 
+import shine
 from uikit import *
 from model import Document
 from Look import Look
@@ -54,18 +55,7 @@ export class EditorBar extends View
 
   fn body(context: BuildContext) -> View
     local document = self.document
-    local name = Text(document.title()).role(TextRole.Headline).foregroundStyle(SystemLook.text)
-    local title: table<View> = {name.lineLimit(1)}
-    if document.edited() then
-      local edited = Text("— Edited").role(TextRole.Body)
-      Table.insert(title, edited.foregroundStyle(SystemLook.dimText))
-    end
-    local named = HStack(
-      alignment: StackAlignment.Center,
-      sizing: StackSize.Fit,
-      spacing: 6.0,
-      children: title
-    )
+    local named = EditedName(document.title(), document.edited(), key: "named")
 
     local centre = StackAlignment.Center
     local fit = StackSize.Fit
@@ -91,7 +81,7 @@ export class EditorBar extends View
     if document.edited() then
       said = said .. ", edited"
     end
-    local middle = Clip(child: named.centered()).accessibility(role: AccessRole.Heading, label: said, level: 1)
+    local middle = Clip(child: named).accessibility(role: AccessRole.Heading, label: said, level: 1)
     local compact = self.compact
     return Toolbar(height: Look.barHeight, spacing: 8.0, windowTitle: false) do
       show(left)
@@ -99,6 +89,92 @@ export class EditorBar extends View
       if not compact then
         show(right)
       end
+    end
+  end
+end
+
+-- The document's name in the middle, and "— Edited" after it while it has
+-- changes not saved: that fades in and out as the name makes room for it,
+-- rather than the name jumping aside at the first key typed. Where there
+-- is no room for both, the name alone.
+class EditedName extends View
+  name: string
+  edited: boolean
+
+  static const gap: float = 6.0
+
+  fn init(name: string, edited: boolean, key: string? = nil)
+    self.super(key)
+    self.name = name
+    self.edited = edited
+  end
+
+  fn childViews() -> table<View>
+    local views: table<View> = {
+      Text(self.name).role(TextRole.Headline).foregroundStyle(SystemLook.text).lineLimit(1),
+      Text("— Edited").role(TextRole.Body).foregroundStyle(SystemLook.dimText).lineLimit(1),
+    }
+    return views
+  end
+
+  local fn share(bag: table) -> AnimationController
+    -- Another document's name is another name: it is as it is at once.
+    if bag.name != self.name then
+      bag.name = self.name
+      bag.share = nil
+    end
+    return motionOn(bag, "share", self.edited, Durations.base, Easings.enter)
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    stepMotions(el, {self.share(el.data.scratch)}, dt)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = constraints.biggest()
+    local name = el.childAt(1)!.layout(Constraints(0.0, size.width, 0.0, size.height))
+    local word = el.childAt(2)!.layout(Constraints(0.0, Math.huge, 0.0, size.height))
+    local wide = name.width + EditedName.gap + word.width
+    local fits = wide <= size.width
+    el.data.scratch.fits = fits
+    if not fits then
+      wide = name.width
+    end
+    local left = (size.width - wide) / 2.0
+    local first = left
+    local second = left + name.width + EditedName.gap
+    if Locale.rightToLeft() then
+      first = left + wide - name.width
+      second = left
+    end
+    el.childAt(1)!.offset = Offset(first, (size.height - name.height) / 2.0)
+    el.childAt(2)!.offset = Offset(second, (size.height - word.height) / 2.0)
+    -- How far the name stands from the middle to make room.
+    el.data.scratch.aside = (size.width - name.width) / 2.0 - first
+    return size
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local motion = self.share(el.data.scratch)
+    if motion.isRunning() then
+      el.wake()
+      Repaint.requestMarked()
+    end
+    local share = motion.value
+    local aside = (el.data.scratch.aside as float?) ?? 0.0
+    if not MotionPrefs.reduced or share <= 0.0 then
+      x += aside * (1.0 - share)
+    end
+    el.childAt(1)!.paint(x, y)
+    if share > 0.0 and el.data.scratch.fits == true then
+      local was = shine.Graphics.getOpacity()
+      shine.Graphics.setOpacity(was * share)
+      el.childAt(2)!.paint(x, y)
+      shine.Graphics.setOpacity(was)
     end
   end
 end

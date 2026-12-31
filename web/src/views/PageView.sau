@@ -1,5 +1,5 @@
 -- The page of the tab shown: its newest frame drawn, and the finger,
--- the mouse, the wheel and the keys sent to it.
+-- the mouse and the wheel sent to it (the keys are `PageKeys`').
 --
 -- Frames come one of two ways. Drawn by the processor, they are in
 -- memory the page shares (`WebPage.memory`), and the picture made from
@@ -181,13 +181,17 @@ export class PageView extends View
   -- How far a page goes for a wheel's notch, in points: WebKit's.
   static const notch: float = 40.0
 
+  -- What a page is on until it has drawn.
+  static fn ground() -> Color
+    if SystemLook.light then
+      return Color(1.0, 1.0, 1.0)
+    end
+    return Color(0.12, 0.12, 0.13)
+  end
+
   fn paint(el: Element, x: float, y: float) -> nil
     local tab = self.browser.tab()
-    if SystemLook.light then
-      Graphics.setColor(1.0, 1.0, 1.0, 1.0)
-    else
-      Graphics.setColor(0.12, 0.12, 0.13, 1.0)
-    end
+    PageView.ground().apply()
     local picture = tab.picture
     if picture == nil then
       Graphics.rectangle("fill", x, y, el.size.width, el.size.height)
@@ -313,82 +317,6 @@ export class PageView extends View
       case _ then
         return false
     end
-  end
-
-  -- The page with the keyboard: what is typed, and the keys that type
-  -- nothing (Return, arrows, Backspace) or go with Ctrl.
-  static fn keyed(browser: Browser, child: View) -> View
-    local single = fn(e: KeyEvent) -> boolean
-      return String.len(e.key) == 1 and not e.ctrl and not e.alt and not e.meta
-    end
-    -- A key to the page as a key: all but the characters of a box that
-    -- takes typing, which come as text (a key's name is not what
-    -- Shift makes it). Outside one, a page's own keys (a video's
-    -- Space, K, J and L) reach it as pressed, a letter with Shift as
-    -- its capital.
-    local send = fn(e: KeyEvent, down: boolean) -> boolean
-      local page = browser.tab().page
-      if page == nil then
-        return false
-      end
-      -- Escape leaves a video played full screen, as on any computer.
-      if e.key == "escape" and browser.fullscreen then
-        if down then
-          browser.leaveFullscreen()
-        end
-        return true
-      end
-      local character = single(e) or e.key == "space"
-      if character and browser.pageTyping() then
-        return true
-      end
-      -- A character typed on a keyboard into a box a script focused:
-      -- from here on it takes text, as the keyboard's layout makes it
-      -- (this key still goes as a key). The screen's keyboard stays
-      -- down, no finger having touched the box.
-      local tab = browser.tab()
-      if down and character and tab.box and not e.ctrl and not e.alt and not e.meta then
-        tab.keyed = true
-        browser.touch()
-      end
-      local name = e.key
-      if single(e) and e.shift then
-        name = String.upper(name)
-      end
-      -- Command is the page's Control, as on a Mac: Command-C copies,
-      -- Command-V pastes. Before a paste, the page is given what is on
-      -- the system's clipboard (another app's copy).
-      if down and e.command() and e.key == "v" then
-        Web.clipboardGive(Clipboard.get())
-      end
-      return page!.key(name, down, e.ctrl or e.meta, e.shift, e.alt, false)
-    end
-    return Focus(
-      -- The keyboard stays here through a click on the toolbar.
-      keepsKeyboard: true,
-      child: child,
-      node: PageView.node,
-      wantsText: browser.pageTyping(),
-      onText: fn(typed: string) -> boolean
-        local page = browser.tab().page
-        if page != nil then
-          page!.text(typed)
-        end
-        return true
-      end,
-      onKeyDown: fn(e: KeyEvent) -> boolean
-        return send(e, true)
-      end,
-      onKeyUp: fn(e: KeyEvent) -> boolean
-        return send(e, false)
-      end,
-      onFocusChange: fn(gained: boolean)
-        local page = browser.tab().page
-        if page != nil then
-          page!.focus(gained)
-        end
-      end
-    )
   end
 
   -- The tab's last frame filling the box, as Safari's overview has them:

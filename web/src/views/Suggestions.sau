@@ -105,7 +105,7 @@ export class AddressPanel extends View
     local rows: table<View> = {AddressPanel.editRow(browser, self.width)}
     for i = 1, #found do
       Table.insert(rows, Spacer().frame(height: 1.0).background(SystemLook.hairline).padding(insets: EdgeInsets.symmetric(horizontal: 10.0)))
-      Table.insert(rows, SuggestionRow(browser, found[i], i, key: "row" .. i))
+      Table.insert(rows, SuggestionRow.arriving(browser, found[i], i))
     end
     local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0, children: rows)
     local foot = 0.0
@@ -154,8 +154,8 @@ export class AddressPanel extends View
       end,
       key: "typing"
     ).accessibilityLabel("Address")
-    local cancel = GestureArea(
-      child: Text("Cancel").font(Look.textSize).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 10.0)).centered().frame(height: Look.fieldHeight),
+    local cancel = Pressable(
+      Text("Cancel").font(Look.textSize).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 10.0)).centered().frame(height: Look.fieldHeight),
       onTap: fn()
         browser.stopEditing()
       end
@@ -194,7 +194,7 @@ export class SuggestionList extends View
       if i > 1 then
         Table.insert(rows, Spacer().frame(height: 1.0).background(SystemLook.hairline).padding(insets: EdgeInsets.symmetric(horizontal: 10.0)))
       end
-      Table.insert(rows, SuggestionRow(self.browser, found[i], i, key: "row" .. i))
+      Table.insert(rows, SuggestionRow.arriving(self.browser, found[i], i))
     end
     local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0, children: rows)
     return Glass.surface(column.padding(insets: EdgeInsets.symmetric(vertical: 4.0)), 12.0).frame(width: self.width)
@@ -215,28 +215,49 @@ class SuggestionRow extends View
     self.index = index
   end
 
+  -- A row that fades in as it is first offered, dropping a little; one
+  -- still offered as more is typed only stays, by what it opens.
+  static fn arriving(browser: Browser, suggestion: Suggestion, index: integer) -> View
+    local name = "search"
+    if not suggestion.search then
+      name = suggestion.title .. "\t" .. suggestion.site
+    end
+    return Appear(SuggestionRow(browser, suggestion, index), id: "row", rise: -4.0, arrives: true, key: "offered:" .. name)
+  end
+
   fn ticks() -> boolean
     return true
   end
 
+  -- The light is drawn as it comes and goes; what is written turns white
+  -- half way, which is all that is built for it.
   fn tick(el: Element, dt: float) -> nil
-    if motionOn(el.data.scratch, "lit", self.lit(el.data), Durations.hover).step(dt) then
-      el.markNeedsBuild()
+    local bag: table = el.data.scratch
+    local lit, press = self.lights(el.data)
+    if stepMotions(el, {lit, press}, dt) then
+      el.markNeedsPaint()
+      if (Math.max(lit.value, press.value) > 0.5) != (bag.bright == true) then
+        el.markNeedsBuild()
+      end
     end
   end
 
-  local fn lit(data: ElementData) -> boolean
-    return data.hovered or self.browser.suggestAt == self.index
+  -- Lit under the pointer or the arrow keys, and while a finger is on it.
+  local fn lights(data: ElementData) -> (AnimationController, AnimationController)
+    local bag: table = data.scratch
+    local on = data.hovered or self.browser.suggestAt == self.index
+    return motionOn(bag, "lit", on, Durations.hover), pressMotion(bag, bag.down == true)
   end
 
   fn body(context: BuildContext) -> View
     local data: ElementData = context.data()
     local browser = self.browser
     local suggestion = self.suggestion
-    local lit = motionOn(data.scratch, "lit", self.lit(data), Durations.hover).value
+    local lit, press = self.lights(data)
+    data.scratch.bright = Math.max(lit.value, press.value) > 0.5
     local ink = SystemLook.text
     local dim = SystemLook.dimText
-    if lit > 0.5 then
+    if data.scratch.bright == true then
       ink = Color(1.0, 1.0, 1.0, 1.0)
       dim = Color(1.0, 1.0, 1.0, 0.75)
     end
@@ -252,13 +273,20 @@ class SuggestionRow extends View
       end
     end
     local inset = EdgeInsets.symmetric(horizontal: 10.0, vertical: Touch.pick(6.0, 10.0))
-    local fill = Colors.labelFill(Colors.primary).withAlpha(lit)
-    local shown = content.padding(insets: inset).background(fill, 6.0).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 2.0))
+    -- Held, a shade deeper than lit.
+    local ground = fn() -> Color
+      local at = Math.max(lit.value, press.value)
+      return Colors.labelFill(Colors.primary).lerp(Color(0.0, 0.0, 0.0), 0.12 * press.value).withAlpha(at)
+    end
+    local shown = LitGround(content.padding(insets: inset), ground, radius: 6.0).padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 2.0))
     return GestureArea(child: shown, onTap: fn()
       Suggestions.choose(browser, suggestion)
     end, onHover: fn(inside: boolean)
       data.hovered = inside
-      context.markNeedsBuild()
+      stirred(context)
+    end, onPressing: fn(on: boolean)
+      data.scratch.down = on
+      stirred(context)
     end).accessibility(role: AccessRole.Button, label: suggestion.title, value: suggestion.site)
   end
 end

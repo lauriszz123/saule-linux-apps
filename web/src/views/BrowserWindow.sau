@@ -4,16 +4,7 @@
 -- question, its list to choose from, the menu of a link held down, and
 -- every tab at once.
 --
--- The keys:
---
---   Ctrl+L            the address field
---   Ctrl+T, Ctrl+W    a new tab, close the tab
---   Ctrl+Tab          the next tab (with Shift, the one before)
---   Ctrl+R            reload
---   Ctrl+F            Find on Page
---   Alt+Left, Right   back, forward
---   Ctrl+= - 0        zoom in, out, actual size
---   Escape            stop typing an address, or stop loading
+-- Its keys are `Shortcuts`'.
 
 from shine import Graphics, Window, Clipboard
 from uikit import *
@@ -27,7 +18,11 @@ from Suggestions import Suggestions, SuggestionList, AddressPanel
 from Spot import Spot
 from TabOverview import TabOverview
 from FindBar import FindBar
+from Glyph import wordButton
 from QuestionSheet import QuestionSheet
+from PageKeys import PageKeys
+from Shortcuts import Shortcuts
+from TopStrip import TopStrip
 from ExtensionList import ExtensionList
 from AddressField import AddressField
 from "wmapi" import SystemLook
@@ -74,23 +69,29 @@ export class BrowserWindow extends View
   -- that has gone all the way out is left out of the next build.
   static fn step(el: Element, browser: Browser, dt: float) -> nil
     local bag: table = el.data.scratch
-    local find = motionOn(bag, "find", browser.finding and not browser.fullscreen, 0.25, EasingTypes.OutCubic)
-    local suggest = motionOn(bag, "suggest", browser.editing and String.trim(browser.typed) != "", 0.15, EasingTypes.OutCubic)
-    local overview = motionOn(bag, "overview", browser.overview, 0.36, EasingTypes.OutCubic)
+    -- The keyboard goes with the pane it types in: to it as it comes, also
+    -- one still on its way out, and from it as soon as it is to go.
+    if browser.editing != (bag.editing == true) then
+      bag.editing = browser.editing
+      if browser.editing and BrowserWindow.shown(bag, "address") > 0.0 then
+        AddressField.node.requestFocus()
+      elseif not browser.editing then
+        AddressField.node.unfocus()
+      end
+    end
+    local find = motionOn(bag, "find", browser.finding and not browser.fullscreen, Durations.base, Easings.enter)
+    local suggest = motionOn(bag, "suggest", browser.editing and String.trim(browser.typed) != "", Durations.surface, Easings.enter)
+    local address = motionOn(bag, "address", browser.editing and not Look.phone(), Durations.fast, Easings.enter)
+    local overview = motionOn(bag, "overview", browser.overview, 0.36, Easings.enter)
     if browser.overview != ((bag.overviewOn as boolean?) ?? false) then
       bag.overviewOn = browser.overview
-      -- The cards are where they are as the grid comes, not sliding
-      -- from where they were the last time.
-      if browser.overview then
-        TabOverview.places = {}
-      end
     end
     -- A frame that took long (the grid being built) moves it on by no
     -- more than a short one would, so that none of it is skipped.
     local step = Math.min(dt, 0.05)
     local moving = false
     local zoomed = overview.isRunning()
-    for motion in {find, suggest, overview} do
+    for motion in {find, suggest, address, overview} do
       if motion.isRunning() then
         motion.step(step)
         moving = true
@@ -99,7 +100,7 @@ export class BrowserWindow extends View
         end
       end
     end
-    if overview.isRunning() then
+    if overview.isRunning() and not MotionPrefs.reduced then
       TabOverview.lifted = browser.tab().id
     else
       TabOverview.lifted = 0
@@ -147,7 +148,14 @@ export class BrowserWindow extends View
       -- The overview's ground is there, whole, from the moment the tab
       -- starts to shrink (and until it has grown back): only the tab
       -- moves over it, and the other tabs and the bar fade in on it.
-      Table.insert(layers, Positioned(child: BrowserWindow.ground(), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, key: "ground"))
+      -- With Reduce motion nothing moves over it: it fades with them.
+      local ground = Motion(child: BrowserWindow.ground(), opacity: fn() -> float
+        if MotionPrefs.reduced then
+          return BrowserWindow.shown(bag, "overview")
+        end
+        return 1.0
+      end)
+      Table.insert(layers, Positioned(child: ground, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, key: "ground"))
       local grid = Motion(child: TabOverview(browser, width), opacity: fn() -> float
         return BrowserWindow.shown(bag, "overview")
       end)
@@ -158,8 +166,17 @@ export class BrowserWindow extends View
     -- The address field typed in: its pane over it, where it stands.
     local field = Spot.of("field")
     local origin = Spot.of("window")
-    if browser.editing and not Look.phone() and field != nil and origin != nil then
-      local pane = AddressPanel(browser, field!.width, key: "pane")
+    -- It fades in over the field, and out again; on its way out it is no
+    -- longer pressed.
+    local typing = browser.editing or BrowserWindow.shown(bag, "address") > 0.0
+    if typing and not Look.phone() and field != nil and origin != nil then
+      local held = ZStack(children: {
+        AddressPanel(browser, field!.width),
+        Positioned(child: Shield(not browser.editing), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0),
+      })
+      local pane = Motion(child: held, opacity: fn() -> float
+        return BrowserWindow.shown(bag, "address")
+      end)
       Table.insert(layers, Positioned(child: pane, left: field!.x - origin!.x, top: field!.y - origin!.y, key: "address"))
     end
     Spot.moved = fn()
@@ -172,36 +189,42 @@ export class BrowserWindow extends View
         browser.touch()
         return true
       end
-      return BrowserWindow.keys(browser, e)
+      return BrowserWindow.keys(context, browser, e)
     end)
   end
 
   -- The bar, the tabs and the page, and what comes over them.
   static fn window(context: BuildContext, browser: Browser, width: float, bag: table) -> View
     local tab = browser.tab()
-    local content: View = StartPage(browser, width, key: "start")
-    if not tab.blank() and not browser.engine.waiting and browser.engine.problem == "" then
-      content = PageView.keyed(browser, PageView(browser, key: "page"))
+    local layers: table<View> = {}
+    local paged = not tab.blank() and not browser.engine.waiting and browser.engine.problem == ""
+    if paged then
+      Table.insert(layers, PageKeys.keyed(browser, PageView(browser, key: "page")))
     end
-    local layers: table<View> = {content}
+    -- Over the page, or in its place: the start page, and what is said
+    -- once a page stopped. Each fades away over what comes, and in on the
+    -- page's ground; the page itself is there at once.
+    local shows = "page"
+    local front: View = Frame()
     if tab.crashed != "" and not tab.blank() then
-      Table.insert(layers, BrowserWindow.crashed(browser, tab.crashed))
+      shows = "crashed"
+      front = BrowserWindow.crashed(browser, tab.crashed)
+    elseif not paged then
+      shows = "start"
+      front = StartPage(browser, width)
     end
+    Table.insert(layers, Positioned(child: Appear(front, id: shows, rise: 0.0), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, key: "front"))
     -- On a phone the suggestions drop a little as they come over the
     -- page, and lift as they go; elsewhere they are the address field's
     -- pane (`AddressPanel`, put over the window in `body`).
     if Look.phone() and ((browser.editing and String.trim(browser.typed) != "") or BrowserWindow.shown(bag, "suggest") > 0.0) then
       local fieldWidth = Look.fieldWidth(width)
       local list = Motion(child: SuggestionList(browser, fieldWidth), dy: fn() -> float
-        return -(1.0 - BrowserWindow.shown(bag, "suggest")) * 8.0
+        return -(1.0 - BrowserWindow.shown(bag, "suggest")) * MotionPrefs.travel(8.0)
       end, opacity: fn() -> float
         return BrowserWindow.shown(bag, "suggest")
       end)
-      if Look.phone() then
-        Table.insert(layers, Positioned(child: list, bottom: 6.0, left: (width - fieldWidth) / 2.0, key: "suggestions"))
-      else
-        Table.insert(layers, Positioned(child: list, top: 6.0, left: (width - fieldWidth) / 2.0, key: "suggestions"))
-      end
+      Table.insert(layers, Positioned(child: list, bottom: 6.0, left: (width - fieldWidth) / 2.0, key: "suggestions"))
     end
 
     local column: table<View> = {}
@@ -210,16 +233,33 @@ export class BrowserWindow extends View
       Table.insert(column, WebBar(browser, width, fn()
         BrowserWindow.pageMenu(context, browser, width)
       end))
-      if #browser.tabs > 1 then
-        Table.insert(column, TabStrip(browser))
-      end
-      Table.insert(column, Spacer().frame(height: 1.0).background(SystemLook.hairline))
     end
-    Table.insert(column, ZStack(children: layers).expanded())
+    local area = ZStack(children: layers).background(Look.start).expanded()
+    if phone then
+      Table.insert(column, area)
+    else
+      -- The tabs slide out from under the bar once there are two, the page
+      -- moving down with them; the page is given its size once.
+      local line = 1.0
+      if browser.fullscreen then
+        line = 0.0
+      end
+      local below = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fill, spacing: 0.0) do
+        Spacer().frame(height: line).background(SystemLook.hairline)
+        show(area)
+      end
+      local ground = Look.start
+      if paged then
+        ground = PageView.ground()
+      end
+      Table.insert(column, TopStrip(#browser.tabs > 1 and not browser.fullscreen, Look.stripHeight, fn() -> View
+        return TabStrip(browser)
+      end, below, ground, atOnce: browser.fullscreen, key: "tabs").expanded())
+    end
     -- Find on Page rises into its place at the foot, and sinks out of it.
     if (browser.finding or BrowserWindow.shown(bag, "find") > 0.0) and not browser.fullscreen then
       Table.insert(column, Motion(child: FindBar(browser), dy: fn() -> float
-        return (1.0 - BrowserWindow.shown(bag, "find")) * Look.barHeight
+        return (1.0 - BrowserWindow.shown(bag, "find")) * MotionPrefs.travel(Look.barHeight)
       end, opacity: fn() -> float
         return BrowserWindow.shown(bag, "find")
       end, key: "find"))
@@ -266,7 +306,7 @@ export class BrowserWindow extends View
   static fn zooming(browser: Browser, bag: table) -> View
     return Canvas(painter: fn(x: float, y: float, w: float, h: float)
       local v = BrowserWindow.shown(bag, "overview")
-      if v <= 0.0 or v >= 1.0 then
+      if v <= 0.0 or v >= 1.0 or MotionPrefs.reduced then
         return
       end
       local tab = browser.tab()
@@ -402,20 +442,19 @@ export class BrowserWindow extends View
         browser.showFind(true)
       end, enabled: page != nil),
       MenuItem("Zoom In", fn()
-        BrowserWindow.zoom(browser, 1.1)
+        Shortcuts.zoom(browser, 1.1)
       end, enabled: page != nil),
       MenuItem("Zoom Out", fn()
-        BrowserWindow.zoom(browser, 1.0 / 1.1)
+        Shortcuts.zoom(browser, 1.0 / 1.1)
       end, enabled: page != nil),
       MenuItem("Actual Size", fn()
-        BrowserWindow.zoom(browser, 0.0)
+        Shortcuts.zoom(browser, 0.0)
       end, enabled: page != nil),
       MenuItem("Copy Link", fn()
         Clipboard.set(browser.tab().address)
       end, enabled: not browser.tab().blank()),
       MenuItem("Extensions", fn()
-        local origin = absoluteOf(context.element())
-        ExtensionList.present(context, browser, origin.dx + width / 2.0, origin.dy + Look.barHeight + 4.0)
+        BrowserWindow.extensions(context, browser)
       end),
       MenuItem("Clear History", fn()
         browser.history.clear()
@@ -433,37 +472,27 @@ export class BrowserWindow extends View
     showMenu(context, left, origin.dy + Look.barHeight - 4.0, items: items, width: 220.0)
   end
 
-  -- The page zoomed by `by` (0, back to its size).
-  static fn zoom(browser: Browser, by: float) -> nil
-    local page = browser.tab().page
-    if page == nil then
-      return
-    end
-    if by == 0.0 then
-      page!.setZoom(1.0)
-    else
-      page!.setZoom(Math.clamp(page!.zoom * by, 0.5, 3.0))
-    end
+  -- Web's extensions, under the bar.
+  static fn extensions(context: BuildContext, browser: Browser) -> nil
+    local origin = absoluteOf(context.element())
+    ExtensionList.present(context, browser, origin.dx + context.element().size.width / 2.0, origin.dy + Look.barHeight + 4.0)
   end
 
   -- The page stopped: why, and a way to load it again.
   static fn crashed(browser: Browser, why: string) -> View
-    local reload = GestureArea(
-      child: Text("Reload Webpage").font(Look.textSize).foregroundStyle(Look.accent).padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0)),
-      onTap: fn()
-        browser.reloadOrStop()
-        browser.touch()
-      end
-    ).accessibility(role: AccessRole.Button, label: "Reload Webpage")
+    local reload = wordButton("Reload Webpage", fn()
+      browser.reloadOrStop()
+      browser.touch()
+    end, inset: EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0))
     local column = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 10.0) do
-      Text(why).font(Look.textSize + 2.0).foregroundStyle(SystemLook.text)
+      Text(why).font(Look.textSize + 2.0).foregroundStyle(SystemLook.text).multilineTextAlignment(TextAlign.Center).padding(insets: EdgeInsets.symmetric(horizontal: 20.0))
       show(reload)
     end
     return column.centered().background(Look.start)
   end
 
-  -- The window's keys (see the top of the file).
-  static fn keys(browser: Browser, e: KeyEvent) -> boolean
+  -- The window's keys: Escape, and `Shortcuts`.
+  static fn keys(context: BuildContext, browser: Browser, e: KeyEvent) -> boolean
     -- Full screen, wherever the keyboard is in the window.
     if e.key == "escape" and browser.fullscreen then
       browser.leaveFullscreen()
@@ -485,49 +514,8 @@ export class BrowserWindow extends View
       end
       return false
     end
-    if e.alt and not e.command() then
-      if e.key == "left" then
-        browser.back()
-        return true
-      elseif e.key == "right" then
-        browser.forward()
-        return true
-      end
-      return false
-    end
-    if not e.command() then
-      return false
-    end
-    match e.key
-      case "l" then
-        browser.edit()
-        AddressField.node.requestFocus()
-      case "t" then
-        browser.newTab()
-      case "w" then
-        browser.closeTab(browser.current)
-      case "r" then
-        browser.reloadOrStop()
-      case "f" then
-        browser.showFind(true)
-      case "tab" then
-        local count = #browser.tabs
-        if e.shift then
-          browser.select((browser.current - 2 + count) % count + 1)
-        else
-          browser.select(browser.current % count + 1)
-        end
-      case "=" then
-        BrowserWindow.zoom(browser, 1.1)
-      case "+" then
-        BrowserWindow.zoom(browser, 1.1)
-      case "-" then
-        BrowserWindow.zoom(browser, 1.0 / 1.1)
-      case "0" then
-        BrowserWindow.zoom(browser, 0.0)
-      case _ then
-        return false
-    end
-    return true
+    return Shortcuts.run(browser, Shortcuts.of(e), fn()
+      BrowserWindow.extensions(context, browser)
+    end)
   end
 end

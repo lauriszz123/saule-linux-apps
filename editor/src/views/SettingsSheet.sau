@@ -75,6 +75,6 @@ export class SettingsSheet extends View
       end
     end
     -- Done, however it is closed: what was changed is kept.
-    return Sheet(column, onDone, width: 420.0, onReturn: onDone, cancelOutside: true)
+    return Sheet(column, onDone, width: 420.0, onReturn: onDone, cancelOutside: true, pulls: true)
   end
 end

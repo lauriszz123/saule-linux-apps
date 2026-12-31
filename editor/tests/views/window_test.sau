@@ -187,6 +187,8 @@ describe "The window" do
     open()
     t!.press("ctrl+n")
     t!.typeText("A new document")
+    -- The caret blinks: seen again, as it is in the picture.
+    t!.wait(0.5)
     t!.snapshot("tabs")
   end
 end

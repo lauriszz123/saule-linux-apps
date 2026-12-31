@@ -40,6 +40,15 @@ export class Tabs
     self.shown = ((self.shown - 1 + by) % count + count) % count + 1
   end
 
+  -- The tab at `at` taken to `to`; the one shown stays shown.
+  fn move(at: integer, to: integer) -> nil
+    local front = self.document()
+    local document = self.documents[at]!
+    Table.remove(self.documents, at)
+    Table.insert(self.documents, document, to)
+    self.shown = Table.indexOf(self.documents, front) ?? 1
+  end
+
   -- Take the tab at `index` away; there is always one, if new.
   fn close(index: integer) -> nil
     Table.remove(self.documents, index)

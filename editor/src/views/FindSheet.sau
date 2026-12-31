@@ -93,14 +93,18 @@ export class FindSheet extends View
       changed()
     end)
 
-    local rows: table<View> = {}
-    for hit in state.found do
-      Table.insert(rows, FindSheet.row(hit, folder, onOpen))
-    end
-    local listed: View = Spacer().frame(height: 1.0)
-    if #rows > 0 then
-      local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 1.0, children: rows).accessibility(role: AccessRole.List, label: "Results")
-      listed = ScrollView(child: list).frame(height: 200.0).background(SystemLook.page, SystemLook.corner(6.0), border: SystemLook.edge)
+    -- Only the rows in sight are built: there can be hundreds.
+    local listed: View? = nil
+    if #state.found > 0 then
+      local found = state.found
+      local high = TextStyle(SystemLook.text, TextRole.Callout.size()).lineHeight() + 8.0
+      local list = LazyList(#found, high, fn(i: integer) -> View
+        return FindSheet.row(found[i], folder, onOpen)
+      end, stamp: fn(i: integer) -> string
+        local hit = found[i]
+        return hit.path .. ":" .. hit.start .. ":" .. hit.line .. " " .. hit.text
+      end, spacing: 1.0).accessibility(role: AccessRole.List, label: "Results")
+      listed = list.frame(height: 200.0).background(SystemLook.page, SystemLook.corner(6.0), border: SystemLook.edge)
     end
     local note = state.said
     if note == "" and state.searched then
@@ -119,6 +123,11 @@ export class FindSheet extends View
       end
     end
 
+    local told: View? = nil
+    if note != "" then
+      told = Appear(Text(note).role(TextRole.Callout).foregroundStyle(SystemLook.dimText), id: note, rise: 0.0)
+    end
+
     local replaceAll = fn()
       if state.wanted != "" then
         state.asking = true
@@ -126,41 +135,62 @@ export class FindSheet extends View
       end
     end
     local onDone = self.onDone
-    local foot = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-      Button("Replace All", replaceAll, enabled: state.wanted != "")
-      Spacer()
-      Button("Done", onDone)
-      Button("Find", find, style: ButtonStyle.Prominent)
-    end
-    local label = fn(text: string) -> View
-      return Text(text).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).frame(width: 60.0 * Sizes.grown()).accessibilityHidden()
-    end
-    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 10.0) do
-      Text("Find in Files").role(TextRole.Headline).bold().foregroundStyle(SystemLook.text).accessibility(role: AccessRole.Heading, label: "Find in Files", level: 1)
-      HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-        show(label("Find"))
-        wanted.accessibilityLabel("Find").expanded()
-        Text("Match Case").role(TextRole.Callout).foregroundStyle(SystemLook.dimText).accessibilityHidden()
-        caseToggle.accessibilityLabel("Match Case")
-      end
-      HStack(alignment: StackAlignment.Center, spacing: 8.0) do
-        show(label("Replace"))
-        replacement.accessibilityLabel("Replace").expanded()
-      end
-      Text("In " .. Folder.nameOf(folder)).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).lineLimit(1)
-      show(listed)
-      if note != "" then
-        Text(note).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
-      end
-      show(foot)
-    end
     -- As wide as it reads well, or as the window allows.
     local room = context.size().width
     local wide = 520.0
     if room > 0.0 then
       wide = Math.max(Math.min(wide, room - 24.0), 280.0)
     end
-    local layers: table<View> = {Sheet(column, onDone, width: wide)}
+    -- On the narrowest, Replace All has a line of its own over the others.
+    local tight = room > 0.0 and room < 340.0
+    local foot = HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+      if not tight then
+        Button("Replace All", replaceAll, enabled: state.wanted != "")
+      end
+      Spacer()
+      Button("Done", onDone)
+      Button("Find", find, style: ButtonStyle.Prominent)
+    end
+    -- On a phone the switch has a line of its own, the field all of its own.
+    local narrow = wide < 400.0
+    local matchCase = fn() -> nil
+      Text("Match Case").role(TextRole.Callout).foregroundStyle(SystemLook.dimText).accessibilityHidden()
+      caseToggle.accessibilityLabel("Match Case")
+    end
+    local named = Math.max(60.0 * Sizes.grown(), TextStyle(SystemLook.dimText, TextRole.Callout.size()).measure("Replace").width + 1.0)
+    local label = fn(text: string) -> View
+      return Text(text).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).frame(width: named).accessibilityHidden()
+    end
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 10.0) do
+      Text("Find in Files").role(TextRole.Headline).bold().foregroundStyle(SystemLook.text).accessibility(role: AccessRole.Heading, label: "Find in Files", level: 1)
+      HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+        show(label("Find"))
+        wanted.accessibilityLabel("Find").expanded()
+        if not narrow then
+          matchCase()
+        end
+      end
+      if narrow then
+        HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+          show(label(""))
+          matchCase()
+          Spacer()
+        end
+      end
+      HStack(alignment: StackAlignment.Center, spacing: 8.0) do
+        show(label("Replace"))
+        replacement.accessibilityLabel("Replace").expanded()
+      end
+      Text("In " .. Folder.nameOf(folder)).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).lineLimit(1)
+      -- What was found opens the sheet for itself, and fades in.
+      Presence(listed, fade: true, grows: true)
+      Presence(told, fade: true, grows: true)
+      if tight then
+        Button("Replace All", replaceAll, enabled: state.wanted != "")
+      end
+      show(foot)
+    end
+    local layers: table<View> = {Sheet(column, onDone, width: wide, pulls: true)}
     local sheet: View? = nil
     if state.asking then
       local go = fn()
@@ -198,7 +228,7 @@ export class FindSheet extends View
       Text(hit.text).role(TextRole.Callout).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
     end
     local shown = line.padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: 4.0))
-    return GestureArea(child: shown, onTap: fn()
+    return Pressable.row(shown, onTap: fn()
       onOpen(hit)
     end).accessibility(role: AccessRole.Button, label: where .. ", line " .. tostring(hit.line), value: String.trim(hit.text))
   end
