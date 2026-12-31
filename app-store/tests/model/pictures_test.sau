@@ -1,0 +1,86 @@
+from Pictures import Pictures
+
+-- What was fetched, and how it goes: "fails", "stands" (never ends) or
+-- "comes".
+class Net
+  static goes: string = "comes"
+  static asked: integer = 0
+  static at: float = 100.0
+end
+
+local address = "https://dl.flathub.org/media/shot.png"
+
+local fn polled() -> boolean
+  local changed = false
+  for _ = 1, 100 do
+    if Pictures.poll() then
+      changed = true
+    end
+    Os.sleep(0.002)
+  end
+  return changed
+end
+
+describe "Pictures that do not come" do
+  before do
+    Pictures.folder = Os.tmpname() .. ".pictures"
+    Os.mkdir(Pictures.folder, true)
+    Pictures.online = true
+    Net.asked = 0
+    Net.at = 100.0
+    Pictures.now = fn() -> float
+      return Net.at
+    end
+    Pictures.fetch = fn(_address: string, file: string) -> Process?
+      Net.asked += 1
+      if Net.goes == "fails" then
+        return Os.spawn("/bin/sh", {"-c", "exit 1"})
+      elseif Net.goes == "stands" then
+        return Os.spawn("/bin/sh", {"-c", "exec sleep 20"})
+      end
+      return Os.spawn("/bin/sh", {"-c", "echo picture > '" .. file .. "'"})
+    end
+  end
+
+  test "are asked for again, later each time, and shown once they come" do
+    Net.goes = "fails"
+    expect(Pictures.path(address)).toBeNil()
+    polled()
+    expect(Net.asked).toBe(1)
+    -- Not at once.
+    expect(Pictures.path(address)).toBeNil()
+    polled()
+    expect(Net.asked).toBe(1)
+    Net.at += 4.0
+    expect(polled()).toBeTrue()
+    expect(Pictures.path(address)).toBeNil()
+    polled()
+    expect(Net.asked).toBe(2)
+    Net.at += 4.0
+    expect(polled()).toBeFalse()
+
+    Net.goes = "comes"
+    Net.at += 7.0
+    expect(polled()).toBeTrue()
+    expect(Pictures.path(address)).toBeNil()
+    expect(polled()).toBeTrue()
+    expect(Pictures.path(address)).toBe(Pictures.file(address))
+  end
+
+  test "are given up on where the connection stands still, and asked for again" do
+    local still = "https://dl.flathub.org/media/still.png"
+    Net.goes = "stands"
+    expect(Pictures.path(still)).toBeNil()
+    polled()
+    Net.goes = "comes"
+    Net.at += Pictures.patience + 1.0
+    polled()
+    expect(Pictures.path(still)).toBeNil()
+    Net.at += 4.0
+    polled()
+    expect(Pictures.path(still)).toBeNil()
+    polled()
+    expect(Pictures.path(still)).toBe(Pictures.file(still))
+    expect(Net.asked).toBe(2)
+  end
+end

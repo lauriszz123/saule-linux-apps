@@ -216,9 +216,10 @@ export class GetFace extends SingleChildView
     local r = h / 2.0 - 1.5
     Graphics.setLineWidth(2.5)
     if known < 1.0 and self.getting then
-      -- Waiting: three quarters of the ring.
+      -- Waiting: three quarters of the ring, in the accent as what it
+      -- fills with.
       local turn = ((bag.turn as float?) ?? 0.0) * 2.0 * Math.pi
-      SystemLook.dimText.withAlpha(strength * (1.0 - known)).apply()
+      SystemLook.accent.withAlpha(strength * (1.0 - known)).apply()
       Graphics.arc("line", cx, cy, r, turn, turn + Math.pi * 1.5, "open")
     end
     if known > 0.0 or not self.getting then

@@ -1,7 +1,14 @@
 -- The apps' icons and screenshots, fetched as they are first shown and
 -- kept in the person's cache folder: `path` gives a picture's file once
--- it is there, and fetches it meanwhile (a few at a time, with curl, the
--- app going on). `poll`, called every frame, says when one has arrived.
+-- it is there, and fetches it meanwhile (a few at a time, the app going
+-- on). `poll`, called every frame, says when one has arrived.
+--
+-- One that does not come is asked for again, a little later each time:
+-- the connection was lost, or stood still. Not asked for again until the
+-- app was started anew, a page opened in such a moment stayed without
+-- its pictures.
+
+from shine import Timer
 
 export class Pictures
   -- Fetching at all: off in tests, which have no network.
@@ -10,9 +17,19 @@ export class Pictures
   -- How many are fetched at once.
   static at: integer = 6
 
+  -- How long one may take before it is given up on, in seconds: a
+  -- connection that stands still keeps the others from theirs.
+  static patience: float = 30.0
+  -- How long after it did not come one is asked for again, the first time,
+  -- the second, and so on; the last from then on, while it is shown.
+  static again: table<float> = {3.0, 10.0, 30.0, 60.0}
+
   static local fetching: table<string, Process> = {}
+  static local since: table<string, float> = {}
   static local waiting: table<string> = {}
-  static local failed: table<string, boolean> = {}
+  -- How often each did not come, and when it may be asked for again.
+  static local failures: table<string, integer> = {}
+  static local due: table<string, float> = {}
   static local made: boolean = false
 
   -- The file `address` is kept in, by a name made of it.
@@ -41,12 +58,30 @@ export class Pictures
     if Os.exists(kept) then
       return kept
     end
-    if Pictures.online and Pictures.failed[address] == nil and Pictures.fetching[address] == nil
+    if Pictures.online and Pictures.due[address] == nil and Pictures.fetching[address] == nil
       and not Table.contains(Pictures.waiting, address) then
       Table.insert(Pictures.waiting, address)
       Pictures.start()
     end
     return nil
+  end
+
+  -- What fetches `address` into `file`: the system's own `pkg download`,
+  -- there from a first start; `curl` where there is no `pkg`.
+  static fetch: fn(string, string) -> Process? = fn(address: string, file: string) -> Process?
+    if Os.exists("/bin/pkg") then
+      return Os.spawn("/bin/pkg", {"download", address, file})
+    end
+    return Os.spawn("curl", {
+      "--silent", "--fail", "--location", "--max-time", "30",
+      "--user-agent", "Saule-App-Store",
+      "--output", file,
+      address,
+    })
+  end
+
+  static now: fn() -> float = fn() -> float
+    return Timer.getTime()
   end
 
   -- The next ones waiting started, as many as may go at once: the last
@@ -57,50 +92,65 @@ export class Pictures
       Pictures.made = true
     end
     local going = #Table.keys(Pictures.fetching)
+    local fetch = Pictures.fetch
+    local now = Pictures.now
     while going < Pictures.at and #Pictures.waiting > 0 do
       local address = Table.remove(Pictures.waiting)!
-      -- The system's own `pkg download`, there from a first start;
-      -- `curl` where there is no `pkg`.
-      local process: Process? = nil
-      if Os.exists("/bin/pkg") then
-        process = Os.spawn("/bin/pkg", {"download", address, Pictures.file(address) .. ".part"})
-      else
-        process = Os.spawn("curl", {
-          "--silent", "--fail", "--location", "--max-time", "30",
-          "--user-agent", "Saule-App-Store",
-          "--output", Pictures.file(address) .. ".part",
-          address,
-        })
-      end
+      local process: Process? = fetch(address, Pictures.file(address) .. ".part")
       if process == nil then
-        Pictures.failed[address] = true
+        Pictures.missed(address)
       else
         Pictures.fetching[address] = process!
+        Pictures.since[address] = now()
         going += 1
       end
     end
   end
 
-  -- Whether a picture arrived since the last poll.
+  -- `address` did not come: to be asked for again in a while.
+  static local fn missed(address: string) -> nil
+    Os.remove(Pictures.file(address) .. ".part")
+    local times = (Pictures.failures[address] ?? 0) + 1
+    Pictures.failures[address] = times
+    local now = Pictures.now
+    Pictures.due[address] = now() + Pictures.again[Math.min(times, #Pictures.again)]!
+  end
+
+  -- Whether a picture arrived since the last poll, or one that did not
+  -- come may be asked for again: what shows them is then built, which asks
+  -- for those still shown.
   static fn poll() -> boolean
-    local arrived = false
+    local changed = false
+    local clock = Pictures.now
+    local now = clock()
     for address in Table.keys(Pictures.fetching) do
       local process = Pictures.fetching[address]!
       local ended = process.poll()
+      if ended == nil and now - (Pictures.since[address] ?? now) > Pictures.patience then
+        process.kill()
+        ended = -1
+      end
       if ended != nil then
         Table.removeKey(Pictures.fetching, address)
+        Table.removeKey(Pictures.since, address)
         local kept = Pictures.file(address)
         if ended == 0 and Os.rename(kept .. ".part", kept) then
-          arrived = true
+          Table.removeKey(Pictures.failures, address)
+          changed = true
         else
-          Os.remove(kept .. ".part")
-          Pictures.failed[address] = true
+          Pictures.missed(address)
         end
+      end
+    end
+    for address in Table.keys(Pictures.due) do
+      if now >= Pictures.due[address]! then
+        Table.removeKey(Pictures.due, address)
+        changed = true
       end
     end
     if #Pictures.waiting > 0 then
       Pictures.start()
     end
-    return arrived
+    return changed
   end
 end

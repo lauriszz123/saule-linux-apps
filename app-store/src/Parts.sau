@@ -75,9 +75,10 @@ export class Parts
     end, dim: unavailable, name: app.name, key: "get " .. app.id)
   end
 
-  -- How much of a job is done, 0 to 1; below 0 while it waits its turn.
+  -- How much of a job is done, 0 to 1; below 0 while it waits its turn,
+  -- and until some of it has come: the ring turns, rather than stand empty.
   static fn fraction(job: AppJob) -> float
-    if job.phase == "waiting" or job.phase == "removing" then
+    if job.phase == "waiting" or job.phase == "removing" or (job.phase == "downloading" and job.percent <= 0) then
       return -1.0
     end
     return (job.percent as float) / 100.0
@@ -94,7 +95,7 @@ export class Parts
 
   -- What a job is doing, in words: "Downloading… 42%".
   static fn jobWords(job: AppJob) -> string
-    if job.phase == "downloading" and job.percent > 0 then
+    if job.phase == "downloading" then
       return "Downloading… " .. tostring(job.percent) .. "%"
     end
     return Parts.phaseWord(job) .. "…"

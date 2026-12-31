@@ -190,10 +190,11 @@ describe "Getting an app" do
 
   test "says what a job is doing" do
     expect(Parts.jobWords(job("x", "downloading", 42))).toBe("Downloading… 42%")
-    expect(Parts.jobWords(job("x", "downloading", 0))).toBe("Downloading…")
+    expect(Parts.jobWords(job("x", "downloading", 0))).toBe("Downloading… 0%")
     expect(Parts.jobWords(job("x", "installing", 100))).toBe("Installing…")
     expect(Parts.jobWords(job("x", "waiting"))).toBe("Waiting…")
     expect(Parts.fraction(job("x", "downloading", 25))).toBe(0.25)
+    expect(Parts.fraction(job("x", "downloading", 0))).toBe(-1.0)
     expect(Parts.fraction(job("x", "waiting"))).toBe(-1.0)
   end
 
