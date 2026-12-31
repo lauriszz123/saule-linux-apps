@@ -1,8 +1,9 @@
--- The terminal's colours: its own two, the sixteen every program names
--- (as a Mac's Terminal has them, the blues lightened to be read on a
--- dark background), and the 240 more that programs name by number.
+-- The terminal's colours: its own, the sixteen every program names, and
+-- the 240 more that programs name by number. The first two are the
+-- profile's in use (`use`).
 
 from uikit import Color
+from Profile import Profile
 
 export class Colours
   static background: Color = Color(0.11, 0.11, 0.13)
@@ -10,28 +11,29 @@ export class Colours
   static bold: Color = Color(1.0, 1.0, 1.0)
   static cursor: Color = Color(0.78, 0.78, 0.80)
   static selection: Color = Color(0.35, 0.55, 0.95, 0.40)
+  -- What was found, and the one the window is at.
+  static found: Color = Color(0.98, 0.80, 0.20, 0.35)
+  static foundNow: Color = Color(1.0, 0.62, 0.10, 0.70)
 
   -- The number that stands for "the terminal's own colour" in a cell.
   static own: integer = 256
 
-  static local named: table<table<float>> = {
-    {0.00, 0.00, 0.00},
-    {0.76, 0.21, 0.13},
-    {0.15, 0.74, 0.14},
-    {0.68, 0.68, 0.15},
-    {0.33, 0.52, 0.95},
-    {0.83, 0.22, 0.83},
-    {0.20, 0.73, 0.78},
-    {0.80, 0.80, 0.80},
-    {0.51, 0.51, 0.51},
-    {0.99, 0.22, 0.12},
-    {0.19, 0.91, 0.13},
-    {0.92, 0.93, 0.14},
-    {0.47, 0.64, 1.00},
-    {0.98, 0.21, 0.97},
-    {0.08, 0.94, 0.94},
-    {0.91, 0.92, 0.92},
-  }
+  static local named: table<Color> = {}
+
+  -- Draw with the colours of `profile` from now on.
+  static fn use(profile: Profile) -> nil
+    Colours.background = Profile.colour(profile.background)
+    Colours.foreground = Profile.colour(profile.foreground)
+    Colours.bold = Profile.colour(profile.bold)
+    Colours.cursor = Profile.colour(profile.cursor)
+    -- A wash over the text, which shows through it.
+    Colours.selection = Profile.colour(profile.selection, 0.45)
+    Colours.named = {}
+    for hex in profile.ansi do
+      Table.insert(Colours.named, Profile.colour(hex))
+    end
+    Colours.made = {}
+  end
 
   -- Made once each, as they are first asked for.
   static local made: table<integer, Color> = {}
@@ -45,8 +47,10 @@ export class Colours
     end
     local colour = Colours.foreground
     if index < 16 then
-      local rgb = Colours.named[index + 1]
-      colour = Color(rgb[1], rgb[2], rgb[3])
+      if #Colours.named == 0 then
+        Colours.use(Profile.builtIns[2])
+      end
+      colour = Colours.named[index + 1] ?? Colours.foreground
     elseif index < 232 then
       local cube = index - 16
       local r = Math.floor(cube / 36)

@@ -1,0 +1,104 @@
+-- Finding text in the terminal: a field over its top, how many places
+-- the text is in and which of them the window is at, and on to the one
+-- before or after. Return goes back through them, as they are read from
+-- the newest; Escape puts the bar away.
+
+from uikit import *
+from Commands import Commands
+from "wmapi" import SystemLook
+
+export class FindBar extends View
+  commands: Commands
+
+  fn init(commands: Commands, key: string? = nil)
+    self.super(key)
+    self.commands = commands
+  end
+
+  -- In a narrow window it is as wide as that, and would lie over the
+  -- lines it finds: it has a row of its own there, above them.
+  static fn narrow() -> boolean
+    return Math.min(Display.width(), 460.0) - Space.s2 * 2.0 < 420.0 * Sizes.grown()
+  end
+
+  fn body(context: BuildContext) -> View
+    local commands = self.commands
+    local session = commands.tabs.session()
+    local find = session.find
+    local close = fn()
+      commands.findShown = false
+      find.clear()
+      commands.stale = true
+    end
+    local step = fn(by: integer) -> Action
+      return fn()
+        find.step(session.screen, by)
+        context.markNeedsBuild()
+        Repaint.request()
+      end
+    end
+
+    local count = tostring(find.at) .. " of " .. tostring(#find.places)
+    if #find.places == 0 then
+      count = "Not found"
+    end
+    if find.text == "" then
+      -- Its line is kept: a field that moved in the tree would lose the
+      -- keyboard at the first letter.
+      count = " "
+    end
+    local room = Math.min(Display.width(), 460.0) - Space.s2 * 2.0
+    local narrow = FindBar.narrow()
+    local buttons = Touch.pick(28.0, 36.0) * Sizes.grown() * 3.0 + Space.s1 * 3.0 + Space.s2 * 2.0
+    local words = Text(count).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).lineLimit(1)
+    local wide = room - buttons
+    if not narrow then
+      wide -= 86.0 * Sizes.grown() + Space.s1
+    end
+    local field = SearchField(
+      value: find.text,
+      onChanged: fn(text: string)
+        find.search(session.screen, text)
+        context.markNeedsBuild()
+        Repaint.request()
+      end,
+      width: wide,
+      placeholder: "Find",
+      key: "find"
+    )
+    local any = #find.places > 0
+    local row = HStack(alignment: StackAlignment.Center, spacing: Space.s1) do
+      show(field)
+      if not narrow then
+        TabularFigures(words.frame(width: 86.0 * Sizes.grown()))
+      end
+      BarButton("Find Previous", step(-1), icon: Icons.expandLess, enabled: any)
+      BarButton("Find Next", step(1), icon: Icons.expandMore, enabled: any)
+      BarButton("Close", close, icon: Icons.close)
+    end
+    local stack: View = row
+    if narrow then
+      stack = VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, spacing: Space.s1) do
+        show(row)
+        TabularFigures(words)
+      end
+    end
+    local card = stack.padding(Space.s2).background(SystemLook.sheet, SystemLook.corner(Radius.lg()), border: SystemLook.edge)
+    local nothing = fn()
+    end
+    return KeyboardListener(child: GestureArea(child: card, onTap: nothing).frame(width: room), node: Commands.findNode, onKeyDown: fn(e: KeyEvent) -> boolean
+      if e.key == "escape" then
+        close()
+        return true
+      elseif e.key == "return" then
+        if e.shift then
+          step(1)()
+        else
+          step(-1)()
+        end
+        return true
+      end
+      return false
+    end)
+  end
+end

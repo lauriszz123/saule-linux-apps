@@ -1,0 +1,42 @@
+-- A key held down: Backspace repeats, and after a moment goes faster, so
+-- a long line does not take as long to delete as it took to type.
+
+export class Held
+  local key: string
+  local since: float
+  local last: float
+
+  -- Held this long, each repeat counts for two, and later for three.
+  static twice: float = 1.0
+  static thrice: float = 2.0
+  -- A pause this long between two presses is a key let go, whether or
+  -- not that was heard (the window had gone behind another).
+  static pause: float = 0.6
+
+  fn init()
+    self.key = ""
+    self.since = 0.0
+    self.last = 0.0
+  end
+
+  -- `key` went down, or repeated, at `now`: how many presses it is.
+  fn press(key: string, now: float) -> integer
+    if key != self.key or now - self.last > Held.pause then
+      self.key = key
+      self.since = now
+    end
+    self.last = now
+    if now - self.since >= Held.thrice then
+      return 3
+    elseif now - self.since >= Held.twice then
+      return 2
+    end
+    return 1
+  end
+
+  fn release(key: string) -> nil
+    if key == self.key then
+      self.key = ""
+    end
+  end
+end

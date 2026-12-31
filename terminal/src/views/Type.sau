@@ -5,107 +5,32 @@
 
 import shine
 from uikit import Display
+from model import Settings
 from "wmapi" import FontFamily, Fonts
 
 export class Type
-  -- In points: 13 unless another was chosen. The size and the font
-  -- chosen are kept in `~/.config/saule/terminal.conf`.
-  static size: float = 13.0
-
-  -- The font chosen in the settings, a file's path; "" for the one the
-  -- terminal starts with: the Nerd Font in the person's own fonts (their
-  -- prompt and editor draw icons with it), else the system's fixed-width
-  -- one.
-  static chosen: string = ""
-  -- How opaque the background is, 0.5 to 1: below 1, what is behind the
-  -- window shows through it, blurred, where the desktop has glass.
-  static opacity: float = 0.85
+  -- The font chosen is a file's path; "" is for the one the terminal
+  -- starts with: the Nerd Font in the person's own fonts (their prompt
+  -- and editor draw icons with it), else the system's fixed-width one.
   static local loadedFace: string = "-"
-  static smallest: float = 9.0
-  static largest: float = 26.0
-
   static local loadedSize: float = 0.0
+  static local loadedSpacing: float = 0.0
   static local madeFor: integer = -1
 
-  static fn settingsPath() -> string
-    local home = Os.getenv("HOME") ?? "."
-    local config = Os.getenv("XDG_CONFIG_HOME") ?? (home .. "/.config")
-    return config .. "/saule/terminal.conf"
-  end
-
-  -- Read the size kept, as the app starts.
-  static fn restore() -> nil
-    local file = Io.open(Type.settingsPath(), IoMode.Read)
-    if file == nil then
-      return
-    end
-    local text = file!.read("a") ?? ""
-    file!.close()
-    for line in String.split(text, "\n") do
-      local at = String.indexOf(line, "=")
-      local name = ""
-      local value = ""
-      if at != nil then
-        name = String.trim(String.sub(line, 1, at! - 1))
-        value = String.trim(String.sub(line, at! + 1))
-      end
-      if name == "size" then
-        local size = (value as float?) ?? Type.size
-        Type.size = Math.clamp(size, Type.smallest, Type.largest)
-      elseif name == "font" then
-        Type.chosen = value
-      elseif name == "opacity" then
-        Type.opacity = Math.clamp((value as float?) ?? Type.opacity, 0.5, 1.0)
-      end
-    end
-  end
-
-  -- Make the text larger or smaller by `by` points, and keep it.
+  -- Make the text larger or smaller by `by` points.
   static fn resize(by: float) -> nil
-    Type.size = Math.clamp(Type.size + by, Type.smallest, Type.largest)
-    Type.save()
+    Settings.size = Math.clamp(Settings.size + by, Settings.smallest, Settings.largest)
+    Settings.change()
   end
 
   -- Two fingers drawn apart (`by` above 1) or together: the text grows
   -- or shrinks with them, kept at a half point.
   static fn pinched(by: float) -> nil
-    local wanted = Math.clamp(Type.size * by, Type.smallest, Type.largest)
+    local wanted = Math.clamp(Settings.size * by, Settings.smallest, Settings.largest)
     local kept = (Math.floor(wanted * 2.0 + 0.5) as float) / 2.0
-    if kept != Type.size then
-      Type.size = kept
-      Type.save()
-    end
-  end
-
-  -- Use the font at `path` ("" for the one the terminal starts with), and
-  -- keep it.
-  static fn choose(path: string) -> nil
-    Type.chosen = path
-    Type.save()
-  end
-
-  -- Make the background `opacity` opaque (0.5 to 1), and keep it.
-  static fn setOpacity(opacity: float) -> nil
-    Type.opacity = Math.clamp(opacity, 0.5, 1.0)
-    Type.save()
-  end
-
-  static local fn save() -> nil
-    local path = Type.settingsPath()
-    local parts = String.split(path, "/")
-    Table.remove(parts)
-    Os.mkdir(String.join("/", parts), true)
-    -- Written beside it, then put in its place: a power cut leaves the
-    -- old settings or the new, never half of either.
-    local file = Io.open(path .. ".part", IoMode.Write)
-    if file != nil then
-      file!.write("size = " .. tostring(Type.size) .. "\n")
-      file!.write("opacity = " .. tostring(Type.opacity) .. "\n")
-      if Type.chosen != "" then
-        file!.write("font = " .. Type.chosen .. "\n")
-      end
-      file!.close()
-      Os.rename(path .. ".part", path)
+    if kept != Settings.size then
+      Settings.size = kept
+      Settings.change()
     end
   end
 
@@ -127,24 +52,26 @@ export class Type
   static local font: Font? = nil
   static local loadedFor: float = 0.0
 
-  -- One cell's width and height, in the screen's own pixels.
+  -- One cell's width and height, in the screen's own pixels, and how far
+  -- down in it the text starts, where lines are spaced apart.
   static cellWidth: float = 8.0
   static cellHeight: float = 16.0
+  static drop: float = 0.0
 
   -- The face, at the screen's density as it is now.
   static fn face() -> Font
     local scale = Display.scale()
     -- Made for this window (`Display.window`): a font is the window's.
-    if Type.font != nil and Type.loadedFor == scale and Type.loadedSize == Type.size and Type.loadedFace == Type.chosen and Type.madeFor == Display.window then
+    if Type.font != nil and Type.loadedFor == scale and Type.loadedSize == Settings.size and Type.loadedFace == Settings.font and Type.loadedSpacing == Settings.spacing and Type.madeFor == Display.window then
       return Type.font!
     end
-    local physical = Type.size * scale
+    local physical = Settings.size * scale
     local loaded: Font? = nil
     -- First the Nerd Font in the person's own fonts, whose icons their
     -- prompt and editor draw with; then the system's.
     local faces: table<string> = {}
-    if Type.chosen != "" then
-      Table.insert(faces, Type.chosen)
+    if Settings.font != "" then
+      Table.insert(faces, Settings.font)
     end
     local home = Os.getenv("HOME")
     if home != nil then
@@ -167,11 +94,18 @@ export class Type
     end
     Type.font = loaded
     Type.loadedFor = scale
-    Type.loadedSize = Type.size
+    Type.loadedSize = Settings.size
+    Type.loadedSpacing = Settings.spacing
     Type.madeFor = Display.window
-    Type.loadedFace = Type.chosen
+    Type.loadedFace = Settings.font
     Type.cellWidth = Math.max(loaded!.getWidth("M"), 1.0)
-    Type.cellHeight = Math.max(loaded!.getHeight(), 1.0)
+    local high = Math.max(loaded!.getHeight(), 1.0)
+    Type.cellHeight = Math.max(Math.round(high * Settings.spacing) as float, 1.0)
+    Type.drop = Math.floor((Type.cellHeight - high) / 2.0) as float
+    if Settings.spacing == 1.0 then
+      Type.cellHeight = high
+      Type.drop = 0.0
+    end
     return loaded!
   end
 

@@ -1,6 +1,6 @@
 -- The screen of cells, drawn: each line as its runs of like cells, a
 -- background where one was asked for, the text over it, then what the
--- mouse marked and the cursor.
+-- mouse marked, what was found and the cursor.
 --
 -- Drawn in the screen's own pixels (the window's scaling undone for the
 -- length of the paint), with the typeface loaded at that size: text at
@@ -11,13 +11,11 @@
 
 import shine
 from uikit import *
-from model import Colours, Run, TerminalScreen, Session, Style
+from model import Colours, Run, Session, Settings, Style, TerminalScreen
 from Type import Type
-from Selection import Selection
 
 export class TerminalCanvas extends View
   session: Session
-  selection: Selection
   focused: boolean
 
   -- Room between the window's edge and the cells, in points.
@@ -29,15 +27,22 @@ export class TerminalCanvas extends View
   static pointerX: float = 0.0
   static pointerY: float = 0.0
 
+  -- The cursor blinks: shown for half a second, then not, from the last
+  -- key pressed (`TerminalView.tick`).
+  static cursorOn: boolean = true
+  -- The bell rang, to be seen: how strongly the window is lit still, 1
+  -- to 0 (`Bell`); and how far the place just found stands out from its
+  -- line, 1 to 0 (`TerminalView`).
+  static flash: float = 0.0
+  static pop: float = 0.0
+
   fn init(
     session: Session,
-    selection: Selection,
     focused: boolean,
     key: string? = nil
   )
     self.super(key)
     self.session = session
-    self.selection = selection
     self.focused = focused
   end
 
@@ -102,14 +107,21 @@ export class TerminalCanvas extends View
 
     for row = 0, screen.rows - 1 do
       local top = oy + (row as float) * ch
-      for run in screen.shown(row).drawn() do
+      for run in screen.shown(row).drawn(screen.columns) do
         TerminalCanvas.run(run, ox + (run.column as float) * cw, top, cw, ch)
       end
     end
 
     self.marked(screen, ox, oy, cw, ch)
-    if screen.cursorShown and screen.scrolled == 0 then
-      self.block(screen, ox, oy, cw, ch)
+    if #self.session.find.places > 0 then
+      self.found(screen, ox, oy, cw, ch)
+    end
+    if screen.cursorShown and screen.scrolled == 0 and TerminalCanvas.cursorOn then
+      self.cursorAt(screen, ox, oy, cw, ch)
+    end
+    if TerminalCanvas.flash > 0.0 then
+      Colours.foreground.withAlpha(0.25 * TerminalCanvas.flash).apply()
+      Graphics.rectangle("fill", x * scale, y * scale, el.size.width * scale, el.size.height * scale)
     end
 
     Graphics.pop()
@@ -154,7 +166,7 @@ export class TerminalCanvas extends View
       return
     end
     ink.apply()
-    Graphics.print(run.text, left, top)
+    Graphics.print(run.text, left, top + Type.drop)
     if Style.has(look, Style.underline) then
       Graphics.rectangle("fill", left, top + ch - 2.0, width, 1.0)
     end
@@ -162,7 +174,7 @@ export class TerminalCanvas extends View
 
   -- What the mouse marked, as a wash over each row it touches.
   local fn marked(screen: TerminalScreen, ox: float, oy: float, cw: float, ch: float) -> nil
-    local selection = self.selection
+    local selection = self.session.selection
     if not selection.any() then
       return
     end
@@ -191,9 +203,56 @@ export class TerminalCanvas extends View
     end
   end
 
+  -- The places found, those in the window, the one it is at stronger.
+  local fn found(screen: TerminalScreen, ox: float, oy: float, cw: float, ch: float) -> nil
+    local find = self.session.find
+    local topLine = #screen.history - screen.scrolled
+    for i = 1, #find.places do
+      local place = find.places[i]
+      local row = place.line - topLine
+      if row >= 0 and row < screen.rows then
+        local colour = Colours.found
+        local out = 0.0
+        if i == find.at then
+          colour = Colours.foundNow
+          out = TerminalCanvas.pop * ch * 0.3
+        end
+        colour.apply()
+        Graphics.rectangle(
+          "fill",
+          ox + (place.column as float) * cw - out,
+          oy + (row as float) * ch - out,
+          (Math.min(place.length, screen.columns - place.column) as float) * cw + out * 2.0,
+          ch + out * 2.0
+        )
+      end
+    end
+  end
+
+  -- The cursor's shape now: what the program asked for, else as chosen.
+  static fn shape(screen: TerminalScreen) -> string
+    return match screen.cursorShape
+      case 1 then "block"
+      case 2 then "block"
+      case 3 then "underline"
+      case 4 then "underline"
+      case 5 then "bar"
+      case 6 then "bar"
+      case _ then Settings.cursor
+    end
+  end
+
+  static fn blinks(screen: TerminalScreen) -> boolean
+    if screen.cursorShape == 0 then
+      return Settings.blink
+    end
+    return screen.cursorShape % 2 == 1
+  end
+
   -- The cursor: a block with the character under it drawn in the
-  -- background's colour; an outline when the window hasn't the keyboard.
-  local fn block(screen: TerminalScreen, ox: float, oy: float, cw: float, ch: float) -> nil
+  -- background's colour, a line under it, or a bar before it; an outline
+  -- when the window hasn't the keyboard.
+  local fn cursorAt(screen: TerminalScreen, ox: float, oy: float, cw: float, ch: float) -> nil
     local left = ox + (screen.x as float) * cw
     local top = oy + (screen.y as float) * ch
     Colours.cursor.apply()
@@ -202,11 +261,20 @@ export class TerminalCanvas extends View
       Graphics.rectangle("line", left + 0.5, top + 0.5, cw - 1.0, ch - 1.0)
       return
     end
+    local shape = TerminalCanvas.shape(screen)
+    local thick = Math.max(Math.round(Display.scale() * 2.0) as float, 1.0)
+    if shape == "bar" then
+      Graphics.rectangle("fill", left, top, thick, ch)
+      return
+    elseif shape == "underline" then
+      Graphics.rectangle("fill", left, top + ch - thick, cw, thick)
+      return
+    end
     Graphics.rectangle("fill", left, top, cw, ch)
     local char = screen.lines[screen.y + 1].chars[screen.x + 1] ?? " "
     if char != " " then
       Colours.background.apply()
-      Graphics.print(char, left, top)
+      Graphics.print(char, left, top + Type.drop)
     end
   end
 end

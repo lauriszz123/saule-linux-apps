@@ -1,10 +1,18 @@
 -- model — the terminal without its window: the screen of cells, the
--- escape sequences that change it, the shell behind it. Nothing here
--- draws.
+-- escape sequences that change it, the shell behind it, what is marked
+-- and looked for in it, and the settings. Nothing here draws.
 
+export from Profile import *
+export from Base64 import *
 export from Colours import *
 export from TerminalLine import *
 export from TerminalScreen import *
+export from Settings import *
 export from Parser import *
 export from Keys import *
+export from Held import *
+export from Words import *
+export from Selection import *
+export from Find import *
 export from Session import *
+export from Tabs import *

@@ -1,0 +1,91 @@
+-- Terminal's settings, as a sheet over the window: opened from the menu
+-- under the app's name in the bar, with Ctrl+comma, or by touch from
+-- the menu beside the tabs. A page at a time, chosen along the top;
+-- where there is no room for that, on a phone, one under another.
+
+import shine
+from uikit import *
+from SettingsPages import SettingsPages
+from "wmapi" import SystemLook
+
+export class SettingsSheet extends View
+  changed: Action
+  onDone: Action
+
+  -- The page last looked at, which it opens at again.
+  static shown: string = "Profile"
+
+  fn init(changed: Action, onDone: Action, key: string? = nil)
+    self.super(key)
+    self.changed = changed
+    self.onDone = onDone
+  end
+
+  fn body(context: BuildContext) -> View
+    local onDone = self.onDone
+    local changed = self.changed
+    local again = fn()
+      changed()
+      context.markNeedsBuild()
+    end
+    local pages = SettingsPages(again)
+    local wide = 520.0 * Sizes.grown()
+    local narrow = Display.width() < 480.0 * Sizes.grown()
+
+    local groups: table<View> = {}
+    if narrow then
+      for title in SettingsPages.titles do
+        for group in pages.page(title).groups do
+          Table.insert(groups, group)
+        end
+      end
+    else
+      for group in pages.page(SettingsSheet.shown).groups do
+        Table.insert(groups, group)
+      end
+    end
+    local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: Space.s4, children: groups)
+    -- Another page starts at its top.
+    local key = "all"
+    if not narrow then
+      key = SettingsSheet.shown
+    end
+    local scroll = ScrollView(child: list.padding(insets: EdgeInsets.only(bottom: Space.s2)), key: key)
+
+    local title = Text("Terminal Settings").role(TextRole.Headline).bold().foregroundStyle(SystemLook.text)
+    local done = HStack(alignment: StackAlignment.Center) do
+      Spacer()
+      Button("Done", onDone, style: ButtonStyle.Prominent)
+    end
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: Space.s4) do
+      title.accessibility(role: AccessRole.Heading, label: "Terminal Settings", level: 1)
+      if not narrow then
+        Segmented(
+          values: SettingsPages.titles,
+          titles: SettingsPages.titles,
+          chosen: SettingsSheet.shown,
+          onChosen: fn(page: string)
+            SettingsSheet.shown = page
+            context.markNeedsBuild()
+          end,
+          label: "Settings"
+        ).centered()
+      end
+      scroll.frame(height: SettingsSheet.room(narrow))
+      show(done)
+    end
+    return Sheet(column, onDone, width: wide, onReturn: onDone, cancelOutside: true)
+  end
+
+  -- How high the rows' part is: what the window leaves of the rest of
+  -- the sheet, and no more than looks right on a large screen.
+  static fn room(narrow: boolean) -> float
+    local _wide, high = shine.Window.getSize()
+    local top, _right, foot, _left = shine.Window.getInsets()
+    local left = Display.toLogical((high as float) - top - foot) - Space.s4 * 2.0 - Space.s5 * 2.0 - Space.s4 * 2.0 - Sizes.control() * 2.0
+    if not narrow then
+      left -= Sizes.control() + Space.s4
+    end
+    return Math.clamp(left, 60.0, 420.0 * Sizes.grown())
+  end
+end

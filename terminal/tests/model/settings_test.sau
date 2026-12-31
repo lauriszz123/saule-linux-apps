@@ -1,0 +1,107 @@
+from uikit import *
+from model import Colours, Profile, Settings, TerminalScreen
+
+fn put(text: string) -> nil
+  local parts = String.split(Settings.path(), "/")
+  Table.remove(parts)
+  Os.execute("mkdir -p '" .. Table.concat(parts, "/") .. "'")
+  local file = Io.open(Settings.path(), IoMode.Write)!
+  file.write(text)
+  file.close()
+end
+
+describe "The settings" do
+  before do
+    Fake.home()
+    Settings.defaults()
+  end
+
+  after do
+    Settings.defaults()
+  end
+
+  test "a file from before most of them keeps what it says" do
+    put("size = 16.0\nopacity = 0.9\n")
+    expect(Settings.restore()).toBe(true)
+    expect(Settings.size).toBe(16.0)
+    expect(Settings.opacity).toBe(0.9)
+    expect(Settings.scrollback).toBe(3000)
+    expect(Settings.matchSystem).toBe(true)
+  end
+
+  test "each comes back as it was left" do
+    Settings.spacing = 1.2
+    Settings.matchSystem = false
+    Settings.profile = "Nord"
+    Settings.cursor = "bar"
+    Settings.blink = true
+    Settings.scrollback = 10000
+    Settings.scrollOnOutput = true
+    Settings.scrollOnKey = false
+    Settings.bell = "flash"
+    Settings.optionIsMeta = false
+    Settings.copyOnSelect = true
+    Settings.wordCharacters = "-_"
+    Settings.shell = "/bin/bash"
+    Settings.folder = "/tmp"
+    Settings.tabKeepsFolder = false
+    Settings.whenDone = "keep"
+    Settings.colours["Nord.background"] = "102030"
+    Settings.change()
+    Settings.settle(true)
+    Settings.defaults()
+    expect(Settings.restore()).toBe(true)
+    expect(Settings.spacing).toBe(1.2)
+    expect(Settings.profileInUse()).toBe("Nord")
+    expect(Settings.cursor).toBe("bar")
+    expect(Settings.blink).toBe(true)
+    expect(Settings.scrollback).toBe(10000)
+    expect(TerminalScreen.keep).toBe(10000)
+    expect(Settings.scrollOnOutput).toBe(true)
+    expect(Settings.scrollOnKey).toBe(false)
+    expect(Settings.bell).toBe("flash")
+    expect(Settings.optionIsMeta).toBe(false)
+    expect(Settings.copyOnSelect).toBe(true)
+    expect(Settings.wordCharacters).toBe("-_")
+    expect(Settings.shell).toBe("/bin/bash")
+    expect(Settings.folder).toBe("/tmp")
+    expect(Settings.tabKeepsFolder).toBe(false)
+    expect(Settings.whenDone).toBe("keep")
+    expect(Profile.hex(Colours.background)).toBe("102030")
+  end
+
+  test "a value that is none of those there are is left as it comes" do
+    put("cursor = star\nprofile = Mine\nscrollback = many\ncolour Dark.bold = red\n")
+    Settings.restore()
+    expect(Settings.cursor).toBe("block")
+    expect(Settings.profile).toBe("Dark")
+    expect(Settings.scrollback).toBe(3000)
+    expect(Settings.isChanged("Dark")).toBe(false)
+  end
+
+  test "the profile follows the system's light and dark" do
+    Settings.follow(true)
+    expect(Settings.profileInUse()).toBe("Light")
+    expect(Profile.hex(Colours.background)).toBe("ffffff")
+    Settings.follow(false)
+    expect(Settings.profileInUse()).toBe("Dark")
+    Settings.matchSystem = false
+    Settings.profile = "Dracula"
+    Settings.follow(true)
+    expect(Settings.profileInUse()).toBe("Dracula")
+  end
+
+  test "a colour changed is the profile's until restored" do
+    Settings.colours["Dark.ansi1"] = "aa0000"
+    expect(Settings.isChanged("Dark")).toBe(true)
+    expect(Settings.profileNamed("Dark").part("ansi1")).toBe("aa0000")
+    Settings.resetColours("Dark")
+    expect(Settings.isChanged("Dark")).toBe(false)
+  end
+
+  test "every built-in has all its colours" do
+    for profile in Profile.builtIns do
+      expect(#profile.ansi).toBe(16)
+    end
+  end
+end

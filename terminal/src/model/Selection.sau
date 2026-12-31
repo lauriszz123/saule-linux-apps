@@ -1,0 +1,139 @@
+-- What the mouse has marked: from one cell to another, each a line
+-- (counted from the oldest line of the history, so it stays put as the
+-- screen scrolls) and a column. Begun with a double-click it goes by
+-- words, with a triple one by lines.
+
+from TerminalScreen import TerminalScreen
+from Words import Words
+
+export class Selection
+  active: boolean
+  anchorLine: integer
+  anchorColumn: integer
+  line: integer
+  column: integer
+
+  -- What it goes by: "cell", "word" or "line"; and, but for cells, what
+  -- the click took, which stays marked whichever way it is drawn.
+  by: string
+  local first: integer
+  local last: integer
+
+  fn init()
+    self.active = false
+    self.anchorLine = 0
+    self.anchorColumn = 0
+    self.line = 0
+    self.column = 0
+    self.by = "cell"
+    self.first = 0
+    self.last = 0
+  end
+
+  fn clear() -> nil
+    self.active = false
+    self.by = "cell"
+  end
+
+  -- The mouse is held at this cell: where the selection starts, the
+  -- first time, and where it reaches from then on.
+  fn dragTo(line: integer, column: integer) -> nil
+    if not self.active then
+      self.active = true
+      self.anchorLine = line
+      self.anchorColumn = column
+    end
+    self.line = line
+    self.column = column
+  end
+
+  -- The same, where words or lines were begun with.
+  fn dragOver(screen: TerminalScreen, line: integer, column: integer, extra: string) -> nil
+    if not self.active or self.by == "cell" then
+      self.dragTo(line, column)
+      return
+    end
+    local first, last = Selection.taken(screen, line, column, self.by, extra)
+    if line < self.anchorLine or (line == self.anchorLine and first < self.first) then
+      self.anchorColumn = self.last
+      self.column = first
+    else
+      self.anchorColumn = self.first
+      self.column = last
+    end
+    self.line = line
+  end
+
+  -- Clicked twice: the word at a cell. Three times: its line.
+  fn take(screen: TerminalScreen, line: integer, column: integer, by: string, extra: string) -> nil
+    self.first, self.last = Selection.taken(screen, line, column, by, extra)
+    self.active = true
+    self.by = by
+    self.anchorLine = line
+    self.anchorColumn = self.first
+    self.line = line
+    self.column = self.last
+  end
+
+  static local fn taken(
+    screen: TerminalScreen,
+    line: integer,
+    column: integer,
+    by: string,
+    extra: string
+  ) -> (integer, integer)
+    if by == "line" then
+      return 0, screen.columns - 1
+    end
+    local found = screen.lineAt(line)
+    if found == nil then
+      return column, column
+    end
+    return Words.around(found!, column, extra)
+  end
+
+  -- All of it: from the first cell of the history to `line`, `column`.
+  fn all(line: integer, column: integer) -> nil
+    self.active = true
+    self.by = "cell"
+    self.anchorLine = 0
+    self.anchorColumn = 0
+    self.line = line
+    self.column = column
+  end
+
+  -- `by` lines were let go from the front of the history: the same text
+  -- stays marked, and a mark whose text has gone goes too.
+  fn moved(by: integer) -> nil
+    self.anchorLine -= by
+    self.line -= by
+    if self.anchorLine < 0 or self.line < 0 then
+      self.clear()
+    end
+  end
+
+  -- The two ends in reading order: the first line and column, then the
+  -- last.
+  fn ends() -> (integer, integer, integer, integer)
+    local forwards = self.anchorLine < self.line or (self.anchorLine == self.line and self.anchorColumn <= self.column)
+    if forwards then
+      return self.anchorLine, self.anchorColumn, self.line, self.column
+    end
+    return self.line, self.column, self.anchorLine, self.anchorColumn
+  end
+
+  -- Whether anything is marked: more than the cell the press was on, or
+  -- a word of one letter.
+  fn any() -> boolean
+    return self.active and (self.by != "cell" or self.anchorLine != self.line or self.anchorColumn != self.column)
+  end
+
+  -- The text marked, "" for none.
+  fn text(screen: TerminalScreen) -> string
+    if not self.any() then
+      return ""
+    end
+    local firstLine, firstColumn, lastLine, lastColumn = self.ends()
+    return screen.textBetween(firstLine, firstColumn, lastLine, lastColumn)
+  end
+end

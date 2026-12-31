@@ -1,47 +1,43 @@
--- The terminal's window: the canvas, with the keyboard and the mouse.
+-- The terminal's window: the tabs, the canvas of the one shown with the
+-- keyboard and the mouse, and over it the find bar and the settings.
 --
---   typing                    goes to the shell
---   Ctrl+Shift+C / V          copy what is marked / paste
---   Super+C / V               the same, as Command+C / V on a Mac
---   Ctrl+Shift+= / -          the text larger / smaller
---   Ctrl+comma                the settings (the font and its size)
---   the wheel, Shift+PageUp   back through what has scrolled away
---   dragging                  marks text
+--   typing                    goes to the shell (`Keys`)
+--   the window's own keys     `Commands`
+--   the mouse and the finger  `Pointer`
+--   Shift+PageUp, PageDown    back through what has scrolled away
+--   Shift+Home, End           to its start, and out of it
 --
--- Ctrl+C alone is the shell's (it interrupts), which is why copying
--- takes Shift as well, as in every terminal on Linux.
---
--- Every frame the shell is read from; when it has written, the canvas
--- is painted again. When the shell ends, so does the window.
+-- Every frame the shells are read from; when the one shown has written,
+-- the canvas is painted again, and at rest nothing is. When the last
+-- shell ends, so does the window.
 
 import shine
 from uikit import *
-from model import Colours, Keys, Session
-from Selection import Selection
-from Type import Type
+from model import Colours, Find, Keys, Session, Settings, Tabs
+from Bell import Bell
+from Commands import Commands
+from FindBar import FindBar
+from Look import Look
+from Pointer import Pointer
+from SettingsSheet import SettingsSheet
+from TabBar import TabBar
 from TerminalCanvas import TerminalCanvas
-from "wmapi" import SystemLook
+from "wmapi" import WmApp
 
 export class TerminalView extends View
-  session: Session
+  commands: Commands
 
   static node: FocusNode = FocusNode()
-  static selection: Selection = Selection()
 
-  -- Lines a notch of the wheel scrolls.
-  static wheel: float = 3.0
-  -- A finger dragged on a touchscreen scrolls the history, as a tablet's
-  -- terminal does (a pointer's drag picks text): where it was last, and
-  -- what of a line it has gone that is not yet a line.
-  static fingerY: float = -1.0
-  static fingerRest: float = 0.0
+  -- When a key was last pressed: the cursor is shown from then, and
+  -- blinks on for this long after, as leaving it so would draw the
+  -- window twice a second for good.
+  static local pressedAt: float = 0.0
+  static blinksFor: float = 30.0
 
-  -- The settings' sheet is up.
-  static settingsShown: boolean = false
-
-  fn init(session: Session, key: string? = nil)
+  fn init(tabs: Tabs, key: string? = nil)
     self.super(key)
-    self.session = session
+    self.commands = Commands(tabs)
   end
 
   -- It has a tick to run: see `View.ticks`.
@@ -50,300 +46,294 @@ export class TerminalView extends View
   end
 
   fn tick(el: Element, dt: float) -> nil
-    local session = self.session
-    if session.pump() then
+    local commands = self.commands
+    local tabs = commands.tabs
+    local bag: table = el.data.scratch
+    local count = #tabs.all
+    if not tabs.pump() then
+      Settings.settle(true)
       App.quit()
       return
     end
+    Settings.settle()
+    -- Come to the front: another window may have changed the settings.
+    if Display.active and bag.active == false and Settings.restore() then
+      commands.stale = true
+    end
+    bag.active = Display.active
+
+    local now = shine.Timer.getTime()
+    local session = tabs.session()
     local screen = session.screen
-    if screen.changed then
+    self.bells(bag, now)
+    if screen.changed or Bell.dims(now) then
       Repaint.request()
     end
+    self.blink(now)
+    self.pointOut(bag, dt)
 
     -- The window's name: what the program called it, or the shell and
     -- the size, as a Mac's Terminal says them.
-    local bag: table = el.data.scratch
-    local title = screen.title
-    if title == "" then
-      title = session.shell
-    end
-    title = title .. " — " .. screen.columns .. "×" .. screen.rows
+    local title = tabs.tab().title() .. " — " .. screen.columns .. "×" .. screen.rows
     if title != (bag.title as string?) then
       bag.title = title
       TitleStrip.setTitle(title)
     end
+    -- And the tabs'.
+    if TabBar.shows(commands) then
+      local names = ""
+      for tab in tabs.all do
+        names = names .. tab.title() .. "\n"
+      end
+      if names != (bag.names as string?) then
+        bag.names = names
+        commands.stale = true
+      end
+    end
+    if commands.stale or #tabs.all != count then
+      commands.stale = false
+      el.markNeedsBuild()
+    end
+  end
+
+  local fn bells(bag: table, now: float) -> nil
+    local rung = 0
+    for tab in self.commands.tabs.all do
+      rung += tab.session.screen.bells
+    end
+    local before = (bag.rung as integer?) ?? 0
+    bag.rung = rung
+    if rung > before then
+      Bell.ring(now)
+      Repaint.request()
+    end
+  end
+
+  -- The place the find bar has gone to starts larger than its text and
+  -- settles on it: seen at once in a full window.
+  local fn pointOut(bag: table, dt: float) -> nil
+    local steps = Find.steps
+    local pop = (bag.pop as Spring?) ?? Spring(0.0, 0.3)
+    bag.pop = pop
+    if steps != (bag.steps as integer?) and bag.steps != nil and not MotionPrefs.reduced then
+      pop.snap(1.0)
+      pop.target = 0.0
+      pop.begin()
+    end
+    bag.steps = steps
+    if pop.step(dt, 0.02) then
+      TerminalCanvas.pop = pop.at
+      Repaint.request()
+    end
+  end
+
+  local fn blink(now: float) -> nil
+    local on = true
+    local since = now - TerminalView.pressedAt
+    if TerminalCanvas.blinks(self.commands.tabs.session().screen) and Display.active and since < TerminalView.blinksFor then
+      on = Math.floor(since / 0.5) % 2 == 0
+    end
+    if on != TerminalCanvas.cursorOn then
+      TerminalCanvas.cursorOn = on
+      Repaint.request()
+    end
   end
 
   fn body(context: BuildContext) -> View
-    local session = self.session
-    local screen = session.screen
-    local selection = TerminalView.selection
+    local commands = self.commands
+    local session = commands.tabs.session()
     local data: ElementData = context.data()
+    -- The items say whether there is another tab to go to. Sent only
+    -- when that changed (`WmApp.menus`).
+    WmApp.menus(commands.menus(), fn(id: string)
+      commands.run(id)
+    end)
 
-    local canvas = TerminalCanvas(session, selection, data.focused == true)
-    local area = GestureArea(
-      -- The text cursor over it, as over any text.
-      child: canvas.cursor("ibeam"),
-      onTapDown: fn()
-        selection.clear()
-        TerminalView.node.requestFocus()
-        TerminalView.fingerY = -1.0
-        TerminalView.fingerRest = 0.0
-        Repaint.request()
-      end,
-      onDragTo: fn(x: float, y: float)
-        if Mouse.isTouch() then
-          if TerminalView.fingerY >= 0.0 then
-            -- Lines under the finger: the window's own history goes by
-            -- them, a program's by turns of the wheel, a turn's lines
-            -- each.
-            local per = 1.0
-            if session.takesWheel() then
-              per = Session.linesToTurn as float
-            end
-            local lines = TerminalView.fingerRest + (y - TerminalView.fingerY) * Display.scale() / Type.cellHeight / per
-            local whole = Math.floor(Math.abs(lines)) as float
-            if lines < 0.0 then
-              whole = -whole
-            end
-            TerminalView.fingerRest = lines - whole
-            if whole != 0.0 then
-              if session.takesWheel() then
-                local row, column = TerminalCanvas.cellAt(screen, x, y)
-                session.wheel(whole as integer, column, row)
-              else
-                screen.scrollBack(whole as integer)
-              end
-              Repaint.request()
-            end
-          end
-          TerminalView.fingerY = y
-          return
-        end
-        local row, column = TerminalCanvas.cellAt(screen, x, y)
-        selection.dragTo(#screen.history - screen.scrolled + row, column)
-        Repaint.request()
-      end,
-      onScroll: fn(dx: float, dy: float) -> boolean
-        local lines = Math.floor(dy * TerminalView.wheel + 0.5)
-        if dy > 0.0 then
-          lines = Math.max(lines, 1)
-        elseif dy < 0.0 then
-          lines = Math.min(lines, -1)
-        end
-        -- With Shift, the window's own history, whatever the program
-        -- asked for.
-        local own = shine.Keyboard.isDown("lshift") or shine.Keyboard.isDown("rshift")
-        if session.takesWheel() and not own then
-          -- A turn for each notch, as xterm tells a program.
-          local turns = Math.floor(Math.abs(dy) + 0.5)
-          if dy < 0.0 then
-            turns = -Math.max(turns, 1)
-          elseif dy > 0.0 then
-            turns = Math.max(turns, 1)
-          end
-          local row, column = TerminalCanvas.cellAt(screen, TerminalCanvas.pointerX, TerminalCanvas.pointerY)
-          session.wheel(turns, column, row)
-        else
-          screen.scrollBack(lines)
-        end
-        return true
-      end,
-      onZoom: fn(scale: float, x: float, y: float) -> boolean
-        Type.pinched(scale)
-        -- Laid out again, not only drawn: as many cells as now fit, and
-        -- the program told of them, so nothing runs off the bottom.
-        context.markNeedsBuild()
-        Repaint.request()
-        return true
-      end
-    )
-
+    local canvas = TerminalCanvas(session, data.focused == true)
+    local area = Cells(canvas, session, commands, key: "tab:" .. tostring(commands.tabs.tab().id))
     -- Below full opacity, the background is glass: the desktop shows
     -- through it, blurred, the text over it solid.
-    local settings: View = area
-    if Type.opacity < 1.0 then
-      settings = WindowGlass(area, Colours.background, cover: Type.opacity)
+    local ground: View = area
+    if Settings.opacity < 1.0 then
+      ground = WindowGlass(area, Colours.background, cover: Settings.opacity)
     end
-    -- The settings' sheet, coming and going as a sheet does.
-    local sheet: View? = nil
-    if TerminalView.settingsShown then
-      sheet = TerminalView.sheet(context)
-    end
-    settings = ZStack(children: {settings, Presence(sheet, key: "sheet")})
-
-    return Focus(
-      -- The keyboard stays here through a click on the toolbar.
+    local typed = Focus(
+      -- The keyboard stays here through a click on the tabs.
       keepsKeyboard: true,
-      child: settings,
+      child: ground,
       node: TerminalView.node,
       autofocus: true,
       wantsText: true,
-      onText: fn(typed: string) -> boolean
-        -- Alt and a key was sent as Escape and the key already.
-        if Keyboard.isDown("lalt") then
-          return true
-        end
-        selection.clear()
-        session.send(typed)
-        return true
+      onText: fn(text: string) -> boolean
+        return TerminalView.text(session, text)
       end,
       onKeyDown: fn(e: KeyEvent) -> boolean
-        if TerminalView.own(e) then
-          context.markNeedsBuild()
-          return true
-        end
-        return TerminalView.key(session, selection, e)
+        return TerminalView.key(session, e)
+      end,
+      onKeyUp: fn(e: KeyEvent) -> boolean
+        session.held.release(e.key)
+        return false
       end,
       onFocusChange: fn(gained: boolean)
         data.focused = gained
         context.markNeedsBuild()
       end
     )
+
+    local layers: table<View> = {typed.expanded()}
+    local find: View? = nil
+    local above: View? = nil
+    if commands.findShown and FindBar.narrow() then
+      above = FindBar(commands).padding(Space.s2)
+    elseif commands.findShown then
+      find = FindBar(commands)
+    end
+    Table.insert(layers, Positioned(top: Space.s2, right: Space.s2, child: Presence(find, fade: true), key: "find"))
+    if not commands.findShown and data.scratch.finding == true then
+      TerminalView.node.requestFocus()
+    end
+    data.scratch.finding = commands.findShown
+    local terminal = ZStack(children: layers)
+
+    local column = VStack(alignment: StackAlignment.Fill) do
+      if TabBar.shows(commands) then
+        TabBar(commands)
+      end
+      -- At once, not opening: a program is told of each size the cells
+      -- have on the way.
+      if above != nil then
+        show(above!)
+      end
+      terminal.expanded()
+    end
+    local all = ZStack(children: {column, Presence(self.sheet(context), key: "sheet")})
+    local keys = KeyboardListener(child: all, onKeyDown: fn(e: KeyEvent) -> boolean
+      return TerminalView.own(commands, e)
+    end)
+    return Theme(data: Look.theme(), child: keys)
   end
 
-  -- The keys that are the window's own: the settings and the text's
-  -- size. While the settings are up, every key is theirs.
-  static fn own(e: KeyEvent) -> boolean
-    if TerminalView.settingsShown then
-      if e.key == "escape" or e.key == "return" then
-        TerminalView.settingsShown = false
-      elseif e.key == "=" or e.key == "+" then
-        Type.resize(1.0)
-      elseif e.key == "-" then
-        Type.resize(-1.0)
+  -- What is over the window: the settings, or a question about a tab.
+  local fn sheet(context: BuildContext) -> View?
+    local commands = self.commands
+    local waiting = commands.waiting()
+    if waiting > 0 then
+      local running = commands.tabs.all[waiting].session.running()
+      local cancel = fn()
+        commands.closing = 0
+        context.markNeedsBuild()
       end
-      return true
+      local close = fn()
+        commands.closeNow(waiting)
+      end
+      return Alert(
+        "Close this tab?",
+        "“" .. running .. "” is running in it and will be ended.",
+        {SheetButton.cancel(cancel), SheetButton("Close", close, role: SheetRole.Destructive)},
+        onCancel: cancel
+      )
+    elseif commands.settingsShown then
+      return SettingsSheet(fn()
+        context.markNeedsBuild()
+        Repaint.request()
+      end, fn()
+        commands.settingsShown = false
+        context.markNeedsBuild()
+      end)
     end
-    if e.ctrl and not e.alt and e.key == "," then
-      TerminalView.settingsShown = true
-      return true
-    end
-    if e.ctrl and e.shift and e.key == "=" then
-      Type.resize(1.0)
-      return true
-    end
-    if e.ctrl and e.shift and e.key == "-" then
-      Type.resize(-1.0)
-      return true
-    end
-    return false
+    return nil
   end
 
-  -- The settings: the font, its size and the background's opacity, on a
-  -- sheet over the terminal (uikit's `Sheet`), Done its one main action.
-  static fn sheet(context: BuildContext) -> View
-    local done = fn()
-      TerminalView.settingsShown = false
-      context.markNeedsBuild()
+  -- The window's own keys. While a sheet is up they wait, but for the
+  -- settings' own, which puts them away again.
+  static fn own(commands: Commands, e: KeyEvent) -> boolean
+    local name = Commands.named(e, #commands.tabs.all > 1)
+    if name == "" or commands.closing != 0 then
+      return false
     end
-    local resize = fn(by: float) -> Action
-      return fn()
-        Type.resize(by)
-        context.markNeedsBuild()
-      end
+    if commands.settingsShown and name != "settings" then
+      return false
     end
-    local points = Text(String.format("%.0f pt", Type.size)).role(TextRole.Body).foregroundStyle(Colors.text)
-    local size = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: Space.s2) do
-      Button("A−", resize(-1.0)).accessibilityLabel("Smaller")
-      TabularFigures(points.lineLimit(1).frame(minWidth: 44.0))
-      Button("A+", resize(1.0)).accessibilityLabel("Larger")
-    end.accessibility(role: AccessRole.Group)
-    local families = Type.monospaced()
-    local names: table<string> = {"Default"}
-    local current = "Default"
-    for family in families do
-      Table.insert(names, family.name)
-      if family.path == Type.chosen then
-        current = family.name
-      end
-    end
-    local picker = Picker(
-      value: current,
-      options: names,
-      width: 200.0,
-      onChanged: fn(name: string)
-        local path = ""
-        for family in families do
-          if family.name == name then
-            path = family.path
-          end
-        end
-        Type.choose(path)
-        context.markNeedsBuild()
-      end
-    )
-    local opacity = Slider(
-      value: Type.opacity,
-      min: 0.5,
-      max: 1.0,
-      step: 0.05,
-      width: 140.0,
-      format: fn(v: float) -> string
-        return String.format("%.0f%%", v * 100.0)
-      end,
-      onChanged: fn(v: float)
-        Type.setOpacity(v)
-        context.markNeedsBuild()
-      end
-    )
-    local settings = Group(
-      "",
-      {Row("Font", picker), Row("Text size", size), Row("Background opacity", opacity)},
-      note: "Only fonts whose characters are all one width are listed. Icons, as in the prompt and in lsd, need a Nerd Font. The size can also be changed with Ctrl+Shift+= and Ctrl+Shift+-."
-    )
-    local title = Text("Terminal Settings").role(TextRole.Headline).bold().foregroundStyle(Colors.text)
-    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: Space.s4) do
-      title.accessibility(role: AccessRole.Heading, label: "Terminal Settings", level: 1)
-      show(settings)
-      HStack(alignment: StackAlignment.Center) do
-        Spacer()
-        Button("Done", done, style: ButtonStyle.Prominent)
-      end
-    end
-    return Sheet(column, done, width: 420.0, onReturn: done)
+    return commands.run(name)
   end
 
-  static fn key(session: Session, selection: Selection, e: KeyEvent) -> boolean
+  -- Text typed. Option and a key was sent as Escape and the key already
+  -- where Option is Meta, and Command's keys type nothing.
+  static fn text(session: Session, text: string) -> boolean
+    if Keyboard.isAnyDown({"lgui", "rgui"}) or (Settings.optionIsMeta and Keyboard.isDown("lalt")) then
+      return true
+    end
+    TerminalView.pressed(session)
+    session.send(text)
+    return true
+  end
+
+  static local fn pressed(session: Session) -> nil
+    session.selection.clear()
+    TerminalView.pressedAt = shine.Timer.getTime()
+  end
+
+  -- A key for the shown tab's shell, or for its history.
+  static fn key(session: Session, e: KeyEvent) -> boolean
     local screen = session.screen
-    -- Super (a Mac's Command, sent windowed) copies, pastes and selects
-    -- all with no Shift: Ctrl+C stays the shell's.
-    local command = e.meta and not e.ctrl and not e.alt
-    if (e.ctrl and e.shift and e.key == "c") or (command and e.key == "c") then
-      if selection.any() then
-        local firstLine, firstColumn, lastLine, lastColumn = selection.ends()
-        Clipboard.set(
-          screen.textBetween(firstLine, firstColumn, lastLine, lastColumn)
-        )
+    -- The window's own keys are taken by what is round this.
+    if Commands.named(e, true) != "" and (e.key != "tab" or e.ctrl) then
+      return false
+    end
+    if e.shift and not e.ctrl and not e.alt and not e.meta and not screen.alternate then
+      local lines = match e.key
+        case "pageup" then screen.rows - 1
+        case "pagedown" then 1 - screen.rows
+        case "home" then #screen.history
+        case "end" then -#screen.history
+        case _ then 0
+      end
+      if e.key == "pageup" or e.key == "pagedown" or e.key == "home" or e.key == "end" then
+        screen.scrollBack(lines)
+        return true
+      end
+    end
+
+    if session.done then
+      -- Its shell has ended and it was kept to be read: Return closes it.
+      if e.key == "return" then
+        session.ended = true
       end
       return true
     end
-    -- Select All: Ctrl+A stays the shell's (the start of the line).
-    if (e.ctrl and e.shift and e.key == "a") or (command and e.key == "a") then
-      local line, column = screen.lastWritten()
-      selection.all(line, column)
-      Repaint.request()
-      return true
-    end
-    if (e.ctrl and e.shift and e.key == "v") or (command and e.key == "v") then
-      session.paste(Clipboard.get())
-      return true
-    end
-    if e.shift and e.key == "pageup" then
-      screen.scrollBack(screen.rows - 1)
-      return true
-    end
-    if e.shift and e.key == "pagedown" then
-      screen.scrollBack(-(screen.rows - 1))
-      return true
-    end
-
-    local bytes = Keys.bytes(e, screen.applicationCursor)
+    -- AltGr types; it is no Option.
+    local meta = Settings.optionIsMeta and not Keyboard.isDown("ralt")
+    local bytes = Keys.bytes(e, screen.applicationCursor, whole: screen.alternate, meta: meta)
     if bytes == "" then
       return false
     end
-    selection.clear()
-    session.send(bytes)
+    TerminalView.pressed(session)
+    local times = 1
+    -- Held long, one character at a time goes faster; words do not, as
+    -- they would be gone before the key could be let go.
+    if (e.key == "backspace" or e.key == "delete") and not (e.ctrl or e.alt or e.meta) then
+      times = session.held.press(e.key, shine.Timer.getTime())
+    end
+    session.send(String.rep(bytes, times))
     return true
+  end
+end
+
+-- The cells with the mouse and the finger over them, a view of their
+-- own: a menu opens where they are, not where the window is.
+class Cells extends View
+  canvas: View
+  session: Session
+  commands: Commands
+
+  fn init(canvas: View, session: Session, commands: Commands, key: string? = nil)
+    self.super(key)
+    self.canvas = claimed(canvas) ?? canvas
+    self.session = session
+    self.commands = commands
+  end
+
+  fn body(context: BuildContext) -> View
+    return Pointer.area(self.canvas, self.session, self.commands, context)
   end
 end

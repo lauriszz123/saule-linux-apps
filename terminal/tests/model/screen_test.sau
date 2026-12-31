@@ -1,0 +1,165 @@
+from uikit import *
+from model import Base64, Colours, Find, Parser, Profile, Selection, TerminalScreen, Words
+
+-- A screen of `columns` by `rows` that `text` was written to.
+fn shown(text: string, columns: integer = 20, rows: integer = 5) -> TerminalScreen
+  local screen = TerminalScreen(columns, rows)
+  Parser(screen).feed(text)
+  return screen
+end
+
+fn row(screen: TerminalScreen, at: integer) -> string
+  return String.trimEnd(screen.lines[at + 1].text())
+end
+
+describe "The screen" do
+  before do
+    TerminalScreen.keep = 3000
+  end
+
+  test "writes, wraps and scrolls" do
+    local screen = shown("one\r\ntwo", 5, 2)
+    expect(row(screen, 0)).toBe("one")
+    expect(row(screen, 1)).toBe("two")
+    screen = shown("abcdefg", 5, 3)
+    expect(row(screen, 0)).toBe("abcde")
+    expect(row(screen, 1)).toBe("fg")
+    screen = shown("1\r\n2\r\n3\r\n4", 5, 2)
+    expect(#screen.history).toBe(2)
+    expect(row(screen, 0)).toBe("3")
+  end
+
+  test "writes characters of every length, and the last column" do
+    local screen = shown("žąū—\r\nabcde", 5, 3)
+    expect(row(screen, 0)).toBe("žąū—")
+    expect(row(screen, 1)).toBe("abcde")
+    expect(screen.y).toBe(1)
+  end
+
+  test "erases, inserts and deletes" do
+    expect(row(shown("abcdef\x1b[3D\x1b[K"), 0)).toBe("abc")
+    expect(row(shown("abcdef\x1b[4D\x1b[2P"), 0)).toBe("abef")
+    expect(row(shown("abcdef\x1b[4D\x1b[2@"), 0)).toBe("ab  cdef")
+    expect(row(shown("abcdef\x1b[4D\x1b[2X"), 0)).toBe("ab  ef")
+    expect(row(shown("abcdef\x1b[2D\x1b[1K"), 0)).toBe("     f")
+  end
+
+  test "keeps no more history than it is told, and counts what went" do
+    TerminalScreen.keep = 10
+    local text = ""
+    for i = 1, 1000 do
+      text = text .. tostring(i) .. "\r\n"
+    end
+    local screen = shown(text, 10, 4)
+    -- Trimmed a few hundred at a time.
+    expect(#screen.history <= 10 + 400).toBe(true)
+    expect(screen.trimmed + #screen.history + 4).toBe(1001)
+  end
+
+  test "keeps its text through a narrower window and back" do
+    local screen = shown("hello there", 20, 3)
+    screen.resize(6, 3)
+    screen.resize(20, 3)
+    expect(row(screen, 0)).toBe("hello there")
+  end
+
+  test "is cleared but for the line typed on" do
+    local screen = shown("a\r\nb\r\nc\r\nd\r\n$ ls", 10, 3)
+    screen.clear()
+    expect(#screen.history).toBe(0)
+    expect(row(screen, 0)).toBe("$ ls")
+    expect(screen.y).toBe(0)
+  end
+
+  test "copies a line that wrapped as one" do
+    local screen = shown("abcdefgh\r\nnext", 5, 4)
+    expect(screen.textBetween(0, 0, 2, 4)).toBe("abcdefgh\nnext")
+  end
+end
+
+describe "What programs say" do
+  test "the title, the folder and the bell" do
+    local screen = shown("\x1b]2;notes\x07\x1b]7;file://host/tmp/a%20b\x1b\\\x07")
+    expect(screen.title).toBe("notes")
+    expect(screen.folder).toBe("/tmp/a b")
+    expect(screen.bells).toBe(1)
+  end
+
+  test "the clipboard is set, and never read" do
+    local screen = TerminalScreen(20, 3)
+    local parser = Parser(screen)
+    -- Cut anywhere by where a read ends.
+    parser.feed("\x1b]52;c;aGVs")
+    parser.feed("bG8=\x07")
+    expect(parser.copied).toBe("hello")
+    parser.reply = ""
+    parser.feed("\x1b]52;c;?\x07")
+    expect(parser.reply).toBe("")
+  end
+
+  test "the background's colour is answered, which tells light from dark" do
+    Colours.use(Profile.builtIns[1])
+    local parser = Parser(TerminalScreen(20, 3))
+    parser.feed("\x1b]11;?\x07")
+    expect(String.starts(parser.reply, "\x1b]11;rgb:ffff/ffff/ffff")).toBe(true)
+  end
+
+  test "the cursor's shape" do
+    expect(shown("\x1b[5 q").cursorShape).toBe(5)
+    expect(shown("\x1b[5 q\x1b[0 q").cursorShape).toBe(0)
+  end
+
+  test "colours written with colons do not spill into the text" do
+    expect(row(shown("\x1b[38:2::255:0:0mred\x1b[4:3mwave\x1b[0m"), 0)).toBe("redwave")
+  end
+
+  test "base64" do
+    expect(Base64.text("xb5lbWU=")).toBe("žeme")
+    -- What is no text is none.
+    expect(Base64.text("/w==")).toBeNil()
+  end
+end
+
+describe "Words and addresses" do
+  test "a word is what the settings say" do
+    local screen = shown("see src/main.sau now", 30)
+    local selection = Selection()
+    selection.take(screen, 0, 8, "word", "-_./~+")
+    expect(selection.text(screen)).toBe("src/main.sau")
+    selection.take(screen, 0, 8, "word", "")
+    expect(selection.text(screen)).toBe("main")
+    selection.take(screen, 0, 8, "line", "")
+    expect(selection.text(screen)).toBe("see src/main.sau now")
+  end
+
+  test "an address is found whole, over two lines, without what follows it" do
+    local screen = shown("go to https://saule.dev/docs/a, now", 20)
+    expect(Words.link(screen, 0, 10)).toBe("https://saule.dev/docs/a")
+    expect(Words.link(screen, 1, 2)).toBe("https://saule.dev/docs/a")
+    expect(Words.link(screen, 0, 1)).toBe("")
+  end
+end
+
+describe "Find" do
+  test "starts at the newest and goes back" do
+    local screen = shown("Apple\r\npear\r\napple tart\r\nfig", 20, 3)
+    local find = Find()
+    find.search(screen, "apple")
+    expect(#find.places).toBe(2)
+    expect(find.at).toBe(2)
+    expect(find.places[2].line).toBe(2)
+    find.step(screen, -1)
+    expect(find.at).toBe(1)
+    -- The history is scrolled to it.
+    expect(screen.scrolled).toBe(1)
+    find.step(screen, -1)
+    expect(find.at).toBe(2)
+  end
+
+  test "says nothing is there" do
+    local find = Find()
+    find.search(shown("apple"), "kiwi")
+    expect(#find.places).toBe(0)
+    expect(find.at).toBe(0)
+  end
+end

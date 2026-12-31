@@ -1,0 +1,152 @@
+-- The tabs side by side, as wide as each other: one opened makes its own
+-- room as the others move up, one closed is closed over, and the lit
+-- ground goes from the tab that was shown to the one that is.
+--
+-- What `MovingRows` is to a column. Nothing is built for it: each frame
+-- lays the tabs out where they have got to, and at rest there is none.
+
+import shine
+from uikit import *
+from "wmapi" import SystemLook
+
+-- Where a tab has got to.
+class TabPlace
+  left: Spring
+  wide: Spring
+
+  fn init(left: float, wide: float)
+    self.left = Spring(left, TabStrip.response)
+    self.wide = Spring(wide, TabStrip.response)
+  end
+end
+
+export class TabStrip extends View
+  tabs: table<View>
+  names: table<string>
+  chosen: integer
+
+  static gap: float = 4.0
+  -- About how long a tab takes to its new place, in seconds.
+  static response: float = 0.26
+
+  -- `names`: each tab's own, the same for as long as it is there;
+  -- `chosen`: which is shown.
+  fn init(tabs: table<View>, names: table<string>, chosen: integer, key: string? = nil)
+    self.super(key)
+    self.tabs = claimedAll(tabs)
+    self.names = names
+    self.chosen = chosen
+  end
+
+  fn childViews() -> table<View>
+    return self.tabs
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local bag: table = el.data.scratch
+    local size = Size(constraints.maxWidth, Math.min(Sizes.control(), constraints.maxHeight))
+    local count = #self.tabs
+    local each = (size.width + TabStrip.gap) / (count as float) - TabStrip.gap
+    -- Another width is the window's, resized: they are where it has them.
+    local settled = MotionPrefs.reduced or bag.across != size.width
+    bag.across = size.width
+
+    local was: table<string, TabPlace> = {}
+    if bag.places != nil then
+      was = (bag.places as table<string, TabPlace>)!
+    end
+    local places: table<string, TabPlace> = {}
+    for i = 1, count do
+      local place = i - 1
+      if Locale.rightToLeft() then
+        place = count - i
+      end
+      local left = (place as float) * (each + TabStrip.gap)
+      -- A new one opens from its far side, where there is no room yet.
+      local at = was[self.names[i]] ?? TabPlace(left + each, 0.0)
+      TabStrip.head(at.left, left, settled)
+      TabStrip.head(at.wide, each, settled)
+      places[self.names[i]] = at
+      local child = el.childAt(i)!
+      child.layout(Constraints.tight(Size(Math.max(at.wide.at, 0.0), size.height)))
+      child.offset = Offset(at.left.at, 0.0)
+    end
+    bag.places = places
+
+    local front = places[self.names[self.chosen]]!
+    local lit = (bag.lit as TabPlace?) ?? TabPlace(front.left.target, each)
+    bag.lit = lit
+    TabStrip.head(lit.left, front.left.target, settled)
+    TabStrip.head(lit.wide, each, settled)
+    if TabStrip.moving(bag) then
+      el.wake()
+      Repaint.requestMarked()
+    end
+    return size
+  end
+
+  static local fn head(spring: Spring, to: float, settled: boolean) -> nil
+    if settled then
+      spring.snap(to)
+    elseif spring.target != to then
+      if spring.resting() then
+        spring.begin()
+      end
+      spring.target = to
+    end
+  end
+
+  static local fn all(bag: table) -> table<Spring>
+    local springs: table<Spring> = {}
+    if bag.places != nil then
+      for _name, place in (bag.places as table<string, TabPlace>)! do
+        Table.insert(springs, place.left)
+        Table.insert(springs, place.wide)
+      end
+    end
+    local lit = bag.lit as TabPlace?
+    if lit != nil then
+      Table.insert(springs, lit!.left)
+      Table.insert(springs, lit!.wide)
+    end
+    return springs
+  end
+
+  static fn moving(bag: table) -> boolean
+    for spring in TabStrip.all(bag) do
+      if not spring.resting() then
+        return true
+      end
+    end
+    return false
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local moved = false
+    for spring in TabStrip.all(el.data.scratch) do
+      if spring.step(dt, 0.25) then
+        moved = true
+      end
+    end
+    if moved then
+      Repaint.moving()
+      el.markNeedsLayout()
+    else
+      el.rest()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local lit = el.data.scratch.lit as TabPlace?
+    if lit != nil and #self.tabs > 0 then
+      SystemLook.buttonOn.apply()
+      local round = SystemLook.corner(Radius.md())
+      shine.Graphics.rectangle("fill", x + lit!.left.at, y, Math.max(lit!.wide.at, 0.0), el.size.height, round, round)
+    end
+    el.paintChildren(x, y)
+  end
+end

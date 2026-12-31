@@ -1,0 +1,106 @@
+-- The tabs along the window's top, when there is more than one: each
+-- its program's name, the one shown lit, with a cross to close it. On a
+-- tablet or a phone it is always there: "+" and the menu beside it are
+-- how a tab is opened, and the settings, with no keyboard or menu bar.
+--
+--   [ zsh × ] [ nvim notes ]   +  ⋯
+
+from uikit import *
+from Commands import Commands
+from TabStrip import TabStrip
+from "wmapi" import SystemLook
+
+export class TabBar extends View
+  commands: Commands
+
+  fn init(commands: Commands, key: string? = nil)
+    self.super(key)
+    self.commands = commands
+  end
+
+  static fn shows(commands: Commands) -> boolean
+    return #commands.tabs.all > 1 or Touch.on()
+  end
+
+  fn body(context: BuildContext) -> View
+    local commands = self.commands
+    local tabs: table<View> = {}
+    local names: table<string> = {}
+    for i = 1, #commands.tabs.all do
+      Table.insert(tabs, self.tab(i))
+      Table.insert(names, tostring(commands.tabs.all[i].id))
+    end
+    local items: table<View> = {TabStrip(tabs, names, commands.tabs.shown).expanded()}
+    Table.insert(items, BarButton("New Tab", fn()
+      commands.run("newTab")
+    end, icon: Icons.add, fill: Color(0.0, 0.0, 0.0, 0.0)))
+    if Touch.on() then
+      Table.insert(items, BarButton("More", fn()
+      end, icon: Icons.moreHoriz, fill: Color(0.0, 0.0, 0.0, 0.0), menu: fn() -> table<MenuItem>
+        return TabBar.more(commands)
+      end))
+    end
+    local row = HStack(alignment: StackAlignment.Center, spacing: Space.s1, children: items).accessibility(role: AccessRole.TabList, label: "Tabs")
+    if not Touch.on() then
+      return row.padding(insets: EdgeInsets.symmetric(horizontal: Space.s2)).frame(height: TabBar.height()).background(SystemLook.bar)
+    end
+    -- By touch it is the window's top strip as well: a tab says what the
+    -- title would, and there are lines to spare for nothing else.
+    local first, last = TitleStrip.reach(0.0, 0.0)
+    local inset = EdgeInsets.only(left: Space.s2 + first, right: Space.s2 + last)
+    if Locale.rightToLeft() then
+      inset = EdgeInsets.only(left: Space.s2 + last, right: Space.s2 + first)
+    end
+    return StripClaim(row.padding(insets: inset).frame(height: TabBar.height()).background(SystemLook.bar), TabBar.height())
+  end
+
+  static fn height() -> float
+    return Touch.pick(36.0, 52.0) * Sizes.grown()
+  end
+
+  -- What a finger has no keys for.
+  static fn more(commands: Commands) -> table<MenuItem>
+    local item = fn(title: string, name: string) -> MenuItem
+      return MenuItem(title, fn()
+        commands.run(name)
+      end)
+    end
+    return {
+      item("Paste", "paste"),
+      item("Select All", "selectAll"),
+      item("Find…", "find"),
+      item("Clear", "clear"),
+      MenuItem.separator(),
+      item("Settings…", "settings"),
+    }
+  end
+
+  local fn tab(index: integer) -> View
+    local commands = self.commands
+    local tab = commands.tabs.all[index]
+    local front = index == commands.tabs.shown
+    local ink = SystemLook.dimText
+    if front then
+      ink = SystemLook.text
+    end
+    local wide = Touch.pick(20.0, 36.0)
+    local high = Sizes.control()
+    local mark: View = Spacer().frame(width: 0.0)
+    if front and #commands.tabs.all > 1 then
+      local cross = Icon(Icons.close, size: 14.0, color: ink).centered().frame(width: wide, height: high)
+      mark = Pressable(cross, onTap: fn()
+        commands.close(index)
+      end, radius: SystemLook.corner(Radius.sm())).accessibility(role: AccessRole.Button, label: "Close Tab")
+    end
+    local name = Text(tab.title()).role(TextRole.Callout).foregroundStyle(ink).lineLimit(1)
+    local row = HStack(alignment: StackAlignment.Center, spacing: Space.s1) do
+      show(mark)
+      name.expanded()
+    end
+    local shown = row.padding(insets: EdgeInsets.symmetric(horizontal: Space.s2)).frame(height: high)
+    return Pressable.row(shown, key: "tab:" .. tostring(tab.id), radius: SystemLook.corner(Radius.md()), onTap: fn()
+      commands.tabs.show(index)
+      commands.shownTab()
+    end).accessibility(role: AccessRole.Tab, label: tab.title(), selected: front)
+  end
+end

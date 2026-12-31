@@ -5,6 +5,10 @@
 -- for the terminal's own), its background the same, and its style, as
 -- `fg + bg * 512 + style * 262144` (`Style`). One number a cell, so a
 -- line is two plain tables and scrolling copies nothing.
+--
+-- A line holds its cells only as far as something was written: those
+-- after it are blank, all of one look (`rest`). Most lines are far
+-- shorter than the window, and the history is thousands of them.
 
 export class Style
   static bold: integer = 1
@@ -66,34 +70,98 @@ export class Line
   chars: table<string>
   looks: table<integer>
 
-  -- The line as runs, worked out when it is first drawn and kept until
-  -- it changes: most lines on the screen are the same from one frame
-  -- to the next.
-  runs: table<Run>?
+  -- The look of the cells after the last one held.
+  rest: integer
 
-  fn init(columns: integer, look: integer)
-    local chars: table<string> = {}
-    local looks: table<integer> = {}
-    for i = 1, columns do
-      chars[i] = " "
-      looks[i] = look
-    end
-    self.chars = chars
-    self.looks = looks
+  -- The text goes on in the next line: it reached the last column and
+  -- wrapped, with no new line written.
+  wraps: boolean
+
+  -- The line as runs, worked out when it is first drawn and kept until
+  -- it changes, and how wide it was drawn: most lines on the screen are
+  -- the same from one frame to the next.
+  runs: table<Run>?
+  local runsWide: integer
+
+  fn init(look: integer)
+    self.chars = {}
+    self.looks = {}
+    self.rest = look
+    self.wraps = false
     self.runs = nil
+    self.runsWide = 0
   end
 
-  -- Make the line `columns` wide: cut short, or filled out with blanks.
-  fn fit(columns: integer) -> nil
+  -- Hold at least `count` cells, the ones added blank.
+  fn reach(count: integer) -> nil
+    local chars = self.chars
+    local looks = self.looks
+    for i = #chars + 1, count do
+      chars[i] = " "
+      looks[i] = self.rest
+    end
+  end
+
+  -- Blank the cells `first` to `last`, counted from 1, in `look`;
+  -- `toEnd`: and all there are after them.
+  fn blank(first: integer, last: integer, look: integer, toEnd: boolean) -> nil
+    self.runs = nil
+    if toEnd then
+      if first <= 1 then
+        if #self.chars > 0 then
+          self.chars = {}
+          self.looks = {}
+        end
+      else
+        self.reach(first - 1)
+        if #self.chars >= first then
+          self.chars = Table.slice(self.chars, 1, first - 1)
+          self.looks = Table.slice(self.looks, 1, first - 1)
+        end
+      end
+      self.rest = look
+      self.wraps = false
+      return
+    end
+    self.reach(last)
+    for i = first, last do
+      self.chars[i] = " "
+      self.looks[i] = look
+    end
+  end
+
+  -- Open `count` blank cells at `at` (from 1), or close them up; the
+  -- rest of the line, `columns` wide, moves.
+  fn insert(at: integer, count: integer, columns: integer, look: integer) -> nil
+    self.runs = nil
+    self.reach(at - 1)
+    for i = 1, count do
+      Table.insert(self.chars, " ", at)
+      Table.insert(self.looks, look, at)
+    end
     while #self.chars > columns do
       Table.remove(self.chars)
       Table.remove(self.looks)
     end
-    while #self.chars < columns do
-      Table.insert(self.chars, " ")
-      Table.insert(self.looks, Style.plain)
-    end
+  end
+
+  fn delete(at: integer, count: integer, columns: integer, look: integer) -> nil
     self.runs = nil
+    -- The cells that come in at the end are erased ones; where those
+    -- look as the rest of the line does there is nothing to hold.
+    if look != self.rest then
+      self.reach(columns)
+      for i = 1, count do
+        Table.insert(self.chars, " ")
+        Table.insert(self.looks, look)
+      end
+    end
+    for i = 1, count do
+      if at <= #self.chars then
+        Table.remove(self.chars, at)
+        Table.remove(self.looks, at)
+      end
+    end
   end
 
   -- The line's text, without the blanks at its end.
@@ -108,12 +176,15 @@ export class Line
     return Table.concat(self.chars, "", 1, last)
   end
 
-  fn drawn() -> table<Run>
-    if self.runs != nil then
+  -- The runs of its first `columns` cells: a line kept from a wider
+  -- window holds more, which come back when the window is that wide
+  -- again.
+  fn drawn(columns: integer) -> table<Run>
+    if self.runs != nil and self.runsWide == columns then
       return self.runs!
     end
     local runs: table<Run> = {}
-    local count = #self.chars
+    local count = Math.min(#self.chars, columns)
     local start = 1
     while start <= count do
       local look = self.looks[start]
@@ -132,7 +203,12 @@ export class Line
       Table.insert(runs, Run(start - 1, finish - start + 1, text, look, blank))
       start = finish + 1
     end
+    -- The rest matters only where it has a background.
+    if count < columns and self.rest != Style.plain then
+      Table.insert(runs, Run(count, columns - count, "", self.rest, true))
+    end
     self.runs = runs
+    self.runsWide = columns
     return runs
   end
 end

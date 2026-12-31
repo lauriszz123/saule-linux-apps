@@ -1,0 +1,98 @@
+-- The window's tabs, a shell to each, and which of them is shown.
+
+from Session import Session
+from Settings import Settings
+
+export class Tab
+  id: integer
+  session: Session
+
+  static local made: integer = 0
+
+  fn init(session: Session)
+    Tab.made += 1
+    self.id = Tab.made
+    self.session = session
+  end
+
+  -- What it is called: as its program says, else by its shell.
+  fn title() -> string
+    if self.session.screen.title != "" then
+      return self.session.screen.title
+    end
+    return self.session.shell
+  end
+end
+
+export class Tabs
+  all: table<Tab>
+  -- Which is shown, from 1.
+  shown: integer
+
+  fn init(session: Session)
+    self.all = {Tab(session)}
+    self.shown = 1
+  end
+
+  fn tab() -> Tab
+    return self.all[self.shown]
+  end
+
+  fn session() -> Session
+    return self.tab().session
+  end
+
+  -- A new tab after the one shown, and shown: in that one's folder, or
+  -- as a new window starts.
+  fn add() -> nil
+    local folder = ""
+    if Settings.tabKeepsFolder then
+      folder = self.session().folderNow()
+    end
+    Table.insert(self.all, Tab(Session(folder)), self.shown + 1)
+    self.show(self.shown + 1)
+  end
+
+  fn show(index: integer) -> nil
+    self.shown = Math.clamp(index, 1, #self.all)
+    self.session().screen.changed = true
+  end
+
+  -- The next (1) or the one before (-1), round from the last to the
+  -- first.
+  fn step(by: integer) -> nil
+    self.show((self.shown - 1 + by + #self.all) % #self.all + 1)
+  end
+
+  -- Close tab `index`, its shell with it. False when it was the last:
+  -- the window goes with it.
+  fn close(index: integer) -> boolean
+    self.all[index].session.close()
+    if #self.all == 1 then
+      return false
+    end
+    Table.remove(self.all, index)
+    if index < self.shown or self.shown > #self.all then
+      self.shown -= 1
+    end
+    self.show(self.shown)
+    return true
+  end
+
+  -- Read every shell, those not shown too; tabs whose shell has ended
+  -- are closed. False once none is left.
+  fn pump() -> boolean
+    for index = #self.all, 1, -1 do
+      if self.all[index].session.pump() and not self.close(index) then
+        return false
+      end
+    end
+    return true
+  end
+
+  fn closeAll() -> nil
+    for tab in self.all do
+      tab.session.close()
+    end
+  end
+end

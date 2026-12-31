@@ -1,22 +1,76 @@
 from uikit import *
 from "wmapi" import FakeWm
-from model import Session
-from views import TerminalView
+from model import Session, Settings, Tabs
+from views import SettingsPages, SettingsSheet, TerminalView
 
--- The window on a computer, a tablet and a phone, upright and on its side.
+fn window() -> View
+  return TerminalView(Tabs(Session(Os.getenv("HOME") ?? "/")))
+end
+
+-- What a tab with nothing running in it is called.
+class SessionName
+  static fn of() -> string
+    local parts = String.split(Os.getenv("SHELL") ?? "sh", "/")
+    return parts[#parts]
+  end
+end
+
+-- What is wrong with the window at each width, on a computer and by
+-- touch, once `visit` has been to what is to be looked at.
+fn problems(visit: fn(Tester) -> nil) -> table<string>
+  local found: table<string> = {}
+  for device in {
+    Device("phone 320", 320, 640, touch: true, phone: true),
+    Device("phone 390", 390, 844, touch: true, phone: true),
+    Device("tablet 820", 820, 1180, touch: true),
+    Device("tablet 1280", 1280, 800, touch: true),
+    Device("window 320", 320, 420),
+    Device("window 660", 660, 420),
+    Device("computer 1280", 1280, 800),
+  } do
+    device.use()
+    local t = Tester(window(), device: device)
+    visit(t)
+    t.settle()
+    -- A tab's name under the settings' sheet is no text over another.
+    for problem in t.layoutProblems({SessionName.of()}) do
+      Table.insert(found, device.name .. ": " .. problem)
+    end
+    t.close()
+  end
+  return found
+end
+
 describe "Terminal on every device" do
   before do
     FakeWm.install()
     Fake.home()
+    Settings.defaults()
   end
 
   after do
     FakeWm.remove()
+    SettingsSheet.shown = "Profile"
   end
 
   test "fits" do
-    expect(Tester.everywhere(fn() -> View
-      return TerminalView(Session(Os.getenv("HOME") ?? "/"))
+    expect(Tester.everywhere(window)).toEqual({})
+  end
+
+  test "fits with tabs and the find bar" do
+    expect(problems(fn(t: Tester)
+      t.press("ctrl+shift+t")
+      t.press("ctrl+shift+f")
+      t.typeText("e")
     end)).toEqual({})
+  end
+
+  for page in SettingsPages.titles do
+    test("fits with its settings at " .. page, fn()
+      expect(problems(fn(t: Tester)
+        SettingsSheet.shown = page
+        t.press("ctrl+,")
+      end)).toEqual({})
+    end)
   end
 end

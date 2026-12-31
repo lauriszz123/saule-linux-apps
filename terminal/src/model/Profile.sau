@@ -1,0 +1,166 @@
+-- A profile: a name and the colours the terminal has under it. The ones
+-- here come with the app; the settings can change any colour of each
+-- (`Settings.profileNamed`).
+--
+-- Colours are written as "rrggbb", as the settings' file has them.
+
+from uikit import Color
+
+export class Profile
+  name: string
+  -- Its background is light: what it is offered for.
+  light: boolean
+  background: string
+  foreground: string
+  bold: string
+  cursor: string
+  selection: string
+  -- The sixteen colours programs name.
+  ansi: table<string>
+
+  fn init(
+    name: string,
+    light: boolean,
+    background: string,
+    foreground: string,
+    bold: string,
+    cursor: string,
+    selection: string,
+    ansi: string
+  )
+    self.name = name
+    self.light = light
+    self.background = background
+    self.foreground = foreground
+    self.bold = bold
+    self.cursor = cursor
+    self.selection = selection
+    self.ansi = String.split(ansi, " ")
+  end
+
+  -- A profile of its own with the same colours, to be changed.
+  fn copy() -> Profile
+    return Profile(
+      self.name,
+      self.light,
+      self.background,
+      self.foreground,
+      self.bold,
+      self.cursor,
+      self.selection,
+      String.join(" ", self.ansi)
+    )
+  end
+
+  -- What a colour is called in the settings' file: these five, and
+  -- "ansi0" to "ansi15".
+  static parts: table<string> = {"background", "foreground", "bold", "cursor", "selection"}
+
+  fn part(name: string) -> string
+    return match name
+      case "background" then self.background
+      case "foreground" then self.foreground
+      case "bold" then self.bold
+      case "cursor" then self.cursor
+      case "selection" then self.selection
+      case _ then self.ansi[Profile.number(name) + 1] ?? "000000"
+    end
+  end
+
+  fn setPart(name: string, colour: string) -> nil
+    match name
+      case "background" then
+        self.background = colour
+      case "foreground" then
+        self.foreground = colour
+      case "bold" then
+        self.bold = colour
+      case "cursor" then
+        self.cursor = colour
+      case "selection" then
+        self.selection = colour
+      case _ then
+        local number = Profile.number(name)
+        if number >= 0 and number < 16 then
+          self.ansi[number + 1] = colour
+        end
+    end
+  end
+
+  -- 0 to 15 for "ansi0" to "ansi15", else -1.
+  static local fn number(name: string) -> integer
+    if String.starts(name, "ansi") then
+      return (String.sub(name, 5) as integer?) ?? -1
+    end
+    return -1
+  end
+
+  -- "rrggbb" as a colour; black where it is not one.
+  static fn colour(hex: string, alpha: float = 1.0) -> Color
+    local all = Bytes.fromHex(hex)
+    if all == nil or Bytes.len(all!) != 3 then
+      return Color(0.0, 0.0, 0.0, alpha)
+    end
+    local part = fn(i: integer) -> float
+      return ((Bytes.byte(all!, i) ?? 0) as float) / 255.0
+    end
+    return Color(part(1), part(2), part(3), alpha)
+  end
+
+  static fn hex(colour: Color) -> string
+    local part = fn(v: float) -> string
+      return String.format("%02x", Math.floor(Math.clamp(v, 0.0, 1.0) * 255.0 + 0.5))
+    end
+    return part(colour.r) .. part(colour.g) .. part(colour.b)
+  end
+
+  -- The ones that come with the app. "Dark" is as the terminal has
+  -- always been, a Mac's sixteen colours with the blues lightened to be
+  -- read on a dark background; "Light" the same for a light one.
+  static builtIns: table<Profile> = {
+    Profile(
+      "Light", true, "ffffff", "1d1d1f", "000000", "7f7f7f", "a5cdff",
+      "000000 b3261e 1a7f1a 8a6d00 1f4fd8 a626a4 0b7f8c 8e8e93 5c5c61 d7352b 239b23 a68300 3a6cf0 c13fbf 1296a5 4a4a4f"
+    ),
+    Profile(
+      "Dark", false, "1c1c21", "e6e6e8", "ffffff", "c7c7cc", "598cf2",
+      "000000 c23621 25bc24 adad27 5485f2 d338d3 33bbc8 cccccc 828282 fc391f 31e722 eaec23 78a3ff f935f8 14f0f0 e9ebeb"
+    ),
+    Profile(
+      "Solarized Light", true, "fdf6e3", "586e75", "073642", "586e75", "d9d2bd",
+      "073642 dc322f 859900 b58900 268bd2 d33682 2aa198 93a1a1 586e75 cb4b16 859900 b58900 268bd2 6c71c4 2aa198 073642"
+    ),
+    Profile(
+      "Solarized Dark", false, "002b36", "93a1a1", "eee8d5", "93a1a1", "2f6d80",
+      "073642 dc322f 859900 b58900 268bd2 d33682 2aa198 eee8d5 657b83 cb4b16 859900 b58900 268bd2 6c71c4 2aa198 fdf6e3"
+    ),
+    Profile(
+      "Gruvbox Light", true, "fbf1c7", "3c3836", "282828", "7c6f64", "d5c4a1",
+      "3c3836 cc241d 79740e b57614 076678 8f3f71 427b58 7c6f64 928374 9d0006 79740e b57614 076678 8f3f71 427b58 3c3836"
+    ),
+    Profile(
+      "Gruvbox Dark", false, "282828", "ebdbb2", "fbf1c7", "ebdbb2", "7c6f64",
+      "282828 cc241d 98971a d79921 458588 b16286 689d6a a89984 928374 fb4934 b8bb26 fabd2f 83a598 d3869b 8ec07c ebdbb2"
+    ),
+    Profile(
+      "Dracula", false, "282a36", "f8f8f2", "ffffff", "f8f8f2", "6272a4",
+      "21222c ff5555 50fa7b f1fa8c bd93f9 ff79c6 8be9fd f8f8f2 6272a4 ff6e6e 69ff94 ffffa5 d6acff ff92df a4ffff ffffff"
+    ),
+    Profile(
+      "Nord", false, "2e3440", "d8dee9", "eceff4", "d8dee9", "5e81ac",
+      "3b4252 bf616a a3be8c ebcb8b 81a1c1 b48ead 88c0d0 e5e9f0 6b7a96 bf616a a3be8c ebcb8b 81a1c1 b48ead 8fbcbb eceff4"
+    ),
+    Profile(
+      "One Dark", false, "282c34", "abb2bf", "e6e6e6", "528bff", "5c6f91",
+      "282c34 e06c75 98c379 e5c07b 61afef c678dd 56b6c2 abb2bf 6b7280 e06c75 98c379 e5c07b 61afef c678dd 56b6c2 ffffff"
+    ),
+    Profile(
+      "Tokyo Night", false, "1a1b26", "c0caf5", "ffffff", "c0caf5", "4a5f9e",
+      "15161e f7768e 9ece6a e0af68 7aa2f7 bb9af7 7dcfff a9b1d6 565f89 f7768e 9ece6a e0af68 7aa2f7 bb9af7 7dcfff c0caf5"
+    ),
+    Profile(
+      "Homebrew", false, "000000", "28fe14", "8dff80", "38fe27", "2f6f2a",
+      "000000 990000 00a600 999900 3d5bff b200b2 00a6b2 bfbfbf 666666 e50000 00d900 e5e500 5c78ff e500e5 00e5e5 e5e5e5"
+    ),
+  }
+end

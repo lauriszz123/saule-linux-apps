@@ -6,7 +6,12 @@
 -- are kept back for the next read.
 
 from log import Logger
+from shine import Clipboard
+from Find import Find
+from Held import Held
 from Parser import Parser
+from Selection import Selection
+from Settings import Settings
 from TerminalScreen import TerminalScreen
 
 export class Session
@@ -15,14 +20,22 @@ export class Session
   screen: TerminalScreen
   parser: Parser
 
+  -- What is marked in it, what is looked for in it, and the key held
+  -- down in it.
+  selection: Selection
+  find: Find
+  held: Held
+
   -- The shell, and what it is called ("sh"); nil when it could not be
-  -- started or has ended.
+  -- started or has ended. `ended`: it is to be closed; `done`: the shell
+  -- has ended, and what it wrote stays to be read.
   pty: Pty?
   shell: string
   ended: boolean
+  done: boolean
 
   -- Bytes read that end in the middle of a character.
-  local held: bytes
+  local cut: bytes
 
   -- The most read in one frame: `cat` of a large file must not stop the
   -- window from drawing.
@@ -31,10 +44,14 @@ export class Session
   fn init(folder: string)
     self.screen = TerminalScreen(80, 24)
     self.parser = Parser(self.screen)
+    self.selection = Selection()
+    self.find = Find()
+    self.held = Held()
     self.pty = nil
     self.shell = "sh"
     self.ended = false
-    self.held = Bytes.empty()
+    self.done = false
+    self.cut = Bytes.empty()
     self.start(folder)
   end
 
@@ -45,16 +62,25 @@ export class Session
     if Os.getenv("PS1") == nil then
       Os.setenv("PS1", "\\h:\\W \\u\\$ ")
     end
+    -- zsh's own words end at / . - and _, as every text field's do on a
+    -- Mac. A .zshrc that sets it has the last word.
+    if Os.getenv("WORDCHARS") == nil then
+      Os.setenv("WORDCHARS", "")
+    end
     local home = Os.getenv("HOME") ?? "/"
-    if folder != "" and Os.exists(folder) then
-      Os.chdir(folder)
-    elseif Os.exists(home) then
-      Os.chdir(home)
+    for wanted in {folder, Settings.folder, home} do
+      if wanted != "" and Os.exists(wanted) then
+        Os.chdir(wanted)
+        break
+      end
     end
 
-    -- The person's shell (zsh, once it is installed: the system says so
-    -- in SHELL), else the system's own.
-    local wanted = Os.getenv("SHELL") ?? "sh"
+    -- The shell chosen in the settings, or the person's own (zsh, once
+    -- it is installed: the system says so in SHELL), else the system's.
+    local wanted = Settings.shell
+    if wanted == "" or not Os.exists(wanted) then
+      wanted = Os.getenv("SHELL") ?? "sh"
+    end
     local parts = String.split(wanted, "/")
     self.shell = parts[#parts]
     self.pty = Os.spawnPty(wanted, {})
@@ -65,12 +91,12 @@ export class Session
     if self.pty == nil then
       Session.log.error("could not start a shell", {shell: wanted})
       self.parser.feed("No shell is available on this system.\r\n")
-      self.ended = true
+      self.done = true
     end
   end
 
   -- Each frame: take in what the shell wrote, and answer what it asked.
-  -- True when it has ended.
+  -- True when it has ended and is to be closed.
   fn pump() -> boolean
     local pty = self.pty
     if pty == nil then
@@ -78,15 +104,33 @@ export class Session
     end
     local data = pty!.read(Session.most)
     if Bytes.len(data) > 0 then
+      local trimmed = self.screen.trimmed
       self.parser.feed(self.decode(data))
+      if self.screen.trimmed != trimmed then
+        self.selection.moved(self.screen.trimmed - trimmed)
+        self.find.moved(self.screen.trimmed - trimmed)
+      end
+      if Settings.scrollOnOutput then
+        self.toFoot()
+      end
+      if self.parser.copied != "" then
+        Clipboard.set(self.parser.copied)
+        self.parser.copied = ""
+      end
       if self.parser.reply != "" then
         pty!.write(Bytes.fromString(self.parser.reply))
         self.parser.reply = ""
       end
     elseif pty!.atEof() or not pty!.running() then
+      local code = pty!.poll() ?? 0
       pty!.close()
       self.pty = nil
-      self.ended = true
+      self.done = true
+      self.ended = Settings.whenDone == "close" or (Settings.whenDone == "clean" and code == 0)
+      if not self.ended then
+        self.parser.feed("\r\n[Process completed]\r\n")
+        self.screen.cursorShown = false
+      end
     end
     return self.ended
   end
@@ -95,21 +139,21 @@ export class Session
   -- cut short at its end are held back in turn.
   local fn decode(data: bytes) -> string
     local all = data
-    if Bytes.len(self.held) > 0 then
-      all = Bytes.fromHex(Bytes.toHex(self.held) .. Bytes.toHex(data)) ?? data
-      self.held = Bytes.empty()
+    if Bytes.len(self.cut) > 0 then
+      all = Bytes.fromHex(Bytes.toHex(self.cut) .. Bytes.toHex(data)) ?? data
+      self.cut = Bytes.empty()
     end
     local length = Bytes.len(all)
     -- A character is at most four bytes, so at most three are missing.
     for cut = 0, Math.min(3, length) do
       if cut == length then
-        self.held = all
+        self.cut = all
         return ""
       end
       local text = Bytes.toString(Bytes.sub(all, 1, length - cut))
       if text != nil then
         if cut > 0 then
-          self.held = Bytes.sub(all, length - cut + 1, length)
+          self.cut = Bytes.sub(all, length - cut + 1, length)
         end
         return text!
       end
@@ -160,10 +204,59 @@ export class Session
     end
     pty!.write(Bytes.fromString(text))
     -- Typing brings the window back to where the typing shows.
+    if Settings.scrollOnKey then
+      self.toFoot()
+    end
+  end
+
+  -- Out of the history, to what is written now.
+  fn toFoot() -> nil
     if self.screen.scrolled != 0 then
       self.screen.scrolled = 0
       self.screen.changed = true
     end
+  end
+
+  -- The folder the shell is in: as it said, or as the system has it; ""
+  -- where neither is known.
+  fn folderNow() -> string
+    local pty = self.pty
+    if self.screen.folder != "" and Os.exists(self.screen.folder) then
+      return self.screen.folder
+    elseif pty == nil or Os.platform() != OsPlatform.Linux then
+      return ""
+    end
+    local code, said = Os.capture("readlink /proc/" .. tostring(pty!.pid()) .. "/cwd")
+    if code != 0 then
+      return ""
+    end
+    return String.trim(said)
+  end
+
+  -- What runs in the shell now, which closing would end; "" for nothing
+  -- but the shell itself.
+  fn running() -> string
+    local pty = self.pty
+    if pty == nil or Os.platform() != OsPlatform.Linux then
+      return ""
+    end
+    local pid = tostring(pty!.pid())
+    local children = Session.contents("/proc/" .. pid .. "/task/" .. pid .. "/children")
+    local first = String.split(String.trim(children), " ")[1] ?? ""
+    if first == "" then
+      return ""
+    end
+    return String.trim(Session.contents("/proc/" .. first .. "/comm"))
+  end
+
+  static local fn contents(path: string) -> string
+    local file = Io.open(path, IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    return text
   end
 
   -- How many lines a turn of the wheel is, to a program told of it
@@ -232,6 +325,9 @@ export class Session
   fn paste(text: string) -> nil
     local sent = String.replace(String.replace(text, "\r\n", "\r"), "\n", "\r")
     if self.screen.bracketedPaste then
+      -- What is pasted cannot say itself that the paste is over, and
+      -- have the rest of it run as though typed.
+      sent = String.replace(sent, "\x1b[201~", "")
       sent = "\x1b[200~" .. sent .. "\x1b[201~"
     end
     self.send(sent)

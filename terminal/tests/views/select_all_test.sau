@@ -1,7 +1,7 @@
 from uikit import *
 from "wmapi" import FakeWm
-from model import Session
-from views import TerminalView, Selection
+from model import Session, Settings, Tabs
+from views import Commands, TerminalView
 
 -- A terminal that has shown a few lines, scrolled into its history.
 fn written() -> Session
@@ -14,15 +14,16 @@ fn written() -> Session
   return session
 end
 
--- What the selection marks.
-fn marked(session: Session, selection: Selection) -> string
-  local firstLine, firstColumn, lastLine, lastColumn = selection.ends()
-  return session.screen.textBetween(firstLine, firstColumn, lastLine, lastColumn)
+-- A key pressed in the window with `session` in it.
+fn pressed(session: Session, e: KeyEvent) -> boolean
+  return TerminalView.own(Commands(Tabs(session)), e) or TerminalView.key(session, e)
 end
 
 describe "Select All" do
   before do
     FakeWm.install()
+    Fake.home()
+    Settings.defaults()
   end
 
   after do
@@ -31,24 +32,21 @@ describe "Select All" do
 
   test "Command-A marks everything written, the history too" do
     local session = written()
-    local selection = Selection()
-    expect(TerminalView.key(session, selection, KeyEvent(KeyEventKind.Down, key: "a", meta: true))).toBe(true)
-    local text = marked(session, selection)
+    expect(pressed(session, KeyEvent(KeyEventKind.Down, key: "a", meta: true))).toBe(true)
+    local text = session.selection.text(session.screen)
     expect(String.starts(text, "line 1\nline 2\n")).toBe(true)
     expect(String.ends(text, "line 30\n$")).toBe(true)
   end
 
   test "Ctrl-Shift-A, as the menu's Select All, does the same" do
     local session = written()
-    local selection = Selection()
-    TerminalView.key(session, selection, KeyEvent(KeyEventKind.Down, key: "a", shift: true, ctrl: true))
-    expect(String.starts(marked(session, selection), "line 1\n")).toBe(true)
+    pressed(session, KeyEvent(KeyEventKind.Down, key: "a", shift: true, ctrl: true))
+    expect(String.starts(session.selection.text(session.screen), "line 1\n")).toBe(true)
   end
 
   test "Ctrl-A stays the shell's" do
     local session = written()
-    local selection = Selection()
-    TerminalView.key(session, selection, KeyEvent(KeyEventKind.Down, key: "a", ctrl: true))
-    expect(selection.any()).toBe(false)
+    pressed(session, KeyEvent(KeyEventKind.Down, key: "a", ctrl: true))
+    expect(session.selection.any()).toBe(false)
   end
 end

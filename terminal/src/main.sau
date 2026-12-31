@@ -8,13 +8,16 @@ The shell runs behind a pseudo-terminal (`Os.spawnPty`); what it writes
 is a stream of characters and escape sequences, which `model` turns into
 a screen of cells, and `views` draws.
 
-    model   the screen and its history (Screen), the escape sequences
-            that change it (Parser), the shell (Session), which bytes a
-            key sends (Keys), the colours (Colours)
-    views   the terminal itself: drawing, the keyboard, the selection
+    model   the screen and its history (TerminalScreen), the escape
+            sequences that change it (Parser), the shell (Session) and
+            the tabs of them (Tabs), which bytes a key sends (Keys),
+            what is marked and looked for, the colours, the settings
+    views   the terminal itself: drawing, the keyboard, the mouse, the
+            tabs, the find bar, the settings' sheet
 ]]
 
 from TerminalApp import TerminalApp
+from model import Settings
 from "wmapi" import WmApp
 
 class Main
@@ -23,7 +26,8 @@ class Main
     -- The smallest its window is laid out at as it should be.
     WmApp.minimumSize(300.0, 160.0)
     app.run()
-    -- The window closed with the shell still running: hang up.
-    app.session.close()
+    -- The window closed with shells still running: hang up.
+    app.tabs.closeAll()
+    Settings.settle(true)
   end
 end

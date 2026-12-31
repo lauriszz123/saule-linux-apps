@@ -1,0 +1,69 @@
+-- The terminal's bell: a short, quiet tone, or the window lit for a
+-- moment, as the settings have it.
+
+from shine import Audio, SoundData, Source
+from model import Settings
+from TerminalCanvas import TerminalCanvas
+
+export class Bell
+  -- Made the first time it rings: most terminals never do, and the
+  -- sound card stays closed.
+  static local sound: Source? = nil
+  static local made: boolean = false
+  static local rate: integer = 22050
+
+  -- When it last rang, and until when the window is lit.
+  static local rang: float = -10.0
+  static local litUntil: float = -1.0
+
+  -- How long it takes to fade.
+  static lit: float = 0.3
+
+  -- Rung at `now`. A program ringing it over and over is heard a few
+  -- times a second.
+  static fn ring(now: float) -> nil
+    if Settings.bell == "none" or now - Bell.rang < 0.25 then
+      return
+    end
+    Bell.rang = now
+    if Settings.bell == "flash" then
+      Bell.litUntil = now + Bell.lit
+      TerminalCanvas.flash = 1.0
+      return
+    end
+    if not Bell.made then
+      Bell.made = true
+      if Audio.isAvailable() then
+        Bell.sound = Bell.tone()
+      end
+    end
+    if Bell.sound != nil then
+      Bell.sound!.stop()
+      Bell.sound!.play()
+    end
+  end
+
+  -- Every frame: the light fades. Whether there was any.
+  static fn dims(now: float) -> boolean
+    if TerminalCanvas.flash == 0.0 then
+      return false
+    end
+    TerminalCanvas.flash = Math.clamp((Bell.litUntil - now) / Bell.lit, 0.0, 1.0)
+    return true
+  end
+
+  static local fn tone() -> Source
+    local rate = Bell.rate as float
+    local count = Math.floor(0.14 * rate)
+    local data = SoundData(count, Bell.rate)
+    local values: table<float> = {}
+    for i = 0, count - 1 do
+      local t = (i as float) / rate
+      -- A few milliseconds to come in, so that it does not click.
+      local rise = Math.min(t / 0.004, 1.0)
+      Table.insert(values, Math.sin(2.0 * Math.pi * 784.0 * t) * 0.25 * rise * Math.exp(-t * 28.0))
+    end
+    data.setSamples(0, values)
+    return Audio.newSourceFrom(data)
+  end
+end

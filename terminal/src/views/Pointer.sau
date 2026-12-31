@@ -1,0 +1,187 @@
+-- The mouse and the finger over the cells.
+--
+--   dragging               marks text; from a double-click by words, from
+--                          a triple one by lines
+--   the wheel              back through what has scrolled away, or the
+--                          program's own; with Shift, always the first
+--   Command+click          opens a web address (or Ctrl+click)
+--   a right-click          a menu; so does a finger held, which marks the
+--                          word under it first
+--   a finger drawn         scrolls, as the wheel
+--   two fingers            the text larger or smaller
+
+import shine
+from uikit import *
+from model import Session, Settings, Words
+from Commands import Commands
+from Type import Type
+from TerminalCanvas import TerminalCanvas
+from "wmapi" import WmApp
+
+export class Pointer
+  -- Lines a notch of the wheel scrolls.
+  static wheel: float = 3.0
+  -- A finger dragged on a touchscreen scrolls the history, as a tablet's
+  -- terminal does (a pointer's drag picks text): where it was last, and
+  -- what of a line it has gone that is not yet a line.
+  static fingerY: float = -1.0
+  static fingerRest: float = 0.0
+
+  static fn area(child: View, session: Session, commands: Commands, context: BuildContext) -> View
+    local screen = session.screen
+    local selection = session.selection
+    -- The cell at a point: its line from the oldest, and its column.
+    local cell = fn(x: float, y: float) -> (integer, integer)
+      local row, column = TerminalCanvas.cellAt(screen, x, y)
+      return #screen.history - screen.scrolled + row, column
+    end
+    local take = fn(x: float, y: float, by: string)
+      local line, column = cell(x, y)
+      selection.take(screen, line, column, by, Settings.wordCharacters)
+      Repaint.request()
+    end
+    return GestureArea(
+      -- The text cursor over it, as over any text.
+      child: child.cursor("ibeam"),
+      onTapAt: fn(x: float, y: float)
+        selection.clear()
+        Pointer.fingerY = -1.0
+        Pointer.fingerRest = 0.0
+        if Keyboard.isAnyDown({"lgui", "rgui", "lctrl", "rctrl"}) then
+          local line, column = cell(x, y)
+          Pointer.open(Words.link(screen, line, column))
+        end
+        Repaint.request()
+      end,
+      onTapUp: fn()
+        if Settings.copyOnSelect then
+          Commands.copy(session)
+        end
+      end,
+      onDoubleTapAt: fn(x: float, y: float)
+        take(x, y, "word")
+      end,
+      onTripleTapAt: fn(x: float, y: float)
+        take(x, y, "line")
+      end,
+      onDragTo: fn(x: float, y: float)
+        if Mouse.isTouch() then
+          Pointer.finger(session, x, y)
+          return
+        end
+        local line, column = cell(x, y)
+        selection.dragOver(screen, line, column, Settings.wordCharacters)
+        Repaint.request()
+      end,
+      onScroll: fn(dx: float, dy: float) -> boolean
+        Pointer.turned(session, dy)
+        return true
+      end,
+      onSecondaryTapAt: fn(x: float, y: float)
+        local line, column = cell(x, y)
+        local link = Words.link(screen, line, column)
+        if Mouse.isTouch() and not selection.any() then
+          take(x, y, "word")
+        end
+        local origin = absoluteOf(context.element())
+        showMenu(context, origin.dx + x, origin.dy + y, items: Pointer.items(session, commands, link), width: 200.0)
+      end,
+      onZoom: fn(scale: float, x: float, y: float) -> boolean
+        Type.pinched(scale)
+        -- Laid out again, not only drawn: as many cells as now fit, and
+        -- the program told of them, so nothing runs off the bottom.
+        commands.stale = true
+        Repaint.request()
+        return true
+      end
+    )
+  end
+
+  static local fn open(link: string) -> nil
+    if link != "" then
+      WmApp.launch("web", {link})
+    end
+  end
+
+  static fn items(session: Session, commands: Commands, link: string) -> table<MenuItem>
+    local item = fn(title: string, name: string, enabled: boolean) -> MenuItem
+      return MenuItem(title, fn()
+        commands.run(name)
+      end, enabled: enabled)
+    end
+    local items: table<MenuItem> = {}
+    if link != "" then
+      Table.insert(items, MenuItem("Open Link", fn()
+        Pointer.open(link)
+      end))
+      Table.insert(items, MenuItem("Copy Link", fn()
+        shine.Clipboard.set(link)
+      end))
+      Table.insert(items, MenuItem.separator())
+    end
+    Table.insert(items, item("Copy", "copy", session.selection.any()))
+    Table.insert(items, item("Paste", "paste", true))
+    Table.insert(items, item("Select All", "selectAll", true))
+    Table.insert(items, MenuItem.separator())
+    Table.insert(items, item("Find…", "find", true))
+    Table.insert(items, item("Clear", "clear", true))
+    Table.insert(items, MenuItem.separator())
+    Table.insert(items, item("New Tab", "newTab", true))
+    Table.insert(items, item("Settings…", "settings", true))
+    return items
+  end
+
+  -- Lines under the finger: the window's own history goes by them, a
+  -- program's by turns of the wheel, a turn's lines each.
+  static local fn finger(session: Session, x: float, y: float) -> nil
+    local screen = session.screen
+    if Pointer.fingerY >= 0.0 then
+      local per = 1.0
+      if session.takesWheel() then
+        per = Session.linesToTurn as float
+      end
+      local lines = Pointer.fingerRest + (y - Pointer.fingerY) * Display.scale() / Type.cellHeight / per
+      local whole = Math.floor(Math.abs(lines)) as float
+      if lines < 0.0 then
+        whole = -whole
+      end
+      Pointer.fingerRest = lines - whole
+      if whole != 0.0 then
+        if session.takesWheel() then
+          local row, column = TerminalCanvas.cellAt(screen, x, y)
+          session.wheel(whole as integer, column, row)
+        else
+          screen.scrollBack(whole as integer)
+        end
+        Repaint.request()
+      end
+    end
+    Pointer.fingerY = y
+  end
+
+  static local fn turned(session: Session, dy: float) -> nil
+    local screen = session.screen
+    -- With Shift, the window's own history, whatever the program asked
+    -- for.
+    local own = Keyboard.isAnyDown({"lshift", "rshift"})
+    if session.takesWheel() and not own then
+      -- A turn for each notch, as xterm tells a program.
+      local turns = Math.floor(Math.abs(dy) + 0.5)
+      if dy < 0.0 then
+        turns = -Math.max(turns, 1)
+      elseif dy > 0.0 then
+        turns = Math.max(turns, 1)
+      end
+      local row, column = TerminalCanvas.cellAt(screen, TerminalCanvas.pointerX, TerminalCanvas.pointerY)
+      session.wheel(turns, column, row)
+      return
+    end
+    local lines = Math.floor(dy * Pointer.wheel + 0.5)
+    if dy > 0.0 then
+      lines = Math.max(lines, 1)
+    elseif dy < 0.0 then
+      lines = Math.min(lines, -1)
+    end
+    screen.scrollBack(lines)
+  end
+end

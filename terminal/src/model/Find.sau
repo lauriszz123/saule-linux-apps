@@ -1,0 +1,142 @@
+-- Finding text in all the terminal has kept, the history and the
+-- screen: every place it is, and which of them the window is at.
+--
+-- Places are lines counted from the oldest, as the selection's are, and
+-- move with it as old lines are let go (`moved`).
+
+from TerminalScreen import TerminalScreen
+
+export class Place
+  line: integer
+  column: integer
+  length: integer
+
+  fn init(line: integer, column: integer, length: integer)
+    self.line = line
+    self.column = column
+    self.length = length
+  end
+end
+
+export class Find
+  text: string
+  places: table<Place>
+  -- Which of `places` the window is at, from 1; 0 with none.
+  at: integer
+
+  -- No more than these are kept: a letter is in every line.
+  static most: integer = 5000
+
+  -- How many times any has been gone to: another is a place to show.
+  static steps: integer = 0
+
+  fn init()
+    self.text = ""
+    self.places = {}
+    self.at = 0
+  end
+
+  fn clear() -> nil
+    self.text = ""
+    self.places = {}
+    self.at = 0
+  end
+
+  -- Look for `text` in `screen`, capitals or not, and go to the last
+  -- place it is, the newest.
+  fn search(screen: TerminalScreen, text: string) -> nil
+    self.text = text
+    self.places = self.all(screen)
+    self.at = #self.places
+    self.show(screen)
+  end
+
+  local fn all(screen: TerminalScreen) -> table<Place>
+    local places: table<Place> = {}
+    local wanted = String.lower(self.text)
+    local length = String.len(wanted)
+    if length == 0 then
+      return places
+    end
+    -- From the newest back, so the newest are the ones kept.
+    for at = screen.count() - 1, 0, -1 do
+      local line = String.lower(screen.lineAt(at)!.text())
+      local found = String.indexOf(line, wanted)
+      if found != nil then
+        local here: table<Place> = {}
+        while found != nil do
+          Table.insert(here, Place(at, found! - 1, length))
+          found = String.indexOf(line, wanted, found! + length)
+        end
+        for i = #here, 1, -1 do
+          Table.insert(places, here[i])
+        end
+        if #places >= Find.most then
+          break
+        end
+      end
+    end
+    Table.reverse(places)
+    return places
+  end
+
+  -- On to the place `by` further (-1: the one before), looking again
+  -- first: more was written since. From the last on to the first.
+  fn step(screen: TerminalScreen, by: integer) -> nil
+    if self.text == "" then
+      return
+    end
+    local here: Place? = nil
+    if self.at > 0 then
+      here = self.places[self.at]
+    end
+    self.places = self.all(screen)
+    local count = #self.places
+    if count == 0 then
+      self.at = 0
+      screen.changed = true
+      return
+    end
+    -- Where it was, among those there are now.
+    local now = 0
+    if here != nil then
+      for i = 1, count do
+        local place = self.places[i]
+        if place.line < here!.line or (place.line == here!.line and place.column <= here!.column) then
+          now = i
+        end
+      end
+    end
+    self.at = (now + by - 1 + count) % count + 1
+    Find.steps += 1
+    self.show(screen)
+  end
+
+  -- Scroll the window to the place it is at, where that is not in it.
+  local fn show(screen: TerminalScreen) -> nil
+    screen.changed = true
+    if self.at == 0 then
+      return
+    end
+    local top = #screen.history - screen.scrolled
+    local line = self.places[self.at].line
+    -- The first two rows are under the bar it is typed in.
+    if line < top + 3 or line >= top + screen.rows then
+      local wanted = #screen.history - line + Math.floor(screen.rows / 2)
+      screen.scrolled = Math.clamp(wanted, 0, #screen.history)
+    end
+  end
+
+  -- `by` lines were let go from the front of the history.
+  fn moved(by: integer) -> nil
+    local kept: table<Place> = {}
+    for place in self.places do
+      place.line -= by
+      if place.line >= 0 then
+        Table.insert(kept, place)
+      end
+    end
+    self.at = Math.max(self.at - (#self.places - #kept), 0)
+    self.places = kept
+  end
+end

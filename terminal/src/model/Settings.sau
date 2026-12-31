@@ -1,0 +1,337 @@
+-- What the person has chosen, kept in `~/.config/saule/terminal.conf`, a
+-- "name = value" a line. A file from before a setting was there has the
+-- setting as it comes; a name not known is left out.
+--
+-- Changed through `change`, which says it is to be written: that is done
+-- a moment after the last change (`settle`, every frame), so a slider
+-- drawn along is one write and not fifty.
+
+from Colours import Colours
+from Profile import Profile
+from TerminalScreen import TerminalScreen
+
+export class Settings
+  -- The text: its size in points, the font's file ("" for the one the
+  -- terminal starts with: see views' Type), and how far apart the lines
+  -- are, as a share of the font's own.
+  static size: float = 13.0
+  static font: string = ""
+  static spacing: float = 1.0
+  static smallest: float = 9.0
+  static largest: float = 26.0
+
+  -- How opaque the background is, 0.5 to 1: below 1, what is behind the
+  -- window shows through it, blurred, where the desktop has glass.
+  static opacity: float = 0.85
+
+  -- The profile: one with the system's light look and one with its
+  -- dark, or the same always. And the colours changed from a profile's
+  -- own, as "Dark.background" → "rrggbb".
+  static matchSystem: boolean = true
+  static lightProfile: string = "Light"
+  static darkProfile: string = "Dark"
+  static profile: string = "Dark"
+  static colours: table<string, string> = {}
+
+  -- "block", "underline" or "bar".
+  static cursor: string = "block"
+  static blink: boolean = false
+
+  static scrollback: integer = 3000
+  static scrollOnOutput: boolean = false
+  static scrollOnKey: boolean = true
+
+  -- "none", "sound" or "flash".
+  static bell: string = "sound"
+
+  -- Option (Alt) with a letter is Escape and the letter, as shells and
+  -- editors take it; else it types what the keyboard has there.
+  static optionIsMeta: boolean = true
+
+  static copyOnSelect: boolean = false
+  -- What a double-click takes with letters and digits.
+  static wordCharacters: string = "-_./~+"
+
+  -- The shell ("" for the person's own), the folder a new window starts
+  -- in ("" for home), and whether a new tab starts in the folder of the
+  -- one it is opened from.
+  static shell: string = ""
+  static folder: string = ""
+  static tabKeepsFolder: boolean = true
+  -- When the shell ends: "close", "clean" (close where it ended well) or
+  -- "keep".
+  static whenDone: string = "close"
+
+  -- Whether the system's look is light (`follow`).
+  static local light: boolean = false
+
+  static local changedAt: float = -1.0
+  -- The file as last read or written.
+  static local kept: string = ""
+
+  static fn path() -> string
+    local home = Os.getenv("HOME") ?? "."
+    local config = Os.getenv("XDG_CONFIG_HOME") ?? (home .. "/.config")
+    return config .. "/saule/terminal.conf"
+  end
+
+  -- Read what was kept: as the app starts, and as its window comes to
+  -- the front, for what another window of it changed. True when anything
+  -- is not as it was.
+  static fn restore() -> boolean
+    -- What is to be written yet is newer than the file.
+    if Settings.changedAt >= 0.0 then
+      return false
+    end
+    local file = Io.open(Settings.path(), IoMode.Read)
+    if file == nil then
+      return false
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    if text == Settings.kept then
+      return false
+    end
+    Settings.kept = text
+    Settings.colours = {}
+    for line in String.split(text, "\n") do
+      local at = String.indexOf(line, "=")
+      if at != nil then
+        Settings.take(
+          String.trim(String.sub(line, 1, at! - 1)),
+          String.trim(String.sub(line, at! + 1))
+        )
+      end
+    end
+    Settings.apply()
+    return true
+  end
+
+  static local fn take(name: string, value: string) -> nil
+    local on = value == "true"
+    match name
+      case "size" then
+        Settings.size = Math.clamp((value as float?) ?? 13.0, Settings.smallest, Settings.largest)
+      case "font" then
+        Settings.font = value
+      case "spacing" then
+        Settings.spacing = Math.clamp((value as float?) ?? 1.0, 0.9, 1.6)
+      case "opacity" then
+        Settings.opacity = Math.clamp((value as float?) ?? 0.85, 0.5, 1.0)
+      case "match system" then
+        Settings.matchSystem = on
+      case "light profile" then
+        Settings.lightProfile = Settings.known(value, "Light")
+      case "dark profile" then
+        Settings.darkProfile = Settings.known(value, "Dark")
+      case "profile" then
+        Settings.profile = Settings.known(value, "Dark")
+      case "cursor" then
+        Settings.cursor = Settings.among(value, {"block", "underline", "bar"})
+      case "blink" then
+        Settings.blink = on
+      case "scrollback" then
+        Settings.scrollback = Math.clamp((value as integer?) ?? 3000, 0, 100000)
+      case "scroll on output" then
+        Settings.scrollOnOutput = on
+      case "scroll on key" then
+        Settings.scrollOnKey = on
+      case "bell" then
+        Settings.bell = Settings.among(value, {"sound", "flash", "none"})
+      case "option is meta" then
+        Settings.optionIsMeta = on
+      case "copy on select" then
+        Settings.copyOnSelect = on
+      case "word characters" then
+        Settings.wordCharacters = value
+      case "shell" then
+        Settings.shell = value
+      case "folder" then
+        Settings.folder = value
+      case "tab keeps folder" then
+        Settings.tabKeepsFolder = on
+      case "when done" then
+        Settings.whenDone = Settings.among(value, {"close", "clean", "keep"})
+      case _ then
+        if String.starts(name, "colour ") and String.match(value, "^%x%x%x%x%x%x$") != nil then
+          Settings.colours[String.sub(name, 8)] = value
+        end
+    end
+  end
+
+  static local fn among(value: string, all: table<string>) -> string
+    if Table.contains(all, value) then
+      return value
+    end
+    return all[1]
+  end
+
+  static local fn known(name: string, other: string) -> string
+    for profile in Profile.builtIns do
+      if profile.name == name then
+        return name
+      end
+    end
+    return other
+  end
+
+  static local fn written() -> string
+    local out: table<string> = {}
+    local add = fn(name: string, value: string)
+      Table.insert(out, name .. " = " .. value .. "\n")
+    end
+    add("size", tostring(Settings.size))
+    add("opacity", tostring(Settings.opacity))
+    if Settings.font != "" then
+      add("font", Settings.font)
+    end
+    add("spacing", tostring(Settings.spacing))
+    add("match system", tostring(Settings.matchSystem))
+    add("light profile", Settings.lightProfile)
+    add("dark profile", Settings.darkProfile)
+    add("profile", Settings.profile)
+    add("cursor", Settings.cursor)
+    add("blink", tostring(Settings.blink))
+    add("scrollback", tostring(Settings.scrollback))
+    add("scroll on output", tostring(Settings.scrollOnOutput))
+    add("scroll on key", tostring(Settings.scrollOnKey))
+    add("bell", Settings.bell)
+    add("option is meta", tostring(Settings.optionIsMeta))
+    add("copy on select", tostring(Settings.copyOnSelect))
+    add("word characters", Settings.wordCharacters)
+    add("shell", Settings.shell)
+    add("folder", Settings.folder)
+    add("tab keeps folder", tostring(Settings.tabKeepsFolder))
+    add("when done", Settings.whenDone)
+    local names = Table.keys(Settings.colours)
+    Table.sort(names, (a, b) => a < b)
+    for name in names do
+      add("colour " .. name, Settings.colours[name])
+    end
+    return Table.concat(out, "")
+  end
+
+  -- Something was changed: it holds from now on, and is written soon.
+  static fn change() -> nil
+    Settings.apply()
+    Settings.changedAt = Os.clock()
+  end
+
+  -- Written once nothing has changed for a moment, or `now`.
+  static fn settle(now: boolean = false) -> nil
+    if Settings.changedAt < 0.0 or (not now and Os.clock() - Settings.changedAt < 0.4) then
+      return
+    end
+    Settings.changedAt = -1.0
+    local text = Settings.written()
+    if text == Settings.kept then
+      return
+    end
+    local path = Settings.path()
+    local parts = String.split(path, "/")
+    Table.remove(parts)
+    Os.mkdir(String.join("/", parts), true)
+    -- Written beside it, then put in its place: a power cut leaves the
+    -- old settings or the new, never half of either.
+    local file = Io.open(path .. ".part", IoMode.Write)
+    if file != nil then
+      file!.write(text)
+      file!.close()
+      Os.rename(path .. ".part", path)
+      Settings.kept = text
+    end
+  end
+
+  -- What the settings mean to the rest of the model.
+  static fn apply() -> nil
+    TerminalScreen.keep = Settings.scrollback
+    Colours.use(Settings.profileNamed(Settings.profileInUse()))
+  end
+
+  -- The system's look is light, or dark.
+  static fn follow(light: boolean) -> nil
+    Settings.light = light
+    Settings.apply()
+  end
+
+  static fn profileInUse() -> string
+    if not Settings.matchSystem then
+      return Settings.profile
+    elseif Settings.light then
+      return Settings.lightProfile
+    end
+    return Settings.darkProfile
+  end
+
+  -- Use the profile `name` where one is in use now: always, or with the
+  -- system's look as it is.
+  static fn choose(name: string) -> nil
+    if not Settings.matchSystem then
+      Settings.profile = name
+    elseif Settings.light then
+      Settings.lightProfile = name
+    else
+      Settings.darkProfile = name
+    end
+    Settings.change()
+  end
+
+  -- The profile `name` with the colours changed in it; Dark where there
+  -- is none of that name.
+  static fn profileNamed(name: string) -> Profile
+    local found = Profile.builtIns[2]
+    for profile in Profile.builtIns do
+      if profile.name == name then
+        found = profile
+      end
+    end
+    local out = found.copy()
+    for key, hex in Settings.colours do
+      if String.starts(key, found.name .. ".") then
+        out.setPart(String.sub(key, String.len(found.name) + 2), hex)
+      end
+    end
+    return out
+  end
+
+  -- Whether any colour of the profile `name` was changed, and all of
+  -- them as they came.
+  static fn isChanged(name: string) -> boolean
+    for key in Table.keys(Settings.colours) do
+      if String.starts(key, name .. ".") then
+        return true
+      end
+    end
+    return false
+  end
+
+  static fn resetColours(name: string) -> nil
+    for key in Table.keys(Settings.colours) do
+      if String.starts(key, name .. ".") then
+        Table.removeKey(Settings.colours, key)
+      end
+    end
+    Settings.change()
+  end
+
+  -- Every setting as it comes with the app: for a test to start from.
+  static fn defaults() -> nil
+    for line in {
+      "size = 13", "font =", "spacing = 1", "opacity = 0.85",
+      "match system = true", "light profile = Light", "dark profile = Dark", "profile = Dark",
+      "cursor = block", "blink = false",
+      "scrollback = 3000", "scroll on output = false", "scroll on key = true",
+      "bell = sound", "option is meta = true", "copy on select = false",
+      "word characters = -_./~+", "shell =", "folder =",
+      "tab keeps folder = true", "when done = close",
+    } do
+      local at = String.indexOf(line, "=")!
+      Settings.take(String.trim(String.sub(line, 1, at - 1)), String.trim(String.sub(line, at + 1)))
+    end
+    Settings.colours = {}
+    Settings.kept = ""
+    Settings.changedAt = -1.0
+    Settings.light = false
+    Settings.apply()
+  end
+end

@@ -8,8 +8,12 @@
 -- stray characters.
 --
 -- Some sequences ask a question (where is the cursor?). The answers
--- gather in `reply`, for whoever feeds the parser to send back.
+-- gather in `reply`, for whoever feeds the parser to send back. Text a
+-- program puts on the clipboard (tmux and Neovim do, by OSC 52) is left
+-- in `copied` the same way.
 
+from uikit import Color
+from Base64 import Base64
 from Colours import Colours
 from TerminalScreen import TerminalScreen
 from TerminalLine import Style
@@ -20,10 +24,12 @@ export class Parser
   -- What is to be written back to the program, and then emptied.
   reply: string
 
+  -- Text for the clipboard, or "".
+  copied: string
+
   -- Where in a sequence the last character left off.
   local state: integer
   local parameters: string
-  local text: string
 
   static local ground: integer = 0
   static local escape: integer = 1
@@ -37,27 +43,54 @@ export class Parser
   -- must not fill memory.
   static local longest: integer = 512
 
+  -- The most text a program may put on the clipboard at once, as it is
+  -- sent (four characters for three).
+  static local longestCopy: integer = 1000000
+  -- A command's text as it comes, a piece for each read.
+  local pieces: table<string>
+  local held: integer
+
   fn init(screen: TerminalScreen)
     self.screen = screen
     self.reply = ""
     self.state = Parser.ground
     self.parameters = ""
-    self.text = ""
+    self.copied = ""
+    self.pieces = {}
+    self.held = 0
   end
 
   fn feed(data: string) -> nil
     local screen = self.screen
     local count = String.len(data)
-    for i = 1, count do
-      local code = String.byte(data, i)!
+    local i = 1
+    while i <= count do
       if self.state == Parser.ground then
-        if code >= 32 and code != 127 then
-          screen.put(String.sub(data, i, i))
-        else
-          self.controlCode(code)
+        -- All there is up to the next control character, at once.
+        i = screen.write(data, i)
+        if i <= count then
+          self.controlCode(String.byte(data, i)!)
+          i += 1
+        end
+      elseif self.state == Parser.command then
+        -- So is a command's text, which can be long (a copy).
+        local first = i
+        while i <= count and String.byte(data, i)! >= 32 do
+          i += 1
+        end
+        if i > first then
+          if self.held + i - first <= Parser.longestCopy then
+            Table.insert(self.pieces, String.sub(data, first, i - 1))
+          end
+          self.held += i - first
+        end
+        if i <= count then
+          self.inSequence(String.byte(data, i)!, String.sub(data, i, i))
+          i += 1
         end
       else
-        self.inSequence(code, String.sub(data, i, i))
+        self.inSequence(String.byte(data, i)!, String.sub(data, i, i))
+        i += 1
       end
     end
   end
@@ -75,6 +108,9 @@ export class Parser
       screen.backspace()
     elseif code == 9 then
       screen.tab()
+    elseif code == 7 then
+      screen.bells += 1
+      screen.changed = true
     end
   end
 
@@ -89,7 +125,8 @@ export class Parser
         self.parameters = ""
       elseif char == "]" then
         self.state = Parser.command
-        self.text = ""
+        self.pieces = {}
+        self.held = 0
       elseif char == "(" or char == ")" or char == "*" or char == "+" then
         self.state = Parser.charset
       elseif char == "P" or char == "^" or char == "_" then
@@ -124,14 +161,13 @@ export class Parser
         self.parameters = self.parameters .. char
       end
     elseif state == Parser.command then
-      -- Ended by a bell, or by Escape and a backslash.
+      -- Ended by a bell, or by Escape and a backslash. Its text was
+      -- taken in `feed`.
       if code == 7 then
         self.state = Parser.ground
         self.operatingCommand()
       elseif code == 27 then
         self.state = Parser.commandEscape
-      elseif String.len(self.text) < Parser.longest then
-        self.text = self.text .. char
       end
     elseif state == Parser.commandEscape then
       self.state = Parser.ground
@@ -152,13 +188,66 @@ export class Parser
     end
   end
 
-  -- "0;title" and "2;title" name the window.
+  -- "0;title" and "2;title" name the window, "7;file://…" says which
+  -- folder the shell is in, "10;?" and "11;?" ask for the text's and the
+  -- background's colour (Neovim, to be light or dark with it), and
+  -- "52;c;…" puts text on the clipboard. Asked for what is on it
+  -- ("52;c;?") nothing is said: that is the person's, not a program's.
   local fn operatingCommand() -> nil
-    local text = self.text
-    if String.starts(text, "0;") or String.starts(text, "2;") then
+    local text = Table.concat(self.pieces, "")
+    local whole = self.held <= Parser.longestCopy
+    self.pieces = {}
+    if String.starts(text, "52;") then
+      local at = String.indexOf(text, ";", 4)
+      if at != nil and whole then
+        self.copied = Base64.text(String.sub(text, at! + 1)) ?? ""
+      end
+    elseif self.held > Parser.longest then
+      return
+    elseif String.starts(text, "0;") or String.starts(text, "2;") then
       self.screen.title = String.sub(text, 3)
       self.screen.changed = true
+    elseif String.starts(text, "7;file://") then
+      local path = String.indexOf(text, "/", 10)
+      if path != nil then
+        self.screen.folder = Parser.unescaped(String.sub(text, path!))
+      end
+    elseif text == "10;?" then
+      self.reply = self.reply .. Parser.colour("10", Colours.foreground)
+    elseif text == "11;?" then
+      self.reply = self.reply .. Parser.colour("11", Colours.background)
     end
+  end
+
+  static local fn colour(which: string, colour: Color) -> string
+    local part = fn(v: float) -> string
+      return String.format("%04x", Math.floor(v * 65535.0 + 0.5))
+    end
+    return "\x1b]" .. which .. ";rgb:" .. part(colour.r) .. "/" .. part(colour.g) .. "/" .. part(colour.b) .. "\x1b\\"
+  end
+
+  -- `path` with its "%20"s as what they stand for.
+  static local fn unescaped(path: string) -> string
+    if not String.contains(path, "%") then
+      return path
+    end
+    local hex: table<string> = {}
+    local i = 1
+    while i <= String.len(path) do
+      local pair = String.match(path, "^%%(%x%x)", i)
+      if pair != nil then
+        Table.insert(hex, pair![1])
+        i += 3
+      else
+        Table.insert(hex, Bytes.toHex(Bytes.fromString(String.sub(path, i, i))))
+        i += 1
+      end
+    end
+    local all = Bytes.fromHex(Table.concat(hex, ""))
+    if all == nil then
+      return path
+    end
+    return Bytes.toString(all!) ?? path
   end
 
   -- The numbers of a sequence, between its semicolons; one left out
@@ -166,8 +255,19 @@ export class Parser
   local fn numbers(text: string) -> table<integer>
     local out: table<integer> = {}
     for part in String.split(text, ";") do
-      -- "38:2:r:g:b" is also written with colons.
-      for piece in String.split(part, ":") do
+      -- "38:2:r:g:b" is also written with colons, and then with room
+      -- for a colour space, left empty; "4:3" is a kind of underline,
+      -- "4:0" none.
+      local pieces = String.split(part, ":")
+      if #pieces == 6 and pieces[2] == "2" then
+        Table.remove(pieces, 3)
+      elseif #pieces == 2 and pieces[1] == "4" then
+        pieces = {"4"}
+        if part == "4:0" then
+          pieces = {"24"}
+        end
+      end
+      for piece in pieces do
         Table.insert(out, (piece as integer?) ?? 0)
       end
     end
@@ -191,8 +291,14 @@ export class Parser
     if (secondary or tertiary) and final != "c" then
       return
     end
-    -- A space or the like before the final letter: a cursor's shape and
-    -- such, none of which is acted on.
+    -- The cursor's shape: a space before the final letter. Of the others
+    -- written with such a mark, none is acted on.
+    if final == "q" and String.ends(text, " ") then
+      local shape = (String.trim(text) as integer?) ?? 0
+      screen.cursorShape = Math.clamp(shape, 0, 6)
+      screen.changed = true
+      return
+    end
     if String.contains(text, " ") or String.contains(text, "!") or String.contains(text, "$") then
       return
     end
@@ -366,7 +472,7 @@ export class Parser
         fg = code - 90 + 8
       elseif code >= 100 and code <= 107 then
         bg = code - 100 + 8
-      elseif code == 38 or code == 48 then
+      elseif code == 38 or code == 48 or code == 58 then
         -- "5;n" one of the 256, "2;r;g;b" any colour at all.
         local colour = Colours.own
         local kind = n[i + 1] ?? 0
@@ -377,9 +483,10 @@ export class Parser
           colour = Colours.nearest(n[i + 2] ?? 0, n[i + 3] ?? 0, n[i + 4] ?? 0)
           i += 4
         end
+        -- 58 is the underline's own colour, which it has not here.
         if code == 38 then
           fg = colour
-        else
+        elseif code == 48 then
           bg = colour
         end
       end

@@ -1,0 +1,108 @@
+-- What of the text belongs together: the word a double-click takes, and
+-- the link under the pointer.
+
+from TerminalLine import Line
+from TerminalScreen import TerminalScreen
+
+export class Words
+  -- The first and last column of what is at `column` of `line`: a word
+  -- (letters, digits and the characters of `extra`), a stretch of
+  -- blanks, or one mark on its own.
+  static fn around(line: Line, column: integer, extra: string) -> (integer, integer)
+    local chars = line.chars
+    if column >= #chars then
+      return column, column
+    end
+    local kind = Words.kind(chars[column + 1], extra)
+    if kind == 0 then
+      return column, column
+    end
+    local first = column
+    while first > 0 and Words.kind(chars[first], extra) == kind do
+      first -= 1
+    end
+    local last = column
+    while last < #chars - 1 and Words.kind(chars[last + 2], extra) == kind do
+      last += 1
+    end
+    return first, last
+  end
+
+  -- 1 for a word's character, 2 for a blank, 0 for any other.
+  static local fn kind(char: string, extra: string) -> integer
+    if char == " " then
+      return 2
+    elseif String.contains(extra, char) or String.match(char, "^%w") != nil then
+      return 1
+    end
+    return 0
+  end
+
+  -- The web address at `column` of line `at` (counted from the oldest),
+  -- read across lines it wrapped over; "" for none.
+  static fn link(screen: TerminalScreen, at: integer, column: integer) -> string
+    local first = at
+    while first > 0 and screen.lineAt(first - 1)!.wraps do
+      first -= 1
+    end
+    local parts: table<string> = {}
+    local place = column + 1
+    local line = screen.lineAt(first)
+    local next = first
+    while line != nil do
+      local text = Table.concat(line!.chars, "")
+      if next < at then
+        place += String.len(text)
+      end
+      Table.insert(parts, text)
+      next += 1
+      if not line!.wraps or #parts > 100 then
+        break
+      end
+      line = screen.lineAt(next)
+    end
+    local text = Table.concat(parts, "")
+
+    for start in {"https://", "http://", "file://", "www."} do
+      local after = 1
+      while true do
+        local found = String.indexOf(text, start, after)
+        if found == nil or found! > place then
+          break
+        end
+        local link = Words.trimmed(String.match(text, "^[^%s\"'<>`|]+", found!)![1])
+        if place < found! + String.len(link) and String.len(link) > String.len(start) then
+          if start == "www." then
+            return "https://" .. link
+          end
+          return link
+        end
+        after = found! + String.len(start)
+      end
+    end
+    return ""
+  end
+
+  -- Without the marks that end the sentence it is in, and a bracket
+  -- closed that was opened before it.
+  static local fn trimmed(link: string) -> string
+    while link != "" do
+      local last = String.sub(link, String.len(link))
+      local open = match last
+        case ")" then "("
+        case "]" then "["
+        case "}" then "{"
+        case _ then ""
+      end
+      local stray = String.contains(".,;:!?", last)
+      if open != "" and not String.contains(link, open) then
+        stray = true
+      end
+      if not stray then
+        return link
+      end
+      link = String.sub(link, 1, String.len(link) - 1)
+    end
+    return link
+  end
+end

@@ -1,7 +1,15 @@
 -- views — the terminal's window: the cells drawn, the keyboard, the
--- mouse.
+-- mouse, the tabs, and the settings.
 
+export from Look import *
 export from Type import *
-export from Selection import *
 export from TerminalCanvas import *
+export from Commands import *
+export from Pointer import *
+export from Bell import *
+export from TabStrip import *
+export from TabBar import *
+export from FindBar import *
+export from SettingsPages import *
+export from SettingsSheet import *
 export from TerminalView import *

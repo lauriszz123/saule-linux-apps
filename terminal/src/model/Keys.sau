@@ -1,15 +1,51 @@
 -- What a key sends to the program: the bytes a terminal has always sent
 -- for it. Characters typed are sent as they are; this is for the keys
--- that type nothing, and for keys held with Ctrl or Alt.
+-- that type nothing, and for keys held with Ctrl, Alt (a Mac's Option)
+-- or Super (Command).
+--
+-- Deleting and moving in blocks, as in every text field of a Mac:
+--
+--   Option+Backspace, Option+Delete     the word before, the word after
+--   Option+Left, Option+Right           to the word before, after
+--   Command+Backspace, Command+Delete   to the start of the line, its end
+--   Command+Left, Command+Right         to the start of the line, its end
+--   Ctrl with the same keys             a word, as elsewhere than on a Mac
+--
+-- A terminal cannot delete a word itself: the shell has the line. It is
+-- sent what zsh, bash and everything else that reads a line as they do
+-- have for it. In a program with the whole screen (an editor, tmux) the
+-- word keys are xterm's for Ctrl and that key, which those know: Escape
+-- and a letter would leave Vim's insert mode.
 
 from uikit import KeyEvent
 
 export class Keys
   -- What `e` sends, or "" for a key that sends nothing here (a letter
   -- on its own arrives as text; a modifier is no key). `application`:
-  -- the program asked for the arrow keys' other sequences.
-  static fn bytes(e: KeyEvent, application: boolean) -> string
+  -- the program asked for the arrow keys' other sequences; `whole`: it
+  -- has the whole screen; `meta`: Option with a letter is Escape and
+  -- the letter, else it types what the keyboard has there.
+  static fn bytes(
+    e: KeyEvent,
+    application: boolean,
+    whole: boolean = false,
+    meta: boolean = true
+  ) -> string
     local key = e.key
+    if e.meta then
+      return Keys.commanded(e, application, whole)
+    end
+    local block = Keys.block(e, whole)
+    if block != "" then
+      return block
+    end
+    if key == "tab" and e.shift then
+      return "\x1b[Z"
+    end
+    local modified = Keys.modified(e, whole)
+    if modified != "" then
+      return modified
+    end
     local named = Keys.named(key, application)
     if named != "" then
       return named
@@ -29,11 +65,98 @@ export class Keys
     end
     -- Alt and a key is Escape and then the key: what "Meta" has meant
     -- to shells and editors since terminals had such a key.
-    if e.alt and not e.ctrl then
+    if meta and e.alt and not e.ctrl then
       if e.shift then
         char = String.upper(char)
       end
       return "\x1b" .. char
+    end
+    return ""
+  end
+
+  -- A key held with Command: the line's own four, and no other sends
+  -- anything. The line's ends are Ctrl+A and Ctrl+E to a shell, which
+  -- each knows; Home and End are not bound in a zsh as it comes. A
+  -- program with the whole screen has them as Home and End: there
+  -- Ctrl+A may be anything (tmux's prefix, a number made larger in Vim).
+  static local fn commanded(e: KeyEvent, application: boolean, whole: boolean) -> string
+    if e.ctrl or e.alt or e.shift then
+      return ""
+    end
+    if not whole and e.key == "left" then
+      return "\x01"
+    elseif not whole and e.key == "right" then
+      return "\x05"
+    end
+    return match e.key
+      case "backspace" then "\x15"
+      case "delete" then "\x0b"
+      case "left" then Keys.named("home", application)
+      case "right" then Keys.named("end", application)
+      case _ then ""
+    end
+  end
+
+  -- Option or Ctrl with a key that then goes by words.
+  static local fn block(e: KeyEvent, whole: boolean) -> string
+    if e.shift or e.alt == e.ctrl then
+      return ""
+    end
+    if e.key == "backspace" then
+      return "\x1b\x7f"
+    end
+    if whole then
+      return match e.key
+        case "delete" then "\x1b[3;5~"
+        case "left" then "\x1b[1;5D"
+        case "right" then "\x1b[1;5C"
+        case _ then ""
+      end
+    end
+    return match e.key
+      case "delete" then "\x1bd"
+      case "left" then "\x1bb"
+      case "right" then "\x1bf"
+      case _ then ""
+    end
+  end
+
+  -- A key that types nothing, held with Shift, Alt or Ctrl, as xterm
+  -- says which: for a program with the whole screen. A shell's line has
+  -- no use for them, and most write part of the sequence into it.
+  static local fn modified(e: KeyEvent, whole: boolean) -> string
+    local held = 1
+    if e.shift then
+      held += 1
+    end
+    if e.alt then
+      held += 2
+    end
+    if e.ctrl then
+      held += 4
+    end
+    if held == 1 or not whole then
+      return ""
+    end
+    local letter = match e.key
+      case "up" then "A"
+      case "down" then "B"
+      case "right" then "C"
+      case "left" then "D"
+      case "home" then "H"
+      case "end" then "F"
+      case "f1" then "P"
+      case "f2" then "Q"
+      case "f3" then "R"
+      case "f4" then "S"
+      case _ then ""
+    end
+    if letter != "" then
+      return "\x1b[1;" .. tostring(held) .. letter
+    end
+    local plain = Keys.named(e.key, false)
+    if String.starts(plain, "\x1b[") and String.ends(plain, "~") then
+      return String.sub(plain, 1, String.len(plain) - 1) .. ";" .. tostring(held) .. "~"
     end
     return ""
   end
@@ -54,6 +177,7 @@ export class Keys
       case "]" then String.char(29)
       case "5" then String.char(29)
       case "6" then String.char(30)
+      case "-" then String.char(31)
       case "/" then String.char(31)
       case "7" then String.char(31)
       case "8" then String.char(127)

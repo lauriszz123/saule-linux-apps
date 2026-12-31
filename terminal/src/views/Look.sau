@@ -1,0 +1,25 @@
+-- The colours of what is round the terminal, the desktop's; and the
+-- terminal's own following the desktop's light and dark.
+
+from uikit import TextRole, TextStyle, ThemeData
+from model import Settings
+from "wmapi" import SystemLook
+
+export class Look
+  static fn theme() -> ThemeData
+    return ThemeData(
+      background: SystemLook.window,
+      surface: SystemLook.sheet,
+      border: SystemLook.edge,
+      text: SystemLook.text,
+      textMuted: SystemLook.dimText,
+      primary: SystemLook.accent,
+      body: TextStyle(SystemLook.text, TextRole.Body.size())
+    )
+  end
+
+  -- Called when the app starts and whenever the look changes.
+  static fn follow() -> nil
+    Settings.follow(SystemLook.light)
+  end
+end

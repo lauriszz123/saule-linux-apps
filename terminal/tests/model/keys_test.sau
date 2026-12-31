@@ -1,0 +1,96 @@
+from uikit import KeyEvent, KeyEventKind
+from model import Held, Keys
+
+-- What `keys` ("ctrl+left") sends; `whole`, in a full-screen program.
+fn sent(keys: string, whole: boolean = false, meta: boolean = true, application: boolean = false) -> string
+  local parts = String.split(keys, "+")
+  return Keys.bytes(
+    KeyEvent(
+      KeyEventKind.Down,
+      key: parts[#parts],
+      shift: Table.contains(parts, "shift"),
+      ctrl: Table.contains(parts, "ctrl"),
+      alt: Table.contains(parts, "alt"),
+      meta: Table.contains(parts, "cmd")
+    ),
+    application,
+    whole: whole,
+    meta: meta
+  )
+end
+
+describe "Keys" do
+  test "Option and Ctrl go by words at a shell" do
+    for held in {"alt", "ctrl"} do
+      expect(sent(held .. "+backspace")).toBe("\x1b\x7f")
+      expect(sent(held .. "+delete")).toBe("\x1bd")
+      expect(sent(held .. "+left")).toBe("\x1bb")
+      expect(sent(held .. "+right")).toBe("\x1bf")
+    end
+  end
+
+  test "and in a full-screen program as xterm has them" do
+    for held in {"alt", "ctrl"} do
+      expect(sent(held .. "+backspace", true)).toBe("\x1b\x7f")
+      expect(sent(held .. "+delete", true)).toBe("\x1b[3;5~")
+      expect(sent(held .. "+left", true)).toBe("\x1b[1;5D")
+      expect(sent(held .. "+right", true)).toBe("\x1b[1;5C")
+    end
+  end
+
+  test "Command goes to the ends of the line" do
+    expect(sent("cmd+backspace")).toBe("\x15")
+    expect(sent("cmd+delete")).toBe("\x0b")
+    expect(sent("cmd+left")).toBe("\x01")
+    expect(sent("cmd+right")).toBe("\x05")
+    expect(sent("cmd+left", true)).toBe("\x1b[H")
+    expect(sent("cmd+right", true, true, true)).toBe("\x1bOF")
+    -- Any other key held with it is the window's or nobody's.
+    expect(sent("cmd+x")).toBe("")
+  end
+
+  test "the keys go by blocks with Option typing characters too" do
+    expect(sent("alt+backspace", false, false)).toBe("\x1b\x7f")
+    expect(sent("alt+left", false, false)).toBe("\x1bb")
+    expect(sent("alt+b", false, true)).toBe("\x1bb")
+    expect(sent("alt+b", false, false)).toBe("")
+  end
+
+  test "one at a time as ever" do
+    expect(sent("backspace")).toBe("\x7f")
+    expect(sent("delete")).toBe("\x1b[3~")
+    expect(sent("left")).toBe("\x1b[D")
+    expect(sent("left", true, true, true)).toBe("\x1bOD")
+    expect(sent("ctrl+c")).toBe("\x03")
+    expect(sent("shift+tab")).toBe("\x1b[Z")
+  end
+
+  test "other keys held with one say so only to a full-screen program" do
+    expect(sent("shift+up", true)).toBe("\x1b[1;2A")
+    expect(sent("ctrl+pageup", true)).toBe("\x1b[5;5~")
+    expect(sent("shift+up")).toBe("\x1b[A")
+  end
+end
+
+describe "A key held down" do
+  test "goes faster after a second, and faster again after two" do
+    local held = Held()
+    local counts: table<integer> = {}
+    for i = 0, 25 do
+      Table.insert(counts, held.press("backspace", (i as float) * 0.1))
+    end
+    expect(counts[1]).toBe(1)
+    expect(counts[9]).toBe(1)
+    expect(counts[13]).toBe(2)
+    expect(counts[24]).toBe(3)
+  end
+
+  test "and starts over once let go" do
+    local held = Held()
+    for i = 0, 25 do
+      held.press("backspace", (i as float) * 0.1)
+    end
+    held.release("backspace")
+    expect(held.press("backspace", 2.6)).toBe(1)
+  end
+end

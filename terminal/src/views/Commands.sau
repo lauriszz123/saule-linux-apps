@@ -1,0 +1,227 @@
+-- What can be done in the window, each under one name: chosen from the
+-- menus in the bar, from the menu a right-click opens, or by its keys.
+--
+--   Command (Super) with a key, as on a Mac, where the window manager
+--   lets it through; and Ctrl+Shift with the same key, as terminals
+--   elsewhere have it, always.
+--
+--     T  a new tab            W  close the tab       N  a new window
+--     C  copy                 V  paste               A  select all
+--     F  find                 G  the next found      K  clear
+--     =  the text larger      -  smaller             0  as it comes
+--
+--   Command+Shift+[ ], Ctrl+Tab    the tab before, the next
+--   Command+comma, Ctrl+comma      the settings
+--
+-- Ctrl+C alone is the shell's (it interrupts), which is why copying
+-- takes Shift as well, as in every terminal on Linux.
+
+import shine
+from uikit import *
+from model import Session, Settings, Tabs
+from Type import Type
+from "wmapi" import BarMenu, BarMenuItem, WmApp
+
+export class Commands
+  tabs: Tabs
+
+  -- The settings are up; the find bar is; and a tab waits to be closed
+  -- until it is said what runs in it may end (0: none).
+  settingsShown: boolean = false
+  findShown: boolean = false
+  closing: integer = 0
+
+  -- Something that is built changed: the window is to be built again.
+  stale: boolean = false
+
+  static findNode: FocusNode = FocusNode()
+
+  fn init(tabs: Tabs)
+    self.tabs = tabs
+  end
+
+  -- The menus in the bar, after the app's name.
+  fn menus() -> table<BarMenu>
+    local many = #self.tabs.all > 1
+    return {
+      BarMenu.of("Shell", {
+        BarMenuItem.of("newWindow", "New Window", "ctrl+shift+n"),
+        BarMenuItem.of("newTab", "New Tab", "ctrl+shift+t"),
+        BarMenuItem.separator(),
+        BarMenuItem.of("closeTab", "Close Tab", "ctrl+shift+w"),
+      }),
+      BarMenu.of("Edit", {
+        BarMenuItem.of("copy", "Copy", "ctrl+shift+c"),
+        BarMenuItem.of("paste", "Paste", "ctrl+shift+v"),
+        BarMenuItem.of("selectAll", "Select All", "ctrl+shift+a"),
+        BarMenuItem.separator(),
+        BarMenuItem.of("find", "Find…", "ctrl+shift+f"),
+        BarMenuItem.of("findNext", "Find Next", "ctrl+shift+g"),
+        BarMenuItem.of("findPrevious", "Find Previous", "ctrl+shift+h"),
+        BarMenuItem.separator(),
+        BarMenuItem.of("clear", "Clear", "ctrl+shift+k"),
+      }),
+      BarMenu.of("View", {
+        BarMenuItem.of("bigger", "Make Text Bigger", "ctrl+shift+="),
+        BarMenuItem.of("smaller", "Make Text Smaller", "ctrl+shift+-"),
+        BarMenuItem.of("normal", "Default Text Size", "ctrl+shift+0"),
+        BarMenuItem.separator(),
+        BarMenuItem.of("nextTab", "Show Next Tab", "ctrl+tab", enabled: many),
+        BarMenuItem.of("previousTab", "Show Previous Tab", "ctrl+shift+tab", enabled: many),
+      }),
+    }
+  end
+
+  -- What the keys of `e` do, "" for none of these: they are the
+  -- shell's. `many`: there is a tab to go to.
+  static fn named(e: KeyEvent, many: boolean) -> string
+    if e.alt then
+      return ""
+    end
+    local command = e.meta and not e.ctrl
+    local other = e.ctrl and e.shift and not e.meta
+    if e.key == "," and (command or (e.ctrl and not e.meta)) and not e.shift then
+      return "settings"
+    end
+    if command and e.shift then
+      return match e.key
+        case "[" then "previousTab"
+        case "]" then "nextTab"
+        case "g" then "findPrevious"
+        case "=" then "bigger"
+        case _ then ""
+      end
+    end
+    if many and e.ctrl and not e.meta and e.key == "tab" then
+      if e.shift then
+        return "previousTab"
+      end
+      return "nextTab"
+    end
+    if (not command and not other) or (command and e.key == "h") then
+      return ""
+    end
+    return match e.key
+      case "c" then "copy"
+      case "v" then "paste"
+      case "a" then "selectAll"
+      case "t" then "newTab"
+      case "n" then "newWindow"
+      case "w" then "closeTab"
+      case "f" then "find"
+      case "g" then "findNext"
+      case "h" then "findPrevious"
+      case "k" then "clear"
+      case "=" then "bigger"
+      case "+" then "bigger"
+      case "-" then "smaller"
+      case "0" then "normal"
+      case _ then ""
+    end
+  end
+
+  -- Do what is called `name`; false for a name not known.
+  fn run(name: string) -> boolean
+    local session = self.tabs.session()
+    match name
+      case "settings" then
+        self.settingsShown = not self.settingsShown
+      case "newWindow" then
+        WmApp.launch("terminal", {session.folderNow()})
+      case "newTab" then
+        self.tabs.add()
+        self.shownTab()
+      case "closeTab" then
+        self.close(self.tabs.shown)
+      case "nextTab" then
+        self.tabs.step(1)
+        self.shownTab()
+      case "previousTab" then
+        self.tabs.step(-1)
+        self.shownTab()
+      case "copy" then
+        Commands.copy(session)
+      case "paste" then
+        session.paste(shine.Clipboard.get())
+      case "selectAll" then
+        local line, column = session.screen.lastWritten()
+        session.selection.all(line, column)
+      case "find" then
+        self.findShown = true
+        -- The keyboard to its field, once it is there.
+        Commands.findNode.enter()
+      case "findNext" then
+        session.find.step(session.screen, 1)
+      case "findPrevious" then
+        session.find.step(session.screen, -1)
+      case "clear" then
+        Commands.clear(session)
+      case "bigger" then
+        Type.resize(1.0)
+      case "smaller" then
+        Type.resize(-1.0)
+      case "normal" then
+        Type.resize(13.0 - Settings.size)
+      case _ then
+        return false
+    end
+    self.stale = true
+    Repaint.request()
+    return true
+  end
+
+  static fn copy(session: Session) -> nil
+    local text = session.selection.text(session.screen)
+    if text != "" then
+      shine.Clipboard.set(text)
+    end
+  end
+
+  -- The window cleared: what a program with the whole screen shows is
+  -- its own, which it draws again for Ctrl+L.
+  static local fn clear(session: Session) -> nil
+    session.selection.clear()
+    session.find.clear()
+    if session.screen.alternate then
+      session.send("\x0c")
+    else
+      session.screen.clear()
+    end
+  end
+
+  -- Close tab `index`, asking first where something runs in it.
+  fn close(index: integer) -> nil
+    if self.tabs.all[index].session.running() != "" then
+      self.closing = self.tabs.all[index].id
+      self.stale = true
+      return
+    end
+    self.closeNow(index)
+  end
+
+  fn closeNow(index: integer) -> nil
+    self.closing = 0
+    if not self.tabs.close(index) then
+      App.quit()
+    end
+    self.shownTab()
+  end
+
+  -- The tab waiting to be closed, by its place; 0 where there is none,
+  -- or it has gone by itself meanwhile.
+  fn waiting() -> integer
+    for i = 1, #self.tabs.all do
+      if self.tabs.all[i].id == self.closing then
+        return i
+      end
+    end
+    return 0
+  end
+
+  -- Another tab is shown: what is looked for is each tab's own.
+  fn shownTab() -> nil
+    self.findShown = false
+    self.stale = true
+    Repaint.request()
+  end
+end

@@ -1,0 +1,377 @@
+-- What can be chosen for the terminal, in pages of rows as the system's
+-- Settings has them. Each change shows at once in the window behind,
+-- and is kept.
+
+from uikit import *
+from model import Profile, Settings
+from Type import Type
+
+-- A page: its name, and its groups.
+export class SettingsPage
+  title: string
+  groups: table<Group>
+
+  fn init(title: string, groups: table<Group>)
+    self.title = title
+    self.groups = groups
+  end
+end
+
+export class SettingsPages
+  -- What to do once something was chosen: build again what shows it.
+  changed: Action
+
+  fn init(changed: Action)
+    self.changed = changed
+  end
+
+  static titles: table<string> = {"Profile", "Text", "Window", "Keyboard", "Shell"}
+
+  fn page(title: string) -> SettingsPage
+    return SettingsPage(title, match title
+      case "Profile" then self.profile()
+      case "Text" then self.text()
+      case "Window" then self.window()
+      case "Keyboard" then self.keyboard()
+      case _ then self.shell()
+    end)
+  end
+
+  -- Do `change` with what was chosen, and keep it.
+  local fn set(change: Action) -> nil
+    change()
+    Settings.change()
+    self.changed()
+  end
+
+  -- A menu of `titles`, each standing for the value in its place.
+  local fn choice(values: table<string>, titles: table<string>, now: string, chosen: fn(string) -> nil) -> View
+    local current = titles[Table.indexOf(values, now) ?? 1]
+    return Picker(value: current, options: titles, width: SettingsPages.menuWidth(), onChanged: fn(title: string)
+      self.set(fn()
+        chosen(values[Table.indexOf(titles, title) ?? 1])
+      end)
+    end)
+  end
+
+  static fn menuWidth() -> float
+    return 190.0 * Sizes.grown()
+  end
+
+  local fn switch(now: boolean, chosen: fn(boolean) -> nil) -> View
+    return Toggle(value: now, onChanged: fn(on: boolean)
+      self.set(fn()
+        chosen(on)
+      end)
+    end)
+  end
+
+  local fn slider(now: float, min: float, max: float, step: float, chosen: fn(float) -> nil) -> View
+    return Slider(
+      value: now,
+      min: min,
+      max: max,
+      step: step,
+      width: 150.0,
+      format: fn(v: float) -> string
+        return String.format("%.0f%%", v * 100.0)
+      end,
+      onChanged: fn(v: float)
+        self.set(fn()
+          chosen(v)
+        end)
+      end
+    )
+  end
+
+  -- ------------------------------------------------------------------
+
+  local fn profile() -> table<Group>
+    local names: table<string> = {}
+    for profile in Profile.builtIns do
+      Table.insert(names, profile.name)
+    end
+    local rows: table<View> = {
+      Row("Match system appearance", self.switch(Settings.matchSystem, fn(on: boolean)
+        -- The one in use stays in use.
+        Settings.profile = Settings.profileInUse()
+        Settings.matchSystem = on
+      end)),
+    }
+    if Settings.matchSystem then
+      Table.insert(rows, Row("Light appearance", self.choice(names, names, Settings.lightProfile, fn(name: string)
+        Settings.lightProfile = name
+      end)))
+      Table.insert(rows, Row("Dark appearance", self.choice(names, names, Settings.darkProfile, fn(name: string)
+        Settings.darkProfile = name
+      end)))
+    else
+      Table.insert(rows, Row("Profile", self.choice(names, names, Settings.profile, fn(name: string)
+        Settings.profile = name
+      end)))
+    end
+    Table.insert(rows, Row("Background opacity", self.slider(Settings.opacity, 0.5, 1.0, 0.05, fn(v: float)
+      Settings.opacity = v
+    end)))
+
+    local name = Settings.profileInUse()
+    local now = Settings.profileNamed(name)
+    local well = fn(part: string, said: string, small: boolean) -> View
+      local colour = Profile.colour(now.part(part))
+      local face: View? = nil
+      if small then
+        face = ColorSwatch(colour).frame(width: Touch.pick(28.0, 44.0), height: Touch.pick(22.0, 32.0))
+      end
+      return ColorWell(value: colour, onChanged: fn(c: Color)
+        self.set(fn()
+          Settings.colours[name .. "." .. part] = Profile.hex(c)
+        end)
+      end, child: face).accessibilityLabel(said)
+    end
+    local eight = fn(first: integer, lead: string) -> View
+      local wells: table<View> = {}
+      for i = 1, 8 do
+        Table.insert(wells, well("ansi" .. tostring(first + i - 1), lead .. SettingsPages.colourNames[i], true))
+      end
+      return Wells(wells).accessibility(role: AccessRole.Group)
+    end
+    local colours: table<View> = {
+      Row("Text", well("foreground", "Text", false)),
+      Row("Bold text", well("bold", "Bold text", false)),
+      Row("Background", well("background", "Background", false)),
+      Row("Cursor", well("cursor", "Cursor", false)),
+      Row("Selection", well("selection", "Selection", false)),
+      Row("Normal", eight(0, "")),
+      Row("Bright", eight(8, "Bright ")),
+    }
+    if Settings.isChanged(name) then
+      Table.insert(colours, Row("Changed from “" .. name .. "”", Button("Restore", fn()
+        Settings.resetColours(name)
+        self.changed()
+      end)))
+    end
+    return {
+      Group("Appearance", rows),
+      Group("Colours of “" .. name .. "”", colours),
+    }
+  end
+
+  static local colourNames: table<string> = {"Black", "Red", "Green", "Yellow", "Blue", "Magenta", "Cyan", "White"}
+
+  local fn text() -> table<Group>
+    local families = Type.monospaced()
+    local paths: table<string> = {""}
+    local names: table<string> = {"Default"}
+    for family in families do
+      Table.insert(paths, family.path)
+      Table.insert(names, family.name)
+    end
+    local resize = fn(by: float) -> Action
+      return fn()
+        Type.resize(by)
+        self.changed()
+      end
+    end
+    local points = Text(String.format("%g pt", Settings.size)).role(TextRole.Body).foregroundStyle(Colors.text)
+    local size = HStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: Space.s2) do
+      Button("A−", resize(-1.0)).accessibilityLabel("Smaller")
+      TabularFigures(points.lineLimit(1).frame(minWidth: 48.0))
+      Button("A+", resize(1.0)).accessibilityLabel("Larger")
+    end.accessibility(role: AccessRole.Group)
+    local shape = Segmented(
+      values: {"block", "underline", "bar"},
+      titles: {"Block", "Underline", "Bar"},
+      chosen: Settings.cursor,
+      onChosen: fn(value: string)
+        self.set(fn()
+          Settings.cursor = value
+        end)
+      end
+    )
+    return {
+      Group("Font", {
+        Row("Font", self.choice(paths, names, Settings.font, fn(path: string)
+          Settings.font = path
+        end)),
+        Row("Text size", size),
+        Row("Line spacing", self.slider(Settings.spacing, 0.9, 1.6, 0.05, fn(v: float)
+          Settings.spacing = v
+        end)),
+      }, note: "Fixed-width fonts are listed. Icons in the prompt need a Nerd Font."),
+      Group("Cursor", {
+        Row("Shape", shape),
+        Row("Blink", self.switch(Settings.blink, fn(on: boolean)
+          Settings.blink = on
+        end)),
+      }),
+    }
+  end
+
+  local fn window() -> table<Group>
+    local lines: table<string> = {"1000", "3000", "10000", "30000"}
+    local titles: table<string> = {"1,000 lines", "3,000 lines", "10,000 lines", "30,000 lines"}
+    local kept = tostring(Settings.scrollback)
+    if not Table.contains(lines, kept) then
+      Table.insert(lines, kept)
+      Table.insert(titles, kept .. " lines")
+    end
+    return {
+      Group("Scrolling", {
+        Row("Scrollback", self.choice(lines, titles, kept, fn(count: string)
+          Settings.scrollback = (count as integer?) ?? 3000
+        end)),
+        Row("Scroll to the end on output", self.switch(Settings.scrollOnOutput, fn(on: boolean)
+          Settings.scrollOnOutput = on
+        end)),
+        Row("Scroll to the end on typing", self.switch(Settings.scrollOnKey, fn(on: boolean)
+          Settings.scrollOnKey = on
+        end)),
+      }),
+      Group("Bell", {
+        Row("When the bell rings", self.choice({"sound", "flash", "none"}, {"Play a sound", "Flash the window", "Do nothing"}, Settings.bell, fn(what: string)
+          Settings.bell = what
+        end)),
+      }),
+      Group("Selection", {
+        Row("Copy selected text automatically", self.switch(Settings.copyOnSelect, fn(on: boolean)
+          Settings.copyOnSelect = on
+        end)),
+        Row("Word characters", TextField(
+          value: Settings.wordCharacters,
+          width: 130.0,
+          onChanged: fn(typed: string)
+            Settings.wordCharacters = String.replace(typed, " ", "")
+            Settings.change()
+          end,
+          key: "word characters"
+        )),
+      }, note: "A double-click selects letters, digits and these characters."),
+    }
+  end
+
+  local fn keyboard() -> table<Group>
+    local meta = self.switch(Settings.optionIsMeta, fn(on: boolean)
+      Settings.optionIsMeta = on
+    end)
+    return {
+      Group("Option Key", {Row("Use Option as Meta key", meta)}, note: "When off, Option with a letter types the character on the keyboard layout. The keys below work either way."),
+      Group("Editing Keys", {
+        Row.value("Delete a word", "Option Backspace"),
+        Row.value("Delete the word after", "Option Delete"),
+        Row.value("Move by a word", "Option ← →"),
+        Row.value("Delete to the start of the line", "Command Backspace"),
+        Row.value("Delete to the end of the line", "Command Delete"),
+        Row.value("Move to the start or end", "Command ← →"),
+      }, note: "Control can be used in place of Option."),
+    }
+  end
+
+  -- The shells there are: those the system lists, by their names.
+  static local shells: table<string>? = nil
+
+  static fn listed() -> table<string>
+    if SettingsPages.shells == nil then
+      local found: table<string> = {}
+      local names: table<string> = {}
+      local look: table<string> = {"/bin/zsh", "/bin/bash", "/usr/bin/fish", "/bin/sh"}
+      for path in look do
+        local parts = String.split(path, "/")
+        if Os.exists(path) and not Table.contains(names, parts[#parts]) then
+          Table.insert(found, path)
+          Table.insert(names, parts[#parts])
+        end
+      end
+      SettingsPages.shells = found
+    end
+    return SettingsPages.shells!
+  end
+
+  local fn shell() -> table<Group>
+    local paths: table<string> = {""}
+    local names: table<string> = {"Default"}
+    for path in SettingsPages.listed() do
+      local parts = String.split(path, "/")
+      Table.insert(paths, path)
+      Table.insert(names, parts[#parts])
+    end
+    if not Table.contains(paths, Settings.shell) then
+      Table.insert(paths, Settings.shell)
+      Table.insert(names, Settings.shell)
+    end
+    local wrong: string? = nil
+    if Settings.folder != "" and not Os.exists(Settings.folder) then
+      wrong = "Folder not found"
+    end
+    local folder = TextField(
+      value: Settings.folder,
+      placeholder: "Home",
+      width: SettingsPages.menuWidth(),
+      error: wrong,
+      onChanged: fn(typed: string)
+        local home = Os.getenv("HOME") ?? "/"
+        local path = String.trim(typed)
+        if String.starts(path, "~") then
+          path = home .. String.sub(path, 2)
+        end
+        Settings.folder = path
+        Settings.change()
+      end,
+      onSubmitted: fn(typed: string)
+        self.changed()
+      end,
+      key: "folder"
+    )
+    return {
+      Group("Opening", {
+        Row("Shell", self.choice(paths, names, Settings.shell, fn(path: string)
+          Settings.shell = path
+        end)),
+        Row("Start in folder", folder),
+        Row("Open new tabs in the same folder", self.switch(Settings.tabKeepsFolder, fn(on: boolean)
+          Settings.tabKeepsFolder = on
+        end)),
+      }, note: "Applies to new windows and tabs."),
+      Group("Closing", {
+        Row("When the shell exits", self.choice({"close", "clean", "keep"}, {"Close the tab", "Close if it exited cleanly", "Keep the tab"}, Settings.whenDone, fn(what: string)
+          Settings.whenDone = what
+        end)),
+      }),
+    }
+  end
+end
+
+-- Colour wells side by side, or in two lines of four where eight do not
+-- fit.
+class Wells extends View
+  wells: table<View>
+
+  static gap: float = 6.0
+
+  fn init(wells: table<View>)
+    self.super(nil)
+    self.wells = claimedAll(wells)
+  end
+
+  fn childViews() -> table<View>
+    return self.wells
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local each = Size.zero()
+    for i = 1, #self.wells do
+      el.childAt(i)!.layout(Constraints(0.0, constraints.maxWidth, 0.0, constraints.maxHeight))
+      each = el.childAt(i)!.size
+    end
+    local across = #self.wells
+    if (each.width + Wells.gap) * (across as float) - Wells.gap > constraints.maxWidth then
+      across = 4
+    end
+    for i = 1, #self.wells do
+      local column = ((i - 1) % across) as float
+      local row = Math.floor((i - 1) / across) as float
+      el.childAt(i)!.offset = Offset(column * (each.width + Wells.gap), row * (each.height + Wells.gap))
+    end
+    local lines = Math.ceil(#self.wells / across) as float
+    return Size((each.width + Wells.gap) * (across as float) - Wells.gap, (each.height + Wells.gap) * lines - Wells.gap)
+  end
+end

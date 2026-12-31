@@ -1,0 +1,130 @@
+from shine import Timer
+from uikit import *
+from "wmapi" import FakeWm
+from model import Session, Settings
+from views import TerminalView
+
+-- A shell in the terminal, as it comes with nothing of anyone's set, and
+-- the keys that delete and move in blocks pressed in it. What is left of
+-- the line is read from what the line then does.
+class Typed
+  session: Session
+
+  fn init(path: string)
+    Settings.shell = path
+    self.session = Session("/")
+    self.session.resize(120, 30)
+    -- Nothing asked at a first start, and a prompt to wait for.
+    self.waitFor("$|#|%|]")
+    self.session.send("\x15exec " .. Typed.plain(path) .. "\r")
+    self.session.send("PS1='ready> '\r")
+    self.waitFor("\nready>")
+  end
+
+  static fn plain(path: string) -> string
+    if String.ends(path, "zsh") then
+      return "env -u EDITOR -u VISUAL zsh -f"
+    end
+    return "env INPUTRC=/dev/null bash --norc"
+  end
+
+  fn pump(seconds: float) -> nil
+    local till = Timer.getTime() + seconds
+    while Timer.getTime() < till do
+      self.session.pump()
+      Os.sleep(0.005)
+    end
+  end
+
+  -- Until any of `wanted` ("a|b") is on the screen, five seconds long.
+  fn waitFor(wanted: string) -> boolean
+    local till = Timer.getTime() + 5.0
+    while Timer.getTime() < till do
+      self.session.pump()
+      for one in String.split(wanted, "|") do
+        if String.contains(self.said(), one) then
+          return true
+        end
+      end
+      Os.sleep(0.005)
+    end
+    return false
+  end
+
+  fn said() -> string
+    local screen = self.session.screen
+    return "\n" .. screen.textBetween(0, 0, screen.count() - 1, screen.columns)
+  end
+
+  -- `line` typed, then `keys` pressed ("alt+backspace"), then an X
+  -- typed: the line as the shell then has it.
+  fn left(line: string, keys: table<string>) -> string
+    self.session.send("\x05\x15")
+    self.session.send("echo '[" .. line)
+    self.pump(0.05)
+    for key in keys do
+      local parts = String.split(key, "+")
+      local e = KeyEvent(
+        KeyEventKind.Down,
+        key: parts[#parts],
+        alt: Table.contains(parts, "alt"),
+        ctrl: Table.contains(parts, "ctrl"),
+        meta: Table.contains(parts, "cmd")
+      )
+      TerminalView.key(self.session, e)
+    end
+    self.session.send("X")
+    self.pump(0.12)
+    local last = ""
+    for at in String.split(self.said(), "\n") do
+      if String.starts(at, "ready>") then
+        last = at
+      end
+    end
+    return String.trim(String.replace(last, "ready> ", ""))
+  end
+end
+
+local bash = "/bin/bash"
+local zsh = "/bin/zsh"
+
+describe "Deleting and moving in blocks" do
+  before do
+    FakeWm.install()
+    Fake.home()
+    Settings.defaults()
+  end
+
+  after do
+    FakeWm.remove()
+    Settings.defaults()
+  end
+
+  for path in {bash, zsh} do
+    test("in " .. path, fn()
+      if not Os.exists(path) then
+        return
+      end
+      local t = Typed(path)
+      local line = "one two-three/four.five_six"
+      -- A word back, by either key: up to the last mark in the name.
+      expect(t.left(line, {"alt+backspace"})).toBe("echo '[one two-three/four.five_X")
+      expect(t.left(line, {"ctrl+backspace"})).toBe("echo '[one two-three/four.five_X")
+      expect(t.left(line, {"alt+backspace", "alt+backspace", "alt+backspace"})).toBe("echo '[one two-three/X")
+      -- Moved by words, and back.
+      expect(t.left("one two", {"alt+left"})).toBe("echo '[one Xtwo")
+      expect(t.left("one two", {"ctrl+left", "ctrl+left"})).toBe("echo '[Xone two")
+      -- The word after.
+      expect(t.left("one two", {"alt+left", "alt+delete"})).toBe("echo '[one X")
+      expect(t.left("one two", {"alt+left", "ctrl+delete"})).toBe("echo '[one X")
+      -- The line's ends, and what is before and after.
+      expect(t.left("one two", {"cmd+left"})).toBe("Xecho '[one two")
+      expect(t.left("one two", {"cmd+left", "cmd+right"})).toBe("echo '[one twoX")
+      expect(t.left("one two", {"cmd+backspace"})).toBe("X")
+      expect(t.left("one two", {"alt+left", "cmd+delete"})).toBe("echo '[one X")
+      -- And one at a time as ever.
+      expect(t.left("one two", {"backspace"})).toBe("echo '[one twX")
+      t.session.close()
+    end)
+  end
+end
