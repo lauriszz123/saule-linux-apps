@@ -94,7 +94,7 @@ export class WebBar extends View
         DownloadList.present(context, browser, absoluteOf(element).dx + width - 8.0, absoluteOf(element).dy + Look.barHeight)
       end, label: "Downloads")
       local children: table<View> = {arrow}
-      local done = browser.downloading()
+      local done = FileDownload.progress(browser.downloads)
       if done == nil or done! >= 0.0 then
         Table.insert(children, Positioned(child: ProgressView(value: done, height: 3.0, color: Look.accent), left: 9.0, right: 9.0, bottom: 4.0, height: 3.0))
       end

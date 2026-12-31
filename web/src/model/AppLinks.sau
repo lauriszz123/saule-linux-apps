@@ -1,0 +1,62 @@
+-- An app's own link, which no page is behind: a sign-in for an app ends
+-- with one (claude://…), and so does "Open in" on some sites. The person
+-- is asked first, as Safari asks, and the window manager then gives the
+-- link to the app.
+
+from Tab import Tab
+from PageAsks import PageQuestion
+from "wmapi" import WmApp
+
+export class AppLinks
+  -- Which links there are apps for, as the Wayland bridge says
+  -- (saule-linux's `wayland/src/links.rs`): a line each, the link's
+  -- scheme, the desktop entry that opens it and its app's name, tabs
+  -- between.
+  static list: string = "/tmp/saule-linux-links"
+
+  static local pages: table<string> = {"http", "https", "about", "data", "blob", "file", "javascript"}
+
+  -- What is before the ":" of `address`, in lower case.
+  static local fn scheme(address: string) -> string
+    return String.lower(String.split(address, ":")[1] ?? "")
+  end
+
+  -- Whether a page's window at `address` is an app's to open.
+  static fn isOne(address: string) -> boolean
+    return String.contains(address, ":") and not Table.contains(AppLinks.pages, AppLinks.scheme(address))
+  end
+
+  -- `tab`'s page goes to `link`: what to ask of the person, or what to
+  -- say where no app opens such a link. The tab stays at the page it
+  -- shows.
+  static fn heard(tab: Tab, link: string) -> PageQuestion
+    tab.loadingAddress = ""
+    if tab.page != nil then
+      tab.address = tab.page!.uri
+    end
+    local scheme = AppLinks.scheme(link)
+    local file = Io.open(AppLinks.list, IoMode.Read)
+    if file != nil then
+      local lines = file!.read("a") ?? ""
+      file!.close()
+      for line in String.split(lines, "\n") do
+        local parts = String.split(line, "\t")
+        if #parts == 3 and parts[1] == scheme then
+          local question = PageQuestion("app", parts[3], link)
+          question.entry = parts[2]
+          return question
+        end
+      end
+    end
+    return PageQuestion("alert", "No app opens “${scheme}” links.", "")
+  end
+
+  -- The link of `question` opened in its app, once allowed: what to say
+  -- where it could not be, or "".
+  static fn open(question: PageQuestion) -> string
+    if WmApp.launch(question.entry, {question.text}) then
+      return ""
+    end
+    return "“${question.message}” could not be opened."
+  end
+end

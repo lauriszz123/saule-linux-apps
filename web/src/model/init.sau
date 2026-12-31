@@ -7,6 +7,7 @@ export from History import *
 export from Favorites import *
 export from Tab import *
 export from PopUps import *
+export from AppLinks import *
 export from FileDownload import *
 export from Engine import *
 export from PageAsks import *
@@ -16,4 +17,5 @@ export from NowPlaying import *
 export from Extension import *
 export from UserStyle import *
 export from Extensions import *
+export from AppLinks import *
 export from Browser import *

@@ -1,12 +1,15 @@
 -- What a page asks of the person: a question to answer, a list to
 -- choose from. The window shows them over the page (`QuestionSheet`).
 
--- A page's question: an alert, a yes or no, a line to type, or whether
--- to leave a page with changes.
+-- A page's question: an alert, a yes or no, a line to type, whether to
+-- leave a page with changes, or whether it may open an app ("app": its
+-- name the message, the link the text; `AppLinks`).
 export class PageQuestion
   kind: string
   message: string
   text: string
+  -- The desktop entry of the app to open.
+  entry: string = ""
 
   fn init(kind: string, message: string, text: string)
     self.kind = kind

@@ -1,5 +1,6 @@
 -- A page's question, on a sheet over the window: an alert to see, a
--- yes or no, a line to type, or whether to leave a page with changes.
+-- yes or no, a line to type, whether to leave a page with changes, or
+-- whether it may open an app.
 
 from uikit import *
 from model import Browser, PageQuestion
@@ -29,6 +30,13 @@ export class QuestionSheet extends View
     match question.kind
       case "confirm" then
         return Alert(question.message, "", {SheetButton.cancel(cancel), SheetButton("OK", ok, role: SheetRole.Default)}, onCancel: cancel)
+      case "app" then
+        return Alert(
+          "Do you want to allow this page to open “${question.message}”?",
+          "",
+          {SheetButton.cancel(cancel), SheetButton("Allow", ok, role: SheetRole.Default)},
+          onCancel: cancel
+        )
       case "leave" then
         return Alert(
           "Are you sure you want to leave this page?",

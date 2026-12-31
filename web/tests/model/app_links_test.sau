@@ -1,0 +1,82 @@
+import webengine
+from uikit import *
+from "wmapi" import FakeWm
+from model import AppLinks, Browser
+from views import BrowserWindow, Look
+
+-- An app's own link (saule-linux#166): a sign-in for Claude ends with
+-- claude://…, which Web asks about and gives to the app.
+
+describe "A link an app opens" do
+  local usual = AppLinks.list
+  local wm = FakeWm()
+  local link = "claude://login/google-auth?code=a%20b"
+
+  local opened = fn(browser: Browser) -> Tester
+    Look.follow()
+    return Tester(BrowserWindow(browser), width: 1280, height: 800)
+  end
+
+  before do
+    wm = FakeWm.install()
+    AppLinks.list = Fake.home() .. "/links"
+    local file = Io.open(AppLinks.list, IoMode.Write)!
+    file.write("claude\tcom.anthropic.Claude\tClaude\nvscode\tcode-url-handler\tCode\n")
+    file.close()
+  end
+
+  after do
+    AppLinks.list = usual
+    FakeWm.remove()
+  end
+
+  test "is known from a page's address" do
+    for address in {"claude://x", "mailto:ada@example.com", "VSCODE://file"} do
+      expect(AppLinks.isOne(address)).toBeTrue()
+    end
+    for address in {"https://claude.com/", "HTTP://a.example", "about:blank", "blob:https://a/1", "data:text/html,x", ""} do
+      expect(AppLinks.isOne(address)).toBeFalse()
+    end
+  end
+
+  test "goes to its app once allowed" do
+    local browser = Browser()
+    local t = opened(browser)
+    browser.appLink(browser.tab(), link)
+    browser.touch()
+    t.pump(20)
+    expect(t.has("Do you want to allow this page to open “Claude”?")).toBeTrue()
+    expect(#wm.launched).toBe(0)
+    t.tap("Allow", AccessRole.Button)
+    expect(#wm.launched).toBe(1)
+    expect(wm.launched[1].name).toBe("com.anthropic.Claude")
+    expect(wm.launched[1].arguments[1]).toBe(link)
+    expect(browser.question).toBeNil()
+    t.close()
+  end
+
+  test "goes nowhere when cancelled, or while a question is open" do
+    local browser = Browser()
+    local t = opened(browser)
+    browser.appLink(browser.tab(), link)
+    browser.appLink(browser.tab(), "vscode://file")
+    browser.touch()
+    t.pump(20)
+    t.tap("Cancel", AccessRole.Button)
+    expect(#wm.launched).toBe(0)
+    expect(browser.question).toBeNil()
+    t.close()
+  end
+
+  test "is said to have no app where none opens it" do
+    local browser = Browser()
+    local t = opened(browser)
+    browser.appLink(browser.tab(), "zoommtg://join")
+    browser.touch()
+    t.pump(20)
+    expect(t.has("No app opens “zoommtg” links.")).toBeTrue()
+    t.tap("OK", AccessRole.Button)
+    expect(#wm.launched).toBe(0)
+    t.close()
+  end
+end

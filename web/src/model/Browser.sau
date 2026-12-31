@@ -20,6 +20,7 @@ from PageAsks import PageChoices, PageQuestion
 from PageFiles import PageFiles
 from Pointers import Pointers
 from PopUps import PopUps
+from AppLinks import AppLinks
 from Extension import Extension
 from Extensions import Extensions
 from "wmapi" import WmApp
@@ -477,15 +478,18 @@ export class Browser
       case "loaded" then
         self.history.visited(tab.address, tab.title)
         self.saveSession()
+      case "app" then self.appLink(tab, parts[2] ?? "")
       case "open" then
         local first = PopUps.offered(tab) == ""
-        if PopUps.opens(tab, parts[2] ?? "", parts[3] ?? "link") then
+        if AppLinks.isOne(parts[2] ?? "") then
+          self.appLink(tab, parts[2]!)
+        elseif PopUps.opens(tab, parts[2] ?? "", parts[3] ?? "link") then
           self.openTab(parts[2]!, false)
         elseif first and PopUps.offered(tab) != "" then
           self.say("Pop-up Window Blocked")
         end
       case "close" then
-        self.closeTab(self.indexOf(tab))
+        self.closeTab(Table.indexOf(self.tabs, tab) ?? 0)
       case "dialog" then
         if shown then
           self.question = PageQuestion(parts[2] ?? "alert", parts[3] ?? "", parts[4] ?? "")
@@ -528,12 +532,6 @@ export class Browser
     self.touch()
   end
 
-  -- How far the downloads still going have come together, 0 to 1; nil
-  -- with none of a size known; -1 with none going.
-  fn downloading() -> float?
-    return FileDownload.progress(self.downloads)
-  end
-
   -- The downloads that are over, kept for the list the next time Web
   -- opens, as Safari keeps them.
   fn keepDownloads() -> nil
@@ -551,19 +549,21 @@ export class Browser
   -- A page's questions
   -- ---------------------------------------------------------------------
 
-  fn indexOf(tab: Tab) -> integer
-    for i = 1, #self.tabs do
-      if self.tabs[i] == tab then
-        return i
-      end
+  -- A page goes to an app's link: asked about where the page is shown.
+  fn appLink(tab: Tab, link: string) -> nil
+    if tab == self.tab() and self.question == nil then
+      self.question = AppLinks.heard(tab, link)
     end
-    return 0
   end
 
   -- The page's question answered.
   fn answer(ok: boolean, text: string) -> nil
     local page = self.tab().page
-    if page != nil then
+    if self.question != nil and self.question!.kind == "app" then
+      if ok then
+        self.say(AppLinks.open(self.question!))
+      end
+    elseif page != nil then
       page!.answer(ok, text)
     end
     self.question = nil
