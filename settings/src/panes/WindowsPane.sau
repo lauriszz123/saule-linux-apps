@@ -1,6 +1,7 @@
 -- How windows are arranged, and the settings of that arrangement only:
 -- tiled, the gaps and how windows resize and where a new one goes;
--- windowed, what a title bar does and where windows may go. Then what
+-- windowed, what a title bar does, where windows may go and how they are
+-- tiled at the screen's edges. Then what
 -- holds either way, and the Dock.
 
 from uikit import *
@@ -124,6 +125,14 @@ export class WindowsPane extends View
       options.snapWindows = on
       changed()
     end)
+    local preview = Toggle(value: options.snapPreview, onChanged: fn(on: boolean)
+      options.snapPreview = on
+      changed()
+    end)
+    local margins = Toggle(value: options.snapGaps, onChanged: fn(on: boolean)
+      options.snapGaps = on
+      changed()
+    end)
     local title = Toggle(value: options.menuBarTitle, onChanged: fn(on: boolean)
       options.menuBarTitle = on
       changed()
@@ -143,9 +152,17 @@ export class WindowsPane extends View
         Row("Double-click a title bar to", twice),
         Row("Open new windows in a cascade", cascade),
         Row("Keep windows inside the screen", offscreen),
-        Row("Drag windows to screen edges to tile", snap),
       }))
-      Table.insert(items, WindowsPane.note("Zoom makes a window fill the screen; double-click its title bar again to put it back. A cascade opens each new window a step down and to the right of the one before. Drag a window to the left or right edge to fill that half, or to the top to fill the screen. Control, the modifier key and an arrow do the same."))
+      Table.insert(items, WindowsPane.note("Zoom makes a window fill the screen; double-click its title bar again to put it back. A cascade opens each new window a step down and to the right of the one before."))
+      -- What is shown while one is dragged only where dragging tiles it;
+      -- the margins hold for one tiled with the keys as well.
+      local tiling: table<View> = {Row("Drag windows to screen edges to tile", snap)}
+      if options.snapWindows then
+        Table.insert(tiling, Row("Show a preview while dragging", preview))
+      end
+      Table.insert(tiling, Row("Tiled windows have margins", margins))
+      Table.insert(items, Group("Window Tiling", tiling))
+      Table.insert(items, WindowsPane.note("Drag a window to the left or right edge to fill that half, to a corner to fill that quarter, or to the top to fill the screen. Control, the modifier key and an arrow tile a window without dragging."))
     else
       Table.insert(items, Group("Tiling", {
         Row("Window gap", gap),

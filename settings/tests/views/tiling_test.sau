@@ -1,0 +1,64 @@
+from uikit import *
+from "wmapi" import FakeWm, WmSettings
+from model import SystemSettings
+from views import BackLink, ReportRow, Sidebar
+from SettingsWindow import SettingsWindow
+from theme import Style
+from support.Service import service, laptop
+
+-- What Desktop & Windows says of tiling by dragging, and Accessibility of
+-- motion: one place for each.
+describe "The settings of what moves" do
+  local fake: WmSettings? = nil
+
+  before do
+    SettingsWindow.wanted = 0
+    BackLink.within = false
+    ReportRow.pressed = 0
+    FakeWm.install()
+    fake = service(laptop())
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  local open = fn(title: string) -> Tester
+    local at = 1
+    for i, pane in Sidebar.every() do
+      if pane.title() == title then
+        at = i
+      end
+    end
+    Style.follow()
+    return Tester(SettingsWindow(SystemSettings(fake!), first: at), width: 1000, height: 1400)
+  end
+
+  test "the preview is a setting where dragging tiles windows" do
+    local t = open("Desktop & Windows")
+    expect(t.has("Drag windows to screen edges to tile")).toBeTrue()
+    expect(t.has("Show a preview while dragging")).toBeTrue()
+    expect(t.has("Tiled windows have margins")).toBeTrue()
+  end
+
+  test "and is not where dragging does not" do
+    local options = fake!.options()
+    options.snapWindows = false
+    fake!.apply(options)
+    local t = open("Desktop & Windows")
+    expect(t.has("Drag windows to screen edges to tile")).toBeTrue()
+    expect(t.has("Show a preview while dragging")).toBeFalse()
+    expect(t.has("Tiled windows have margins")).toBeTrue()
+  end
+
+  test "the animations' speed is beside Reduce motion, and nowhere else" do
+    expect(open("Accessibility").has("Animation speed")).toBeTrue()
+    expect(open("Appearance").has("Animation speed")).toBeFalse()
+    local options = fake!.options()
+    options.reduceMotion = true
+    fake!.apply(options)
+    local t = open("Accessibility")
+    expect(t.has("Reduce motion")).toBeTrue()
+    expect(t.has("Animation speed")).toBeFalse()
+  end
+end

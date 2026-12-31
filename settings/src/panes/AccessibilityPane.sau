@@ -67,6 +67,21 @@ export class AccessibilityPane extends View
       changed()
     end)
 
+    local speed = Segmented(
+      {"slower", "normal", "faster"},
+      {"Slower", "Normal", "Faster"},
+      options.animationSpeed,
+      fn(choice: string)
+        options.animationSpeed = choice
+        changed()
+      end
+    )
+    -- With motion reduced there is next to nothing for a speed to change.
+    local motionRows: table<View> = {Row("Reduce motion", motion)}
+    if not options.reduceMotion then
+      Table.insert(motionRows, Row("Animation speed", speed))
+    end
+
     -- Seven stops between a small A and a large one, as a Mac's Text
     -- size is set; the size chosen written beside them.
     local at = AccessibilityPane.stepOf(options.textSize)
@@ -96,7 +111,7 @@ export class AccessibilityPane extends View
     })
 
     local transparencyNote = "Reduce transparency makes the menu bar, the Dock, menus and windows' glass solid, which is also faster on slower computers."
-    local motionNote = "Reduce motion opens, closes and moves windows and menus without animating."
+    local motionNote = "Reduce motion fades windows and menus in and out instead of moving them."
     if tablet then
       transparencyNote = "Reduce transparency makes the Dock, Control Centre, the keyboard and apps' glass solid, which is also faster."
       motionNote = "Reduce motion opens and closes apps without zooming."
@@ -111,7 +126,7 @@ export class AccessibilityPane extends View
       Said.note("Increase contrast makes text, the edges of controls and glass stand out more. " .. transparencyNote),
       Group("Text", {Row("Text size", size)}),
       Said.note("Text in menus, windows and apps is shown at this size."),
-      Group("Motion", {Row("Reduce motion", motion)}),
+      Group("Motion", motionRows),
       Said.note(motionNote),
     })
   end

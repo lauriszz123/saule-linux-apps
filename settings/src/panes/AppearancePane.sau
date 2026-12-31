@@ -184,16 +184,6 @@ export class AppearancePane extends View
       Row("Soften the lock screen wallpaper", lock),
     }
 
-    local speed = Segmented(
-      {"slower", "normal", "faster"},
-      {"Slower", "Normal", "Faster"},
-      options.animationSpeed,
-      fn(choice: string)
-        options.animationSpeed = choice
-        changed()
-      end
-    )
-
     local families = AppearancePane.fonts()
     local fontNames: table<string> = {"Default"}
     local fontChosen = "Default"
@@ -246,12 +236,10 @@ export class AppearancePane extends View
     local fontNote = "Menus, windows and apps use this font; its size is set in Accessibility. Terminal has its own, in Terminal's settings."
     local glassTitle = "Menu Bar, Dock and Menus"
     local glassNote = "The menu bar, the Dock and menus are frosted glass: what is behind them is blurred and tinted. To make them solid, turn on Reduce transparency in Accessibility."
-    local motionNote = "To open, close and move windows and menus without animating, turn on Reduce motion in Accessibility."
     if tablet then
       fontNote = "Apps use this font; its size is set in Accessibility. Terminal has its own, in Terminal's settings."
       glassTitle = "Transparency"
       glassNote = "The Dock, Control Centre and the keyboard are frosted glass: what is behind them is blurred and tinted. To make them solid, turn on Reduce transparency in Accessibility."
-      motionNote = "To open and close apps without zooming, turn on Reduce motion in Accessibility."
     end
     local items: table<View> = {
       PaneTitle("Appearance"),
@@ -284,15 +272,11 @@ export class AppearancePane extends View
       }))
       Table.insert(items, Said.note("Clear glass shows more of what is behind it. With the menu bar hidden, move the pointer to the top of the screen to show it."))
     end
-    -- The glass and the motion, unless Accessibility has them off.
+    -- The glass, unless Accessibility has it off.
     if not options.reduceTransparency then
       Table.insert(items, Group(glassTitle, glassRows))
     end
     Table.insert(items, Said.note(glassNote))
-    if not options.reduceMotion then
-      Table.insert(items, Group("Motion", {Row("Animation speed", speed)}))
-    end
-    Table.insert(items, Said.note(motionNote))
     return Said.pane(items)
   end
 end
