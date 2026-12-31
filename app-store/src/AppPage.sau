@@ -6,6 +6,7 @@
 
 from uikit import *
 from "wmapi" import SystemLook
+from Arriving import Arriving, Turning
 from Catalog import AppDetails, CatalogApp
 from Parts import Parts
 from Permissions import AppFacts, Permissions
@@ -37,7 +38,11 @@ export class AppPage
       Table.insert(items, Text(app.summary).role(TextRole.Body).foregroundStyle(SystemLook.text))
     end
     Table.insert(items, AppPage.information(app, details, facts))
-    Table.insert(items, AppPage.permissions(app, facts))
+    local asked = ""
+    if facts != nil then
+      asked = facts!.state
+    end
+    Table.insert(items, Appear(AppPage.permissions(app, facts), id: asked, rise: 0.0))
     local column = VStack(alignment: StackAlignment.Fill, spacing: 22.0, children: items)
     return ScrollView(child: column.padding(insets: EdgeInsets.only(left: Style.padding, right: Style.padding, top: 8.0, bottom: 28.0)))
       .accessibility(role: AccessRole.Group, label: app.name)
@@ -60,8 +65,14 @@ export class AppPage
         Parts.verified(18.0)
       end
     end
+    -- How getting it goes, beside the ring, fading as it is done.
+    local words: View? = nil
+    local job = store.jobFor(app)
+    if job != nil then
+      words = Turning(Text(Parts.jobWords(job!)).role(TextRole.Callout).foregroundStyle(SystemLook.dimText), job!.phase)
+    end
     return HStack(alignment: StackAlignment.Center, spacing: 18.0) do
-      Parts.icon(app, size)
+      Parts.icon(app, size, "page")
       VStack(alignment: StackAlignment.Leading, spacing: 4.0) do
         show(name)
         Text(app.summary).role(TextRole.Body).foregroundStyle(SystemLook.dimText).lineLimit(2)
@@ -69,9 +80,7 @@ export class AppPage
         Spacer().frame(height: 6.0)
         HStack(alignment: StackAlignment.Center, spacing: 10.0, sizing: StackSize.Fit) do
           Parts.control(store, app)
-          if store.jobFor(app) != nil then
-            Text(Parts.jobWords(store.jobFor(app)!)).role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
-          end
+          Presence(words, fade: true, key: "words")
         end
       end.expanded()
     end
@@ -92,26 +101,31 @@ export class AppPage
       -- Made only as it is shown: a view made inside a builder's block
       -- (the window's) and not used would be taken into it.
       local path = Pictures.path(address)
-      local shot: View? = nil
-      if path != nil then
-        local which = 1
+      -- Still arriving, a box and nothing to press; the picture then
+      -- fades in over it.
+      local there = path != nil
+      local which = 1
+      local shown: View? = nil
+      local role = AccessRole.Image
+      if there then
         for i = 1, #files do
           if files[i] == path! then
             which = i
           end
         end
-        local picture = Image(path: path!, width: AppPage.shot * 1.6, height: AppPage.shot, fit: ContentMode.Contain)
-        shot = GestureArea(child: picture, onTap: fn()
-          store.shots = files
-          store.shot = which
-          store.dirty = true
-        end).cursor("pointer").accessibility(role: AccessRole.Button, label: "Screenshot")
+        shown = Image(path: path!, width: AppPage.shot * 1.6, height: AppPage.shot, fit: ContentMode.Contain)
+        role = AccessRole.Button
       else
-        -- Still arriving: a box, nothing to press.
-        shot = Spacer().frame(width: AppPage.shot * 1.6, height: AppPage.shot).background(SystemLook.card, Style.radius)
-          .accessibility(role: AccessRole.Image, label: "Screenshot")
+        shown = Spacer().background(SystemLook.card, Style.radius)
       end
-      Table.insert(shots, shot!)
+      local picture = Arriving(shown!, there, SystemLook.card, Style.radius).frame(width: AppPage.shot * 1.6, height: AppPage.shot)
+      local shot = Pressable(picture, onTap: fn()
+        store.shots = files
+        store.shot = which
+        store.dirty = true
+      end, enabled: there).accessibility(role: role, label: "Screenshot")
+      shot.key = address
+      Table.insert(shots, shot)
     end
     local row = HStack(alignment: StackAlignment.Center, spacing: 14.0, sizing: StackSize.Fit, children: shots)
     return ScrollView(child: row.padding(insets: EdgeInsets.only(bottom: 10.0)), axis: ScrollAxis.Horizontal)
@@ -125,6 +139,9 @@ export class AppPage
     end
     if facts != nil and facts!.installed > 0 then
       Table.insert(rows, Row.value("Size", Permissions.size(facts!.installed)))
+    elseif facts != nil and facts!.state == "asking" then
+      -- Its row from the start: what is under it stays where it is.
+      Table.insert(rows, Row.value("Size", "…"))
     end
     Table.insert(rows, Row.value("Category", app.category))
     if details.version != "" then

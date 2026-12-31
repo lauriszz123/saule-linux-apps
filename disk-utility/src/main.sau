@@ -23,6 +23,9 @@ class Main
     -- The desktop's look, now and whenever it changes.
     SystemLook.listen(fn()
     end)
+    -- Each frame paints only what changed in it (uikit's
+    -- `AppLoop.partial`): the bar of a drive being erased, not the window.
+    AppLoop.partial = true
     -- The smallest its window is laid out at as it should be.
     WmApp.minimumSize(480.0, 320.0)
     DiskApp().run()

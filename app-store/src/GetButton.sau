@@ -4,10 +4,12 @@
 -- Open. The words saying which (Waiting, Downloading, Installing) are
 -- the row's (`Parts.under`).
 --
--- Under the pointer the pill brightens and the pointer is a hand; it is
--- also the App Store's other buttons (Open, Delete, OK: `Parts.pill`).
+-- One shape all the way, only drawn (`GetFace`): a list's row keeps it
+-- through every change, so it goes on from where it is. Under the pointer
+-- the pill brightens. It is also the App Store's other buttons (Open,
+-- Delete, OK: `Parts.pill`).
 
-from shine import Graphics, Timer
+from shine import Graphics
 from uikit import *
 from "wmapi" import SystemLook
 
@@ -44,136 +46,200 @@ export class GetButton extends View
   end
 
   fn body(context: BuildContext) -> View
-    local scratch: table = context.data().scratch
-    local round = motionOn(scratch, "round", self.getting, duration: 0.3, easing: EasingTypes.OutCubic)
-    -- Under the pointer the pill brightens, as fast as a Mac's does.
-    local lit = motionOn(scratch, "lit", scratch.hover == true and not self.dim, duration: 0.12)
-    local tint = self.tint
-    local label = self.label
-    local getting = self.getting
-    local fraction = self.fraction
-    local dim = self.dim
-    local onTap = self.onTap
-    local said = self.said
-    local named = label
+    local bag: table = context.data().scratch
+    local named = self.label
     if self.name != "" then
-      named = label .. " " .. self.name
+      named = self.label .. " " .. self.name
     end
-    local shown = AnimatedBuilder(round, fn(t: float) -> View
-      local ink = tint ?? SystemLook.accent
-      if dim then
-        ink = SystemLook.dimText
-      end
-      -- The words go as the pill draws in, faster than it does.
-      local words = Math.max(0.0, 1.0 - t * 2.5)
-      return ZStack(alignment: Alignment.center()) do
-        AnimatedBuilder(lit, fn(glow: float) -> View
-          return GetRing(t, fraction, glow)
-        end)
-        if words > 0.0 then
-          Text(label).role(TextRole.Body).bold().foregroundStyle(ink).opacity(words).accessibilityHidden()
-        end
-      end
-    end).frame(width: GetButton.width, height: GetButton.height)
+    local ink = self.tint ?? SystemLook.accent
+    if self.dim then
+      ink = SystemLook.dimText
+    end
+    local words = Text(self.label).role(TextRole.Body).bold().foregroundStyle(ink).accessibilityHidden()
+    local face = GetFace(words, bag, self.label, self.getting, self.fraction, self.dim)
+      .frame(width: GetButton.width, height: GetButton.height)
     -- As an iPhone's, pressed over a finger's height round it.
-    local reach = shown.padding(insets: EdgeInsets.symmetric(horizontal: 0.0, vertical: Touch.pick(0.0, 4.0)))
-    if getting then
-      local value = said
-      if fraction >= 0.0 then
-        value = said .. " " .. tostring(Math.floor(fraction * 100.0 + 0.5)) .. "%"
+    local reach = face.padding(insets: EdgeInsets.symmetric(horizontal: 0.0, vertical: Touch.pick(0.0, 4.0)))
+    local held = Pressable(reach, onTap: self.onTap, onHover: fn(over: boolean)
+      bag.hover = over
+      GetFace.stir(bag)
+    end, enabled: not self.getting and not self.dim)
+    local said = Semantics(role: AccessRole.Button, label: named, disabled: self.dim)
+    if self.getting then
+      local value = self.said
+      if self.fraction >= 0.0 then
+        value = self.said .. " " .. tostring(Math.floor(self.fraction * 100.0 + 0.5)) .. "%"
       end
-      return Accessible(Semantics(role: AccessRole.ProgressBar, label: said .. " " .. self.name, value: value), reach)
+      said = Semantics(role: AccessRole.ProgressBar, label: self.said .. " " .. self.name, value: value)
     end
-    local area = GestureArea(child: reach, onTap: onTap, onHover: fn(over: boolean)
-      if (scratch.hover == true) != over then
-        scratch.hover = over
-        context.markNeedsBuild()
-      end
-    end)
-    local pressable: View = area
-    if not dim then
-      pressable = area.cursor("pointer")
-    end
-    return Accessible(Semantics(role: AccessRole.Button, label: named, disabled: dim), pressable)
+    return Accessible(said, held)
   end
 end
 
--- The pill drawn in to a circle by `t` (0 the pill, 1 the circle), and
--- on the circle the ring: turning, or `fraction` of it filled, easing
--- to it as it moves on.
-export class GetRing extends View
-  t: float
+-- What Get shows, drawn from where it has got to: the pill drawn in to a
+-- circle, the ring on it, turning, then filled to how much is done and
+-- easing to it as that moves on, and the words (`child`).
+export class GetFace extends SingleChildView
+  bag: table
+  label: string
+  getting: boolean
   fraction: float
-  -- Under the pointer, 0 to 1: the pill brighter.
-  lit: float
+  dim: boolean
 
-  fn init(t: float, fraction: float, lit: float = 0.0, key: string? = nil)
-    self.super(key)
-    self.t = t
+  fn init(child: View, bag: table, label: string, getting: boolean, fraction: float, dim: boolean, key: string? = nil)
+    self.super(child, key)
+    self.bag = bag
+    self.label = label
+    self.getting = getting
     self.fraction = fraction
-    self.lit = lit
+    self.dim = dim
+  end
+
+  -- The pointer came or went.
+  static fn stir(bag: table) -> nil
+    local el = bag.shape as Element?
+    if el != nil then
+      el!.wake()
+      el!.markNeedsPaint()
+    end
+  end
+
+  fn mounting(el: Element) -> nil
+    self.bag.shape = el
+  end
+
+  fn unmounted(el: Element) -> nil
+    if (self.bag.shape as Element?) == el then
+      self.bag.shape = nil
+    end
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
-    return constraints.biggest()
+    local size = constraints.biggest()
+    local child = el.childAt(1)!
+    local words = child.layout(Constraints.loose(size))
+    child.offset = Offset((size.width - words.width) / 2.0, (size.height - words.height) / 2.0)
+    return size
+  end
+
+  -- The pill (0) or the circle (1); lit under the pointer; whether how
+  -- much is done is known; the words come after others.
+  local fn motions() -> table<AnimationController>
+    local bag = self.bag
+    if self.label != ((bag.label as string?) ?? self.label) then
+      local words = motionIn(bag, "words", Durations.base, Easings.fade, 1.0)
+      words.value = 0.0
+      words.forward()
+    end
+    bag.label = self.label
+    return {
+      motionOn(bag, "round", self.getting, duration: 0.3, easing: Easings.enter),
+      motionOn(bag, "lit", bag.hover == true and not self.dim and not self.getting, duration: Durations.hover),
+      motionOn(bag, "known", self.getting and self.fraction >= 0.0, duration: Durations.base, easing: Easings.fade),
+      motionIn(bag, "words", Durations.base, Easings.fade, 1.0)
+    }
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag = self.bag
+    bag.shape = el
+    local moved, running = stepAll(self.motions(), dt)
+    -- Eased towards how much is done, which comes a second at a time; it
+    -- closes as the button opens out again.
+    local goal = Math.max(self.fraction, 0.0)
+    if not self.getting and self.label != "Get" then
+      goal = 1.0
+    end
+    local done = (bag.done as float?) ?? goal
+    if done != goal then
+      local rate = 4.0
+      if not self.getting then
+        rate = 16.0
+      end
+      done += (goal - done) * Math.min(MotionPrefs.frame(dt) * rate, 1.0)
+      if Math.abs(goal - done) < 0.002 then
+        done = goal
+      end
+      running = true
+      -- Drawn again only as its end has gone half a pixel: a step of a
+      -- download is a pixel or two of it, not half a second of frames.
+      local round = Math.pi * el.size.height * Display.scale()
+      if done == goal or Math.abs(done - ((bag.drawn as float?) ?? 0.0)) * round >= 0.5 then
+        moved = true
+      end
+    end
+    bag.done = done
+    -- Waiting its turn, the ring turns, once a second.
+    if self.getting and self.fraction < 0.0 then
+      bag.turn = (((bag.turn as float?) ?? 0.0) + dt) % 1.0
+      moved = true
+    end
+    if moved then
+      el.markNeedsPaint()
+    elseif not running then
+      el.rest()
+    end
   end
 
   fn paint(el: Element, x: float, y: float) -> nil
-    local t = self.t
+    local bag = self.bag
+    local motions = self.motions()
+    local t = motions[1]!.value
+    local known = motions[3]!.value
     local w = el.size.width
     local h = el.size.height
-    local d = h
-    local width = w + (d - w) * t
+    local width = w + (h - w) * t
     local cx = x + w / 2.0
     local cy = y + h / 2.0
     -- The pill, fading as it becomes the circle: the circle is a ring.
     if t < 1.0 then
-      local fill = SystemLook.button.lerp(SystemLook.buttonOn, self.lit)
+      local fill = SystemLook.button.lerp(SystemLook.buttonOn, motions[2]!.value)
       fill.withAlpha(fill.a * (1.0 - t)).apply()
       Graphics.rectangle("fill", cx - width / 2.0, cy - h / 2.0, width, h, h / 2.0)
+    end
+    -- The words go as the pill draws in, faster than it does.
+    local words = Math.max(0.0, 1.0 - t * 2.5) * motions[4]!.value
+    if words > 0.0 then
+      local was = Graphics.getOpacity()
+      Graphics.setOpacity(was * words)
+      el.paintChildren(x, y)
+      Graphics.setOpacity(was)
     end
     if t <= 0.5 then
       return
     end
     local strength = (t - 0.5) * 2.0
-    local r = d / 2.0 - 1.5
+    local r = h / 2.0 - 1.5
     Graphics.setLineWidth(2.5)
-    local bag: table = el.data.scratch
-    local now = Timer.getTime()
-    if self.fraction < 0.0 then
-      -- Waiting: three quarters of the ring, turning once a second.
-      bag.shown = 0.0
-      local turn = (now % 1.0) * 2.0 * Math.pi
-      SystemLook.dimText.withAlpha(strength).apply()
+    if known < 1.0 and self.getting then
+      -- Waiting: three quarters of the ring.
+      local turn = ((bag.turn as float?) ?? 0.0) * 2.0 * Math.pi
+      SystemLook.dimText.withAlpha(strength * (1.0 - known)).apply()
       Graphics.arc("line", cx, cy, r, turn, turn + Math.pi * 1.5, "open")
-      el.markNeedsPaint()
-    else
-      -- Eased towards how much is done, which comes a second at a time.
-      local last = (bag.at as float?) ?? now
-      local shown = (bag.shown as float?) ?? 0.0
-      local step = Math.min(1.0, (now - last) * 4.0)
-      shown += (self.fraction - shown) * step
-      bag.shown = shown
-      bag.at = now
-      SystemLook.dimText.withAlpha(0.35 * strength).apply()
-      Graphics.circle("line", cx, cy, r)
-      if shown > 0.005 then
-        SystemLook.accent.withAlpha(strength).apply()
-        Graphics.arc("line", cx, cy, r, -Math.pi / 2.0, -Math.pi / 2.0 + shown * 2.0 * Math.pi, "open")
-      end
-      if Math.abs(self.fraction - shown) > 0.002 then
-        el.markNeedsPaint()
-      end
     end
-    if self.fraction < 0.0 then
-      bag.at = now
+    if known > 0.0 or not self.getting then
+      if not self.getting then
+        known = 1.0
+      end
+      local done = (bag.done as float?) ?? Math.max(self.fraction, 0.0)
+      bag.drawn = done
+      SystemLook.dimText.withAlpha(0.35 * strength * known).apply()
+      Graphics.circle("line", cx, cy, r)
+      if done > 0.005 then
+        SystemLook.accent.withAlpha(strength * known).apply()
+        Graphics.arc("line", cx, cy, r, -Math.pi / 2.0, -Math.pi / 2.0 + done * 2.0 * Math.pi, "open")
+      end
     end
     Graphics.setLineWidth(1.0)
   end
 end
 
 -- A wide button in an alert (Cancel, Delete): `colour` filled, lit
--- under the pointer as Get is.
+-- under the pointer as Get is, and a shade deeper pressed.
 export class WideButton extends View
   label: string
   colour: Color
@@ -186,26 +252,44 @@ export class WideButton extends View
     self.onTap = onTap
   end
 
+  local fn motions(bag: table) -> table<AnimationController>
+    return {
+      motionOn(bag, "lit", bag.hover == true, duration: Durations.hover),
+      pressMotion(bag, bag.down == true)
+    }
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if stepMotions(el, self.motions(el.data.scratch), dt) then
+      el.markNeedsPaint()
+    end
+  end
+
   fn body(context: BuildContext) -> View
-    local scratch: table = context.data().scratch
-    local lit = motionOn(scratch, "lit", scratch.hover == true, duration: 0.12)
+    local bag: table = context.data().scratch
     -- White on the accent, as a default button's words are; the look's
     -- own text on the quiet grey.
     local ink = SystemLook.text
     if self.colour == SystemLook.accent or self.colour == SystemLook.danger then
       ink = Color(1.0, 1.0, 1.0)
     end
-    local label = self.label
     local colour = self.colour
-    local shown = AnimatedBuilder(lit, fn(glow: float) -> View
-      local fill = colour.lerp(Color(1.0, 1.0, 1.0, colour.a), 0.12 * glow)
-      return Text(label).role(TextRole.Body).foregroundStyle(ink).centered().background(fill, SystemLook.corner(8.0))
-    end)
-    return GestureArea(child: shown, onTap: self.onTap, onHover: fn(over: boolean)
-      if (scratch.hover == true) != over then
-        scratch.hover = over
-        context.markNeedsBuild()
-      end
-    end).cursor("pointer").accessibility(role: AccessRole.Button, label: label)
+    local lit = self.motions(bag)
+    local ground = fn() -> Color
+      local fill = colour.lerp(Color(1.0, 1.0, 1.0, colour.a), 0.12 * lit[1]!.value)
+      return PressLight.on(fill, lit[2]!.value)
+    end
+    local words = Text(self.label).role(TextRole.Body).foregroundStyle(ink).centered()
+    return GestureArea(child: LitGround(words, ground, radius: SystemLook.corner(8.0)), onTap: self.onTap, onHover: fn(over: boolean)
+      bag.hover = over
+      stirred(context)
+    end, onPressing: fn(on: boolean)
+      bag.down = on
+      stirred(context)
+    end).accessibility(role: AccessRole.Button, label: self.label)
   end
 end

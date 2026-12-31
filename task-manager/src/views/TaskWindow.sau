@@ -17,6 +17,7 @@
 import shine
 from uikit import *
 from model import Asking, Line, Listing, Monitor, Rows, Tab, Task
+from Beat import Beat
 from Look import Look
 from Said import Said
 from Foot import Foot
@@ -60,6 +61,7 @@ export class TaskWindow extends View
   fn tick(el: Element, dt: float) -> nil
     local bag: table = el.data.scratch
     local listing = self.listing
+    Beat.start()
     TaskMenus.give(self.monitor, listing)
     if TaskMenus.changed then
       TaskMenus.changed = false
@@ -77,6 +79,7 @@ export class TaskWindow extends View
     -- is only "Loading…". The info sheet is read again with each.
     if (still or not held or not self.monitor.ready) and self.monitor.poll() then
       bag.shownAt = now
+      Beat.sample()
       if listing.asking == Asking.Info then
         listing.details = self.monitor.details(listing.about)
       end
@@ -96,6 +99,13 @@ export class TaskWindow extends View
     end
   end
 
+  -- How long the frame took so far, from its tick: what a sample's motion
+  -- costs (`Beat`).
+  fn paint(el: Element, x: float, y: float) -> nil
+    el.paintChildren(x, y)
+    Beat.drawn()
+  end
+
   -- The app is closing: the program it was asking goes with it.
   fn unmounted(el: Element) -> nil
     self.monitor.stop()
@@ -104,9 +114,8 @@ export class TaskWindow extends View
   fn body(context: BuildContext) -> View
     local monitor = self.monitor
     local listing = self.listing
-    local revision = context.state("revision", 0)
     local refresh = fn()
-      revision.set(revision.int(0) + 1)
+      context.markNeedsBuild()
     end
     if listing.width <= 0.0 then
       listing.width = Display.width()
@@ -127,7 +136,9 @@ export class TaskWindow extends View
     end
 
     local lines = Rows.of(listing, monitor)
-    local content = TaskWindow.content(monitor, listing, lines, refresh)
+    -- A tab's list and its panel fade over the last tab's, and the list
+    -- over what is said before the first sample.
+    local content = Appear(TaskWindow.content(monitor, listing, lines, refresh), id: TaskWindow.shown(monitor, listing), rise: 0.0)
     -- A press on the list's own space chooses nothing.
     local none = fn()
       if listing.chosen != 0 then
@@ -140,14 +151,22 @@ export class TaskWindow extends View
       space = GestureArea(child: content, onTap: none)
     end
 
+    -- What went wrong, opening its own room and closing it again.
+    local note: View? = nil
+    if TaskWindow.notice != "" then
+      note = TaskWindow.banner(TaskWindow.notice)
+    end
+    -- The bar is built again only for what it shows, not for a sample.
+    local picked = monitor.task(listing.chosen)
+    local bar = tostring(listing.tab) .. " " .. tostring(listing.scope) .. " " .. listing.width
+      .. " " .. tostring(picked != nil) .. " " .. tostring(picked != nil and monitor.mayEnd(picked!))
+      .. " " .. listing.query
     local window = VStack(alignment: StackAlignment.Fill) do
-      TaskBar(monitor, listing, refresh)
+      Memo(bar, TaskBar(monitor, listing, refresh))
       space.expanded()
-      if TaskWindow.notice != "" then
-        TaskWindow.banner(TaskWindow.notice)
-      end
+      Presence(note, fade: true, grows: true, key: "notice")
       if monitor.ready then
-        TaskWindow.foot(monitor, listing, lines)
+        Appear(TaskWindow.foot(monitor, listing, lines), id: tostring(listing.tab), rise: 0.0)
       end
     end
 
@@ -176,6 +195,17 @@ export class TaskWindow extends View
     local all = ZStack(children: layers)
     local listening = KeyboardListener(onKeyDown: keys, child: all)
     return Theme(data: Look.theme(), child: listening)
+  end
+
+  -- Which of the things that can be there the list's place shows.
+  static fn shown(monitor: Monitor, listing: Listing) -> string
+    if not monitor.available then
+      return "unavailable"
+    end
+    if not monitor.ready then
+      return "loading"
+    end
+    return tostring(listing.tab)
   end
 
   -- The list, or why there is nothing to show.
@@ -217,10 +247,10 @@ export class TaskWindow extends View
     end
     local figures = Foot.column({
       Foot.stat("Services", tostring(count)),
-      Foot.stat("% CPU", Said.percent(busy / (Math.max(monitor.cores, 1) as float))),
+      Foot.figure("% CPU", busy / (Math.max(monitor.cores, 1) as float), Said.percent),
       Foot.stat("Memory", Said.memory(held), Look.memory),
     })
-    local graph = Graph({monitor.userBefore, monitor.systemBefore}, {Look.user, Look.system}, Monitor.kept)
+    local graph = Graph({monitor.userBefore, monitor.systemBefore}, {Look.user, Look.system}, Monitor.kept, taken: monitor.taken)
     return Foot.panel({figures, Foot.graph("CPU LOAD", graph)})
   end
 
@@ -276,6 +306,9 @@ export class TaskWindow extends View
       end, enabled: own))
       Table.insert(items, MenuItem("Force Quit", fn()
         listing.notice = monitor.quit(pid, true)
+        if listing.notice == "" then
+          listing.leave(pid)
+        end
         refresh()
       end, enabled: own, destructive: true))
       return items

@@ -3,6 +3,7 @@
 
 from uikit import *
 from "wmapi" import AppJob, InstalledApp, SystemLook
+from Arriving import Arriving, Flight, Turning
 from Catalog import CatalogApp
 from GetButton import GetButton, WideButton
 from Pictures import Pictures
@@ -11,22 +12,30 @@ from Style import Style
 
 export class Parts
   -- An app's icon: its picture once fetched, its first letter on a
-  -- colour of its own until then.
-  static fn icon(app: CatalogApp, size: float) -> View
+  -- colour of its own until then. `spot`, where it is one that goes to
+  -- the app's page and back (`Flight`).
+  static fn icon(app: CatalogApp, size: float, spot: string = "") -> View
     local path = Pictures.path(app.icon)
     -- A picture that doesn't load (not whole yet, or broken): the tile,
     -- never a blank.
-    if path != nil and Images.has(path!) then
-      return Image(path: path!, width: size, height: size, fit: ContentMode.Contain).accessibilityHidden()
+    local there = path != nil and Images.has(path!)
+    local shown: View? = nil
+    if there then
+      shown = Image(path: path!, width: size, height: size, fit: ContentMode.Contain)
+    else
+      shown = Parts.tile(app.name, size)
     end
-    return Parts.tile(app.name, size)
+    return Arriving(shown!, there, Parts.colour(app.name), size * 0.23, Parts.letter(app.name), spot).accessibilityHidden()
   end
 
   -- An app's tile with no picture: its first letter on a colour of its
   -- own.
+  static fn letter(name: string) -> string
+    return String.upper(String.sub(name, 1, 1))
+  end
+
   static fn tile(name: string, size: float) -> View
-    local letter = String.upper(String.sub(name, 1, 1))
-    local text = Text(letter).font(size * 0.45).foregroundStyle(Color(1.0, 1.0, 1.0))
+    local text = Text(Parts.letter(name)).font(size * 0.45).foregroundStyle(Color(1.0, 1.0, 1.0))
     return text.centered().frame(width: size, height: size).background(Parts.colour(name), size * 0.23).accessibilityHidden()
   end
 
@@ -92,9 +101,14 @@ export class Parts
   end
 
   -- An app in a list: its icon, name and what it is, and Get; pressed,
-  -- its page opens.
-  static fn appRow(store: Store, app: CatalogApp) -> View
+  -- its page opens. `where` says which list, as one app can be in several.
+  --
+  -- The key is on the row itself, outside everything: in a `LazyGrid` a
+  -- row built again keeps what it had, its button on its way from Get to
+  -- the ring, only by that.
+  static fn appRow(store: Store, app: CatalogApp, where: string = "list") -> View
     local id = app.id
+    local spot = where .. " " .. id
     local words = VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
       HStack(alignment: StackAlignment.Center, spacing: 4.0, sizing: StackSize.Fit) do
         Text(app.name).role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(1)
@@ -104,26 +118,33 @@ export class Parts
       end
       Parts.under(store, app)
     end
-    local opens = GestureArea(child: words, onTap: fn()
-      store.show(id)
-    end).cursor("pointer").accessibility(role: AccessRole.Button, label: app.name, value: Parts.underWords(store, app))
-    local row = HStack(alignment: StackAlignment.Center, spacing: 12.0, key: id) do
-      GestureArea(child: Parts.icon(app, Style.icon), onTap: fn()
-        store.show(id)
-      end)
+    -- Its icon and its words are pressed as one, beside its button.
+    local face = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
+      Parts.icon(app, Style.icon, spot)
+      words.expanded()
+    end
+    local opens = Pressable.row(face, onTap: fn()
+      store.show(id, spot)
+    end, radius: Style.radius).accessibility(role: AccessRole.Button, label: app.name, value: Parts.underWords(store, app))
+    local row = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
       opens.expanded()
       Parts.control(store, app)
     end
-    return row.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 6.0)).frame(height: Style.rowHeight)
+    local shown = row.padding(insets: EdgeInsets.symmetric(horizontal: 4.0, vertical: 6.0)).frame(height: Style.rowHeight)
+    shown.key = id
+    return shown
   end
 
   -- What an app is, under its name; while it is got, how that goes.
   static fn under(store: Store, app: CatalogApp) -> View
     local colour = SystemLook.dimText
-    if store.jobFor(app) != nil then
+    local phase = ""
+    local job = store.jobFor(app)
+    if job != nil then
       colour = SystemLook.accent
+      phase = job!.phase
     end
-    return Text(Parts.underWords(store, app)).role(TextRole.Subheadline).foregroundStyle(colour).lineLimit(1)
+    return Turning(Text(Parts.underWords(store, app)).role(TextRole.Subheadline).foregroundStyle(colour).lineLimit(1), phase)
   end
 
   static fn underWords(store: Store, app: CatalogApp) -> string
@@ -153,8 +174,7 @@ export class Parts
         .accessibility(role: AccessRole.Heading, label: words, level: 2)
         .expanded()
       if seeAll != nil then
-        GestureArea(child: Text("See All").role(TextRole.Body).foregroundStyle(SystemLook.accent), onTap: seeAll!)
-          .cursor("pointer")
+        Pressable(Text("See All").role(TextRole.Body).foregroundStyle(SystemLook.accent), onTap: seeAll!)
           .accessibility(role: AccessRole.Button, label: "See All " .. words)
       end
     end

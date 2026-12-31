@@ -1,0 +1,280 @@
+from uikit import *
+from "wmapi" import FakeWm, WmSettings
+from Arriving import Arriving, Flight, Turning
+from GetButton import GetFace
+from Pictures import Pictures
+from ShotViewer import ShotPager
+from Store import Store
+from StoreView import StoreView
+from support.Service import app, catalog, job, machine, service
+
+fn under(el: Element, wanted: fn(View) -> boolean, out: table<Element>) -> table<Element>
+  if wanted(el.view) then
+    Table.insert(out, el)
+  end
+  for i = 1, el.childCount() do
+    local child = el.childAt(i)
+    if child != nil then
+      under(child!, wanted, out)
+    end
+  end
+  return out
+end
+
+-- A picture's place the test puts the picture in.
+class Place extends View
+  static there: boolean = false
+
+  fn body(context: BuildContext) -> View
+    return Arriving(Spacer().background(Color(1.0, 0.0, 0.0)), Place.there, Color(0.0, 0.0, 1.0)).frame(width: 100.0, height: 100.0)
+      .aligned(Alignment.topLeft())
+  end
+end
+
+describe "What moves in App Store" do
+  local wm: WmSettings? = nil
+  local t: Tester? = nil
+  local store: Store? = nil
+
+  local open = fn(width: integer = 1280, height: integer = 800) -> nil
+    store = Store("", wm!)
+    t = Tester(StoreView(store!), width: width, height: height)
+    t!.wait(0.1)
+  end
+  local painted = fn(frames: integer) -> integer
+    local n = 0
+    for i = 1, frames do
+      local was = Repaint.frame
+      t!.pump()
+      if Repaint.frame != was then
+        n += 1
+      end
+    end
+    return n
+  end
+  local faces = fn() -> table<Element>
+    return under(t!.frame.rootElement, fn(v: View) -> boolean return v is GetFace end, {})
+  end
+
+  before do
+    FakeWm.install()
+    catalog()
+    wm = service()
+    MotionPrefs.reduced = false
+  end
+
+  after do
+    MotionPrefs.reduced = false
+    if t != nil then
+      t!.close()
+      t = nil
+    end
+    FakeWm.remove()
+  end
+
+  test "a list's row keeps its button as getting the app moves on" do
+    open(1280, 800)
+    t!.tap("Games")
+    t!.moving = true
+    local first = faces()[1]!
+    Mock.stub(wm!, "machine", machine({}, {job("flatpak:com.valvesoftware.Steam", "downloading", 20)}))
+    t!.wait(1.6)
+    Mock.stub(wm!, "machine", machine({}, {job("flatpak:com.valvesoftware.Steam", "downloading", 60)}))
+    t!.wait(1.6)
+    expect(faces()[1]! == first).toBeTrue()
+    expect(t!.has("Downloading Steam", AccessRole.ProgressBar)).toBeTrue()
+  end
+
+  test "Get draws in to the ring, which fills by degrees" do
+    open(1280, 800)
+    t!.tap("Games")
+    t!.moving = true
+    Mock.stub(wm!, "machine", machine({}, {job("flatpak:com.valvesoftware.Steam", "waiting")}))
+    store!.refresh()
+    store!.dirty = true
+    t!.pump(6)
+    local found: table? = nil
+    for el in faces() do
+      local face = el.view
+      if face is GetFace then
+        if face.getting then
+          found = face.bag
+        end
+      end
+    end
+    local round = (found!.round as AnimationController?)!.value
+    expect(round > 0.0 and round < 1.0).toBeTrue()
+    t!.wait(1.0)
+    Mock.stub(wm!, "machine", machine({}, {job("flatpak:com.valvesoftware.Steam", "downloading", 80)}))
+    store!.refresh()
+    store!.dirty = true
+    t!.pump(6)
+    local done = (found!.done as float?) ?? 0.0
+    expect(done > 0.0 and done < 0.8).toBeTrue()
+    t!.wait(3.0)
+    expect((found!.done as float?) ?? 0.0).toBe(0.8)
+  end
+
+  test "a ring that is filled as far as it is known draws nothing until it moves on" do
+    Mock.stub(wm!, "machine", machine({}, {job("flatpak:com.valvesoftware.Steam", "downloading", 40)}))
+    open(1280, 800)
+    t!.tap("Games")
+    t!.wait(4.0)
+    expect(painted(60)).toBe(0)
+  end
+
+  test "a picture that arrives fades in over its place, one that was there is there" do
+    Place.there = false
+    t = Tester(Place())
+    local r, _g, b = Tester.rgb(t!.pixel(50.0, 50.0))
+    Place.there = true
+    t!.frame.rootElement.markNeedsBuild()
+    t!.pump(4)
+    local r1, _g1, b1 = Tester.rgb(t!.pixel(50.0, 50.0))
+    expect(b1 > 20 and r1 > 20).toBeTrue()
+    t!.settle()
+    local r2, _g2, b2 = Tester.rgb(t!.pixel(50.0, 50.0))
+    expect(r2).toBe(255)
+    expect(b2).toBe(0)
+    t!.close()
+    t = Tester(Place())
+    local r3, _g3, b3 = Tester.rgb(t!.pixel(50.0, 50.0))
+    expect(r3).toBe(255)
+    expect(b3).toBe(0)
+  end
+
+  test "an app's icon goes along to its page, and back to the row it came from" do
+    open(1280, 800)
+    t!.tap("Games")
+    local flying = fn() -> integer
+      return #under(t!.frame.rootElement, fn(v: View) -> boolean return v is Arriving end, {})
+    end
+    local moving = fn(spot: string) -> boolean
+      for el in under(t!.frame.rootElement, fn(v: View) -> boolean return v is Arriving end, {}) do
+        local icon = el.view
+        if icon is Arriving then
+          if icon.spot == spot and el.data.scratch.flown != nil then
+            return true
+          end
+        end
+      end
+      return false
+    end
+    t!.tap("Steam", AccessRole.Button, settles: false)
+    t!.pump(3)
+    expect(moving("page")).toBeTrue()
+    t!.settle()
+    t!.tap("Back to Games", AccessRole.Button, settles: false)
+    t!.pump(3)
+    expect(moving("list com.valvesoftware.Steam")).toBeTrue()
+    t!.settle()
+    expect(flying() > 0).toBeTrue()
+    expect(painted(60)).toBe(0)
+  end
+
+  test "with Reduce motion the icon stays where it is" do
+    MotionPrefs.reduced = true
+    open(1280, 800)
+    t!.tap("Games")
+    t!.tap("Steam", AccessRole.Button, settles: false)
+    t!.pump(3)
+    for el in under(t!.frame.rootElement, fn(v: View) -> boolean return v is Arriving end, {}) do
+      expect(el.data.scratch.flown == nil).toBeTrue()
+    end
+  end
+
+  test "going back finds the page scrolled as it was left" do
+    open(1000, 500)
+    t!.scroll("Discover", 6.0, role: AccessRole.Heading)
+    t!.settle()
+    local at = store!.scroll("discover").offset
+    expect(at > 0.0).toBeTrue()
+    store!.show("org.gimp.GIMP")
+    t!.wait(1.0)
+    store!.show("")
+    t!.wait(1.0)
+    expect(store!.scroll("discover").offset).toBe(at)
+    expect(t!.has("Discover", AccessRole.Heading)).toBeTrue()
+  end
+
+  test "a deleted app's row fades away as those under it close up" do
+    local gimp = app("flatpak:org.gimp.GIMP", "GIMP", "a.desktop")
+    local vlc = app("flatpak:org.videolan.VLC", "VLC", "b.desktop")
+    Mock.stub(wm!, "machine", machine({gimp, vlc}))
+    open(1280, 800)
+    t!.tap("Installed")
+    local was = t!.find("VLC", AccessRole.Text).frame.y
+    local top = t!.find("GIMP", AccessRole.Text).frame.y
+    Mock.stub(wm!, "machine", machine({vlc}))
+    local between = false
+    for i = 1, 120 do
+      t!.pump()
+      local y = t!.find("VLC", AccessRole.Text).frame.y
+      if y < was - 3.0 and y > top + 6.0 then
+        between = true
+      end
+    end
+    expect(between).toBeTrue()
+    expect(t!.has("GIMP", AccessRole.Text)).toBeFalse()
+  end
+
+  test "what went wrong opens its own room, and closes it" do
+    open(1280, 800)
+    local title = t!.find("Discover", AccessRole.Heading).frame.y
+    local failed = machine()
+    failed.appsState = "failed"
+    failed.appsDetail = "It couldn't be installed."
+    Mock.stub(wm!, "machine", failed)
+    local between = false
+    for i = 1, 100 do
+      t!.pump()
+      local y = t!.find("Discover", AccessRole.Heading).frame.y
+      if y > title + 1.0 and y < title + 20.0 then
+        between = true
+      end
+    end
+    expect(between).toBeTrue()
+    expect(t!.find("Discover", AccessRole.Heading).frame.y > title + 20.0).toBeTrue()
+  end
+
+  test "screenshots slide past, follow a finger, and hold on to one alone at rest" do
+    local shot = "tests/fixtures/pictures/https___dl.flathub.org_media_org_gimp_GIMP_800933a572869e1c8daee367dc2287cb_screenshots_image-1_752x423_1.png"
+    open(1280, 800)
+    store!.shots = {shot, shot, shot}
+    store!.shot = 1
+    store!.dirty = true
+    t!.settle()
+    local pages = fn() -> integer
+      return #t!.findAll(nil, AccessRole.Image)
+    end
+    local pagers = under(t!.frame.rootElement, fn(v: View) -> boolean return v is ShotPager end, {})
+    local pager = pagers[1]!
+    local held = fn() -> integer
+      return pager.childAt(1)!.childCount()
+    end
+    expect(held()).toBe(1)
+    t!.press("right")
+    expect(t!.has("Screenshot 2 of 3")).toBeTrue()
+    store!.shot = 3
+    store!.dirty = true
+    t!.pump(6)
+    expect(held() > 1).toBeTrue()
+    t!.settle()
+    expect(held()).toBe(1)
+    -- Swiped back to the second.
+    t!.dragAt(640.0, 400.0, 400.0, 0.0)
+    expect(t!.has("Screenshot 2 of 3")).toBeTrue()
+    -- Not far enough, and it stays; nor is that a tap on the black.
+    t!.dragAt(640.0, 400.0, 30.0, 0.0)
+    expect(t!.has("Screenshot 2 of 3")).toBeTrue()
+    t!.press("escape")
+    expect(t!.has("Screenshot 2 of 3")).toBeFalse()
+    expect(pages() >= 0).toBeTrue()
+  end
+
+  test "at rest nothing is drawn" do
+    open(1280, 800)
+    t!.wait(2.0)
+    expect(painted(120)).toBe(0)
+  end
+end

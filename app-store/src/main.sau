@@ -12,6 +12,7 @@ and remove, as root, with pkg.
 
 from StoreApp import StoreApp
 from Style import Style
+from uikit import AppLoop
 from "wmapi" import SystemLook, WmApp
 
 class Main
@@ -20,6 +21,9 @@ class Main
     SystemLook.listen(fn()
       Style.follow()
     end)
+    -- Each frame paints only what changed in it (uikit's
+    -- `AppLoop.partial`): a ring filling, not the page round it.
+    AppLoop.partial = true
     -- The smallest its window is laid out at as it should be.
     WmApp.minimumSize(480.0, 360.0)
     StoreApp().run()

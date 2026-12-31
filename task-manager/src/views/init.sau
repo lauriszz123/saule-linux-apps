@@ -2,6 +2,8 @@
 
 export from Look import *
 export from Said import *
+export from Beat import *
+export from Slides import *
 export from Graph import *
 export from Foot import *
 export from Columns import *

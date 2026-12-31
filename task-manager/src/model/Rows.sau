@@ -33,6 +33,11 @@ export class Line
     end
     return task!.pid
   end
+
+  -- What the row goes by, whatever its place in the list.
+  fn id() -> string
+    return "pid:" .. self.pid() .. ":" .. self.heading
+  end
 end
 
 export class Rows

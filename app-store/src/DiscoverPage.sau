@@ -8,6 +8,7 @@
 
 from uikit import *
 from "wmapi" import SystemLook
+from Arriving import Arriving
 from Catalog import Catalog, CatalogApp
 from Parts import Parts
 from Pictures import Pictures
@@ -27,7 +28,7 @@ export class DiscoverPage
     local missing = DiscoverPage.missing(store)
     if missing != nil then
       Table.insert(items, missing!)
-      return DiscoverPage.column(items)
+      return DiscoverPage.column(store, items)
     end
     local columns = DiscoverPage.columns(width)
     local featured = catalog.list("trending", 2)
@@ -63,7 +64,7 @@ export class DiscoverPage
         end))
       end
     end
-    return DiscoverPage.column(items)
+    return DiscoverPage.column(store, items)
   end
 
   -- The narrowest an app's row is, with room for its name, what it is
@@ -79,9 +80,23 @@ export class DiscoverPage
     return Math.clamp(fit, 1, 3)
   end
 
-  static fn column(items: table<View>) -> View
+  static fn column(store: Store, items: table<View>) -> View
     local column = VStack(alignment: StackAlignment.Fill, spacing: 24.0, children: items)
-    return ScrollView(child: column.padding(insets: EdgeInsets.only(left: Style.padding, right: Style.padding, top: Style.padding, bottom: 28.0)))
+    return ScrollView(child: column.padding(insets: EdgeInsets.only(left: Style.padding, right: Style.padding, top: Style.padding, bottom: 28.0)), controller: store.scroll("discover"))
+  end
+
+  -- Which of the reasons below holds, "" where there are apps: another is
+  -- another page, which fades in as the last goes.
+  static fn state(store: Store) -> string
+    local catalog = store.catalog
+    if catalog.unavailable() then
+      return "unavailable"
+    elseif #catalog.apps > 0 then
+      return ""
+    elseif catalog.failure() != "" then
+      return "failed"
+    end
+    return "state " .. catalog.state
   end
 
   -- Why there are no apps to show, if there aren't.
@@ -130,7 +145,7 @@ export class DiscoverPage
   static fn shelfOf(store: Store, heading: string, apps: table<CatalogApp>, columns: integer, seeAll: Action) -> View
     local rows: table<View> = {}
     for app in apps do
-      Table.insert(rows, Parts.appRow(store, app))
+      Table.insert(rows, Parts.appRow(store, app, heading))
     end
     return VStack(alignment: StackAlignment.Fill, spacing: 8.0) do
       Parts.heading(heading, seeAll)
@@ -147,14 +162,17 @@ export class DiscoverPage
     if #page.screenshots > 0 then
       path = Pictures.path(page.screenshots[1]!)
     end
-    local picture: View? = nil
+    local ground = Parts.colour(app.name).withAlpha(0.35)
+    local shown: View? = nil
     if path != nil then
-      picture = Clip(Image(path: path!, height: 190.0, fit: ContentMode.Cover).frame(height: 190.0))
+      shown = Image(path: path!, height: 190.0, fit: ContentMode.Cover)
     else
-      picture = Spacer().frame(height: 190.0).background(Parts.colour(app.name).withAlpha(0.35))
+      shown = Spacer().background(ground)
     end
+    local picture = Clip(Arriving(shown!, path != nil, ground).frame(height: 190.0))
+    local spot = "card " .. id
     local words = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
-      Parts.icon(app, Style.icon)
+      Parts.icon(app, Style.icon, spot)
       VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
         Text(app.name).role(TextRole.Headline).foregroundStyle(SystemLook.text).lineLimit(1)
         Text(app.summary).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(1)
@@ -162,11 +180,11 @@ export class DiscoverPage
       Parts.control(store, app)
     end
     local card = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
-      show(picture!)
+      show(picture)
       words.padding(12.0)
     end
-    return GestureArea(child: Clip(card.background(SystemLook.card, Style.radius)), onTap: fn()
-      store.show(id)
-    end).cursor("pointer").accessibility(role: AccessRole.Button, label: "Featured: " .. app.name, value: app.summary)
+    return Pressable(Clip(card.background(SystemLook.card, Style.radius)), onTap: fn()
+      store.show(id, spot)
+    end, radius: Style.radius).accessibility(role: AccessRole.Button, label: "Featured: " .. app.name, value: app.summary)
   end
 end

@@ -17,6 +17,9 @@ export class FileSheet
       name = facts.name
     end
     local state = store.machine.appsState
+    -- Which of its steps it shows: each fades over the last.
+    local step = "asking"
+    local fraction = -1.0
     local title = "Install “" .. name .. "”?"
     local said = "The app will be added to the home screen and Spotlight."
     local asking = not store.fileAsked
@@ -34,15 +37,22 @@ export class FileSheet
         title = "Installing “" .. name .. "”"
         said = Parts.progressWords(store, "file:" .. store.file)
         buttons = {}
+        step = "working"
+        local job = store.job("file:" .. store.file)
+        if job != nil then
+          fraction = Parts.fraction(job!)
+        end
       elseif state == "failed" then
         title = "“" .. name .. "” couldn't be installed"
         said = store.machine.appsDetail
+        step = "failed"
         buttons = {Parts.wideButton("Done", SystemLook.buttonOn, fn()
           store.file = ""
           store.dirty = true
         end)}
       else
         title = "“" .. name .. "” is installed"
+        step = "done"
         said = "Open it here, from the home screen, or with Spotlight."
         local newest: InstalledApp? = store.machine.installedApps[#store.machine.installedApps]
         buttons = {Parts.wideButton("Done", SystemLook.buttonOn, fn()
@@ -59,7 +69,6 @@ export class FileSheet
         end
       end
     end
-    local row = HStack(alignment: StackAlignment.Fill, spacing: 10.0, children: buttons)
     local items: table<View> = {
       Parts.tile(name, 72.0),
       Text(title).role(TextRole.Title2).foregroundStyle(SystemLook.text).multilineTextAlignment(TextAlign.Center).lineLimit(2)
@@ -95,9 +104,19 @@ export class FileSheet
       ).accessibilityLabel("Password"))
     end
     Table.insert(items, Spacer().frame(height: 6.0))
-    Table.insert(items, row.frame(width: 300.0, height: 36.0))
+    if step == "working" then
+      -- How far it is, where the buttons were.
+      local value: float? = nil
+      if fraction >= 0.0 then
+        value = fraction
+      end
+      Table.insert(items, ProgressView(value, key: "progress").frame(width: 300.0).centered().frame(height: 36.0))
+    else
+      local row = HStack(alignment: StackAlignment.Fill, spacing: 10.0, children: buttons)
+      Table.insert(items, row.frame(width: 300.0, height: 36.0))
+    end
     local column = VStack(alignment: StackAlignment.Center, spacing: 10.0, sizing: StackSize.Fit, children: items)
-    return ScrollView(child: column.padding(24.0).centered())
+    return Appear(ScrollView(child: column.padding(24.0).centered()), id: step)
   end
 
   -- The package's details, then the warning a downloaded app has.

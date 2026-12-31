@@ -33,6 +33,16 @@ export class ListPage
     return catalog.inCategory(tab)
   end
 
+  -- What the page shows, by name: the apps, why there are none, or that
+  -- a search found none.
+  static fn state(tab: string, store: Store) -> string
+    local missing = DiscoverPage.state(store)
+    if missing == "" and #ListPage.apps(tab, store) == 0 then
+      return "none"
+    end
+    return missing
+  end
+
   static fn page(store: Store, tab: string, width: float) -> View
     local title = ListPage.title(tab, store)
     local head: table<View> = {}
@@ -66,6 +76,7 @@ export class ListPage
       end,
       spacing: gap,
       padding: EdgeInsets.only(left: Style.padding, right: Style.padding, bottom: 20.0),
+      controller: store.scroll(tab),
       key: "list " .. tab
     )
     local count = tostring(#apps) .. " apps"

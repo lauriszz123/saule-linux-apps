@@ -1,41 +1,69 @@
 -- A screenshot shown over the whole window, as a Mac's App Store shows
 -- one clicked: on black, as large as it fits, with the others a press of
--- an arrow (or a tap at either side) away. Escape, the close button or a
--- tap on the black puts it away.
+-- an arrow (or a tap at either side) away, or a finger's swipe, which they
+-- slide along with. Escape, the close button or a tap on the black puts
+-- it away.
 
+from shine import Graphics
 from uikit import *
 from "wmapi" import SystemLook
-from Store import Store
 
-export class ShotViewer
-  static fn view(store: Store) -> View
-    local count = #store.shots
-    local at = store.shot
-    local path = store.shots[at] ?? ""
-    local close = fn()
-      store.shots = {}
-      store.dirty = true
-    end
+export class ShotViewer extends View
+  files: table<string>
+  at: integer
+  onTurn: ValueChanged<integer>
+  onClose: Action
+
+  fn init(files: table<string>, at: integer, onTurn: ValueChanged<integer>, onClose: Action, key: string? = nil)
+    self.super(key)
+    self.files = files
+    self.at = at
+    self.onTurn = onTurn
+    self.onClose = onClose
+  end
+
+  fn body(context: BuildContext) -> View
+    local bag: table = context.data().scratch
+    local count = #self.files
+    local at = self.at
+    local close = self.onClose
+    local turn = self.onTurn
     local go = fn(step: integer)
       local next = at + step
       if next >= 1 and next <= count then
-        store.shot = next
-        store.dirty = true
+        turn(next)
       end
     end
-    local black = GestureArea(child: Spacer().background(Color(0.0, 0.0, 0.0, 0.92)), onTap: close)
-    local picture = Image(path: path, fit: ContentMode.Contain)
-      .accessibility(role: AccessRole.Image, label: "Screenshot " .. tostring(at) .. " of " .. tostring(count))
+    local black = GestureArea(child: Spacer().background(Color(0.0, 0.0, 0.0, 0.92)), onTap: fn()
+      -- Swiped, it was not a tap.
+      if bag.swiped != true then
+        close()
+      end
+    end, onTapDown: fn()
+      bag.landed = nil
+      bag.swiped = false
+    end, onDragTo: fn(x: float, y: float)
+      local landed = (bag.landed as float?) ?? x
+      bag.landed = landed
+      if Math.abs(x - landed) > 8.0 then
+        bag.swiped = true
+      end
+      if bag.swiped == true and count > 1 then
+        ShotPager.pull(bag, x - landed)
+      end
+    end, onTapUp: fn()
+      go(ShotPager.letGo(bag))
+    end)
     local layers: table<View> = {
       Positioned(child: black, left: 0.0, top: 0.0, right: 0.0, bottom: 0.0),
-      Positioned(child: picture, left: 64.0, top: 56.0, right: 64.0, bottom: 56.0),
+      Positioned(child: ShotPager(self.files, at, bag), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0),
       Positioned(child: ShotViewer.round(Icons.close, "Close", close), left: 16.0, top: 14.0),
     }
     if at > 1 then
-      Table.insert(layers, Positioned(child: Center(child: ShotViewer.round(Icons.chevronLeft, "Previous Screenshot", fn() go(-1) end)).frame(width: Touch.pick(36.0, 44.0)), left: 12.0, top: 0.0, bottom: 0.0))
+      Table.insert(layers, Positioned(child: Center(child: ShotViewer.round(Icons.chevronLeft, "Previous Screenshot", fn() go(-1) end)).frame(width: Touch.pick(36.0, 44.0)), left: 12.0, top: 0.0, bottom: 0.0, key: "back"))
     end
     if at < count then
-      Table.insert(layers, Positioned(child: Center(child: ShotViewer.round(Icons.chevronRight, "Next Screenshot", fn() go(1) end)).frame(width: Touch.pick(36.0, 44.0)), right: 12.0, top: 0.0, bottom: 0.0))
+      Table.insert(layers, Positioned(child: Center(child: ShotViewer.round(Icons.chevronRight, "Next Screenshot", fn() go(1) end)).frame(width: Touch.pick(36.0, 44.0)), right: 12.0, top: 0.0, bottom: 0.0, key: "on"))
     end
     -- Modal, as an alert is: Escape is its, not the page's under it.
     return Focus(child: ZStack(alignment: Alignment.center(), children: layers), global: true, tabStop: false, modal: true, onKeyDown: fn(event: KeyEvent) -> boolean
@@ -59,9 +87,195 @@ export class ShotViewer
   -- A round button on the black: close, or the way to another.
   static fn round(glyph: integer, label: string, onTap: Action) -> View
     local size = Touch.pick(36.0, 44.0)
-    return GestureArea(child: Icon(glyph, size: 22.0, color: Color(1.0, 1.0, 1.0)).centered()
-      .frame(width: size, height: size).background(Color(1.0, 1.0, 1.0, 0.16), size / 2.0), onTap: onTap)
-      .cursor("pointer")
+    return Pressable(Icon(glyph, size: 22.0, color: Color(1.0, 1.0, 1.0)).centered()
+      .frame(width: size, height: size).background(Color(1.0, 1.0, 1.0, 0.16), size / 2.0), onTap: onTap, radius: size / 2.0)
       .accessibility(role: AccessRole.Button, label: label)
+  end
+end
+
+-- The screenshots side by side, a window's width apart, the one shown in
+-- the middle: another slides in as it slides out. Those either side are
+-- there only while something moves, a large picture taking the memory it
+-- does. With Reduce motion the next fades in where it is.
+export class ShotPager extends View
+  files: table<string>
+  at: integer
+  bag: table
+
+  fn init(files: table<string>, at: integer, bag: table, key: string? = nil)
+    self.super(key)
+    self.files = files
+    self.at = at
+    self.bag = bag
+  end
+
+  -- The finger is `dx` points from where it landed.
+  static fn pull(bag: table, dx: float) -> nil
+    bag.pull = dx
+    ShotPager.stir(bag)
+  end
+
+  -- Let go: the way it is to go on, -1, 0 or 1.
+  static fn letGo(bag: table) -> integer
+    local far = (bag.pull as float?) ?? 0.0
+    if bag.swiped != true or far == 0.0 then
+      bag.pull = nil
+      return 0
+    end
+    local width = Math.max((bag.width as float?) ?? 1.0, 1.0)
+    local place = bag.place as Spring?
+    if place != nil and not MotionPrefs.reduced then
+      place!.at -= ShotPager.held(bag) / width
+    end
+    bag.pull = nil
+    ShotPager.stir(bag)
+    if Math.abs(far) < Math.min(width / 6.0, 90.0) then
+      return 0
+    elseif far < 0.0 then
+      return 1
+    end
+    return -1
+  end
+
+  static local fn stir(bag: table) -> nil
+    local el = bag.pager as Element?
+    if el != nil then
+      el!.wake()
+      el!.markNeedsPaint()
+    end
+  end
+
+  -- How far they are drawn along with the finger: a third as far past the
+  -- first or the last.
+  static fn held(bag: table) -> float
+    local far = (bag.pull as float?) ?? 0.0
+    if (far > 0.0 and bag.first == true) or (far < 0.0 and bag.last == true) then
+      return far / 3.0
+    end
+    return far
+  end
+
+  fn place() -> Spring
+    local bag = self.bag
+    local place = bag.place as Spring?
+    if place == nil then
+      place = Spring(self.at as float, NavigationStack.response)
+      bag.place = place!
+    end
+    if place!.target != (self.at as float) then
+      place!.target = self.at as float
+      place!.begin()
+      if MotionPrefs.reduced then
+        place!.snap(self.at as float)
+        local fade = motionIn(bag, "fade", MotionPrefs.crossFade, Easings.fade, 1.0)
+        fade.value = 0.0
+        fade.forward()
+      end
+    end
+    return place!
+  end
+
+  -- Whether those either side can be seen now.
+  local fn between() -> boolean
+    return self.bag.pull != nil or not self.place().resting()
+  end
+
+  fn body(context: BuildContext) -> View
+    local bag = self.bag
+    local count = #self.files
+    bag.first = self.at == 1
+    bag.last = self.at == count
+    local between = self.between()
+    bag.between = between
+    local inset = EdgeInsets.symmetric(horizontal: 64.0, vertical: 56.0)
+    local shots: table<View> = {}
+    local place = self.place()
+    for i = 1, count do
+      local near = Math.abs(i - self.at) <= 1 or Math.abs((i as float) - place.at) < 1.0
+      if i == self.at or (between and near) then
+        local picture = Image(path: self.files[i]!, fit: ContentMode.Contain)
+        local said = picture.accessibility(role: AccessRole.Image, label: "Screenshot " .. tostring(i) .. " of " .. tostring(count))
+        if i != self.at then
+          said = picture.accessibilityHidden()
+        end
+        local shot = ShotAt(said.padding(insets: inset), bag, i)
+        Table.insert(shots, shot)
+      end
+    end
+    return ZStack(alignment: Alignment.center(), children: shots)
+  end
+
+  fn mounting(el: Element) -> nil
+    self.bag.pager = el
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag = self.bag
+    bag.pager = el
+    bag.width = el.size.width
+    local place = self.place()
+    local moved = place.step(dt, 0.5 / Math.max(el.size.width, 1.0))
+    local fade = motionIn(bag, "fade", MotionPrefs.crossFade, Easings.fade, 1.0)
+    if fade.step(dt) then
+      moved = true
+    end
+    if self.between() != (bag.between == true) then
+      el.markNeedsBuild()
+    end
+    if moved then
+      Repaint.moving()
+      el.markNeedsPaint()
+    elseif bag.pull == nil and not fade.isRunning() then
+      el.rest()
+    end
+  end
+end
+
+-- One of them, drawn where it has got to.
+class ShotAt extends SingleChildView
+  bag: table
+  which: integer
+
+  fn init(child: View, bag: table, which: integer)
+    self.super(child, "shot " .. tostring(which))
+    self.bag = bag
+    self.which = which
+  end
+
+  -- All of the room, which the picture fits in.
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = constraints.biggest()
+    local child = el.childAt(1)
+    if child != nil then
+      child!.layout(Constraints.tight(size))
+    end
+    return size
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local bag = self.bag
+    local place = bag.place as Spring?
+    local along = 0.0
+    if place != nil then
+      along = (self.which as float) - place!.at
+    end
+    local pull = ShotPager.held(bag)
+    if MotionPrefs.reduced then
+      pull = 0.0
+    end
+    local dx = Motion.whole(along * el.size.width + pull, Display.scale())
+    if Math.abs(dx) >= el.size.width then
+      return
+    end
+    el.shiftX = dx
+    local fade = motionIn(bag, "fade", MotionPrefs.crossFade, Easings.fade, 1.0).value
+    local was = Graphics.getOpacity()
+    Graphics.setOpacity(was * fade)
+    el.paintChildren(x + dx, y)
+    Graphics.setOpacity(was)
   end
 end

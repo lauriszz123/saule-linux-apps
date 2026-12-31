@@ -14,11 +14,11 @@ export class DiskFoot
   static fn disk(m: Monitor, width: float) -> View
     local b = m.machine
     local figures = Foot.column({
-      Foot.stat("Read", Said.rate(b.reading()), Look.incoming),
-      Foot.stat("Written", Said.rate(b.writing()), Look.outgoing),
+      Foot.figure("Read", b.reading() as float, DiskFoot.rate, Look.incoming),
+      Foot.figure("Written", b.writing() as float, DiskFoot.rate, Look.outgoing),
       Foot.stat("Disks", tostring(#b.disks)),
     })
-    local graph = Graph({b.readBefore, b.writeBefore}, {Look.incoming, Look.outgoing}, Monitor.kept, top: nil, mirrored: true)
+    local graph = Graph({b.readBefore, b.writeBefore}, {Look.incoming, Look.outgoing}, Monitor.kept, top: nil, mirrored: true, taken: m.taken)
     local parts: table<View> = {figures, Foot.graph("DATA", graph)}
     if width >= Look.narrowBelow() then
       Table.insert(parts, DiskFoot.volumes(b.volumes))
@@ -29,17 +29,21 @@ export class DiskFoot
   static fn network(m: Monitor, width: float) -> View
     local b = m.machine
     local figures = Foot.column({
-      Foot.stat("Received", Said.rate(b.receiving()), Look.incoming),
-      Foot.stat("Sent", Said.rate(b.sending()), Look.outgoing),
+      Foot.figure("Received", b.receiving() as float, DiskFoot.rate, Look.incoming),
+      Foot.figure("Sent", b.sending() as float, DiskFoot.rate, Look.outgoing),
       Foot.stat("Received in All", Said.bytes(b.receivedAll())),
       Foot.stat("Sent in All", Said.bytes(b.sentAll())),
     })
-    local graph = Graph({b.inBefore, b.outBefore}, {Look.incoming, Look.outgoing}, Monitor.kept, top: nil, mirrored: true)
+    local graph = Graph({b.inBefore, b.outBefore}, {Look.incoming, Look.outgoing}, Monitor.kept, top: nil, mirrored: true, taken: m.taken)
     local parts: table<View> = {figures, Foot.graph("DATA", graph)}
     if width >= Look.narrowBelow() then
       Table.insert(parts, DiskFoot.channels("CONNECTIONS", b.networks))
     end
     return Foot.panel(parts)
+  end
+
+  static fn rate(bytes: float) -> string
+    return Said.rate(Math.floor(bytes + 0.5))
   end
 
   -- Each file system, how full, as a bar under its name.

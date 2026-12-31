@@ -134,7 +134,7 @@ export class InfoSheet extends View
       show(title)
       show(under)
       pages.centered()
-      content.frame(height: 320.0)
+      Appear(content, id: listing.page).frame(height: 320.0)
       show(buttons)
     end
     return Sheet(column, done, width: 600.0)
@@ -255,6 +255,9 @@ export class QuitAlert
   static fn of(monitor: Monitor, listing: Listing, task: Task, refresh: Action) -> View
     local finish = fn(force: boolean)
       listing.notice = monitor.quit(task.pid, force)
+      if listing.notice == "" then
+        listing.leave(task.pid)
+      end
       listing.answered()
       listing.chosen = 0
       refresh()

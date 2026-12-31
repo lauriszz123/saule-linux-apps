@@ -1,0 +1,226 @@
+-- What a new sample may set moving, and what that may cost.
+--
+-- A sample comes every other second, for as long as the window is open:
+-- what moves for each is work done all day, by the program that is there
+-- to say what works too much. So it is measured. The frames drawn after a
+-- sample's own are timed, and where one sample's came to more than `most`
+-- of the time between two, the rows go straight to where they are to be
+-- for the next `rests` samples, or the figures and bars too where no row
+-- had moved; then it is tried once more, as it may have been something
+-- else that was busy.
+--
+-- What somebody asked for (an order, a tab, a row opened) moves whatever
+-- it costs, being asked for once.
+
+from shine import Graphics
+from uikit import *
+from model import Monitor
+
+export class Beat
+  -- The share of the time between samples their motion may take.
+  static const most: float = 0.02
+  static const rests: integer = 30
+
+  -- What the frames since the last sample came to, in seconds, and how
+  -- many samples are still to go by without motion.
+  static local spent: float = 0.0
+  static local waits: integer = 0
+  static local rowsWait: integer = 0
+  -- Rows moved for the last sample.
+  static rows: boolean = false
+  -- The window is about to be built for a new sample.
+  static sampled: boolean = false
+  static local own: boolean = false
+  -- Whether there has been a sample: the window's first frames, before
+  -- any, are not its motion's.
+  static local counts: boolean = false
+  static local began: float = 0.0
+
+  static fn allowed() -> boolean
+    return Beat.waits == 0 and not MotionPrefs.reduced
+  end
+
+  static fn rowsAllowed() -> boolean
+    return Beat.rowsWait == 0 and Beat.allowed()
+  end
+
+  -- A new sample is to be shown.
+  static fn sample() -> nil
+    local over = Beat.counts and Beat.spent > Beat.most * (Monitor.every as float)
+    Beat.counts = true
+    Beat.waits = Math.max(Beat.waits - 1, 0)
+    Beat.rowsWait = Math.max(Beat.rowsWait - 1, 0)
+    if over and Beat.rows then
+      Beat.rowsWait = Beat.rests
+    elseif over then
+      Beat.waits = Beat.rests
+    end
+    Beat.rows = false
+    Beat.spent = 0.0
+    Beat.sampled = true
+    Beat.own = true
+  end
+
+  -- A frame starts, and has been drawn: a sample's own frame is not its
+  -- motion's, nor is one drawn while somebody is doing something.
+  static fn start() -> nil
+    Beat.began = Os.clock()
+  end
+
+  static fn drawn() -> nil
+    Beat.took(Os.clock() - Beat.began)
+  end
+
+  static fn took(seconds: float) -> nil
+    if Beat.own then
+      Beat.own = false
+    elseif Activity.idle() >= 0.3 then
+      Beat.spent += seconds
+    end
+  end
+
+  static fn reset() -> nil
+    Beat.spent = 0.0
+    Beat.waits = 0
+    Beat.rowsWait = 0
+    Beat.rows = false
+    Beat.sampled = false
+    Beat.own = false
+    Beat.counts = false
+  end
+end
+
+-- Something drawn from a few figures (bars, a graph's scale), which slide
+-- to what they are now: `painter` is given them as they are on their way,
+-- and the box to draw in. Drawn again for that, never built.
+export class Sliding extends View
+  goals: table<float>
+  painter: fn(table<float>, float, float, float, float) -> nil
+  height: float?
+
+  fn init(goals: table<float>, painter: fn(table<float>, float, float, float, float) -> nil, height: float? = nil, key: string? = nil)
+    self.super(key)
+    self.goals = goals
+    self.painter = painter
+    self.height = height
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local inner = constraints
+    if self.height != nil then
+      inner = inner.withTightHeight(self.height!)
+    end
+    return inner.biggest()
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local slide = Slide.of(el.data.scratch, self.goals)
+    if slide.step(dt) then
+      el.markNeedsPaint()
+    elseif not slide.moving() then
+      el.rest()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local painter = self.painter
+    painter(Slide.of(el.data.scratch, self.goals).now(), x, y, el.size.width, el.size.height)
+  end
+end
+
+-- Figures on their way from what they were to what they are, all together.
+-- There at once the first time, where there are more or fewer of them than
+-- there were, and where a sample may not move anything (`Beat.allowed`).
+export class Slide
+  local was: table<float>
+  local goals: table<float>
+  local motion: AnimationController
+  -- In how many steps it goes, 0 for every frame: a number in words is
+  -- not read faster for changing sixty times a second, and each change
+  -- is all of the panel drawn again.
+  local steps: integer
+
+  fn init(goals: table<float>, steps: integer = 0)
+    self.was = goals
+    self.goals = goals
+    self.steps = steps
+    self.motion = AnimationController(duration: Durations.base, easing: EasingTypes.Linear, value: 1.0)
+  end
+
+  -- The one kept in `bag`, headed for `goals`.
+  static fn of(bag: table, goals: table<float>, steps: integer = 0) -> Slide
+    local kept = bag.slide as Slide?
+    if kept == nil then
+      kept = Slide(goals, steps)
+      bag.slide = kept!
+    end
+    kept!.head(goals)
+    return kept!
+  end
+
+  fn head(goals: table<float>) -> nil
+    if goals == self.goals then
+      return
+    end
+    local same = #goals == #self.goals
+    local moved = not same
+    if same then
+      for i = 1, #goals do
+        if goals[i]! != self.goals[i]! then
+          moved = true
+        end
+      end
+    end
+    if not moved then
+      self.goals = goals
+      return
+    end
+    if same and Beat.allowed() then
+      self.was = self.now()
+      self.goals = goals
+      self.motion.forward()
+    else
+      self.was = goals
+      self.goals = goals
+      self.motion.stop()
+      self.motion.value = 1.0
+    end
+  end
+
+  fn moving() -> boolean
+    return self.motion.isRunning()
+  end
+
+  -- A frame on: whether what is shown changed.
+  fn step(dt: float) -> boolean
+    local was = self.along()
+    self.motion.step(dt)
+    return self.along() != was
+  end
+
+  -- How far it is shown to have come, 0 to 1, slowing into place.
+  local fn along() -> float
+    local at = self.motion.value
+    if self.steps > 0 then
+      at = (Math.floor(at * (self.steps as float)) as float) / (self.steps as float)
+    end
+    return Easings.settle(at)
+  end
+
+  fn now() -> table<float>
+    local at = self.along()
+    if at >= 1.0 then
+      return self.goals
+    end
+    local out: table<float> = {}
+    for i = 1, #self.goals do
+      local a = self.was[i] ?? 0.0
+      Table.insert(out, a + (self.goals[i]! - a) * at)
+    end
+    return out
+  end
+end

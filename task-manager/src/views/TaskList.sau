@@ -5,7 +5,9 @@
 from uikit import *
 from model import Asking, Line, Listing, Monitor, Rows, Task
 from Columns import Column, Columns
+from Beat import Beat
 from Look import Look
+from Slides import Slides, SlidRow
 from TaskRow import TaskRow
 from "wmapi" import SystemLook
 
@@ -33,6 +35,17 @@ export class TaskList extends View
     self.menu = menu
   end
 
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local slides = el.data.scratch.slides as Slides?
+    if slides != nil then
+      slides!.step(dt)
+    end
+  end
+
   fn body(context: BuildContext) -> View
     local monitor = self.monitor
     local listing = self.listing
@@ -41,12 +54,22 @@ export class TaskList extends View
     local columns = Columns.fit(Columns.of(listing.tab), listing.width)
     local memory = monitor.memory
 
+    -- A sample's new order moves the rows where they are few and it costs
+    -- little (`Beat`); one asked for, always.
+    local slides = Slides.of(context)
+    if Beat.sampled then
+      slides.turn(Beat.rowsAllowed(), Look.rowHeight(), Slides.few)
+    else
+      slides.turn(true, Look.rowHeight())
+    end
+    Beat.sampled = false
+
     local fill = StackAlignment.Fill
     if #lines == 0 then
       local none = Text("No Matching Processes").role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
       return VStack(alignment: fill) do
         self.headings(columns)
-        none.padding(20.0).centered().expanded()
+        Appear(none.padding(20.0).centered(), id: "none").expanded()
       end
     end
 
@@ -79,17 +102,19 @@ export class TaskList extends View
         listing.toggle(pid)
         refresh()
       end
-      local shown: View = TaskRow(line, columns, memory, pid != 0 and listing.chosen == pid, stripes[i], chosen, opened, toggled)
+      local picked = pid != 0 and listing.chosen == pid
+      local shown: View = TaskRow(line, columns, memory, picked, chosen, opened, toggled)
       local task = line.task
       if task == nil then
-        return shown
+        return SlidRow(shown, slides, line.id())
       end
       -- A right-click chooses it, and says what can be done to it.
-      return ContextMenu(shown, items: fn() -> table<MenuItem>
+      local pressed = ContextMenu(shown, items: fn() -> table<MenuItem>
         listing.chosen = pid
         refresh()
         return menu(task!, context)
       end)
+      return SlidRow(pressed, slides, line.id(), striped: stripes[i] and not picked, faint: listing.isLeaving(pid))
     end
     -- Everything a row shows, said as one text: a row that says what
     -- it said at the last sample is left as it is.
@@ -97,12 +122,17 @@ export class TaskList extends View
     local said = fn(i: integer) -> string
       local line = lines[i]
       local task = line.task
+      -- Asked for each row in view, built again or not.
+      slides.place(line.id(), i)
       if task == nil then
         return shape .. "|" .. line.heading
       end
-      local state = shape .. "|" .. line.depth .. "|" .. tostring(line.opens) .. tostring(line.open)
+      local state = shape .. "|" .. task!.pid .. "|" .. line.depth .. "|" .. tostring(line.opens) .. tostring(line.open)
       if listing.chosen == task!.pid then
         state ..= "|chosen"
+      end
+      if listing.isLeaving(task!.pid) then
+        state ..= "|leaving"
       end
       for column in columns do
         state ..= "|" .. column.said(task!, memory)
@@ -125,7 +155,7 @@ export class TaskList extends View
     )
     return VStack(alignment: fill) do
       self.headings(columns)
-      rows.expanded()
+      Appear(rows, id: "rows").expanded()
     end
   end
 
@@ -169,7 +199,7 @@ export class TaskList extends View
     local hint = ""
     if by != nil then
       hint = "sortable"
-      held = GestureArea(child: label, onTap: fn()
+      held = Pressable(label, onTap: fn()
         listing.sort(by!)
         refresh()
       end)

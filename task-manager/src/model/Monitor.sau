@@ -23,8 +23,9 @@ export class Monitor
   -- Whether there is such a program here to ask; false on another
   -- system, where the window says there is nothing to show.
   available: boolean
-  -- Whether a first sample has come.
+  -- Whether a first sample has come, and how many have.
   ready: boolean
+  taken: integer = 0
 
   -- The account the app runs as: whose processes it may end.
   me: integer
@@ -233,6 +234,7 @@ export class Monitor
     self.tasks = tasks
     self.perCore = perCore
     self.ready = true
+    self.taken += 1
 
     Monitor.keep(self.busyBefore, self.busy / 100.0)
     Monitor.keep(self.userBefore, self.inPrograms / 100.0)

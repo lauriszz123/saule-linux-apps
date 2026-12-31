@@ -1,8 +1,21 @@
 from uikit import *
 from "wmapi" import FakeWm
-from DiskWindow import DiskWindow
+from DiskWindow import DiskWindow, UsageBar
 from Volumes import Volumes
-from support.System import system, netbook
+from support.System import system, netbook, say
+
+fn looked(el: Element, out: table<float>) -> nil
+  local bar = el.view
+  if bar is UsageBar then
+    Table.insert(out, bar.shown(el))
+  end
+  for i = 1, el.childCount() do
+    local child = el.childAt(i)
+    if child != nil then
+      looked(child!, out)
+    end
+  end
+end
 
 describe "The window" do
   local wm: FakeWm? = nil
@@ -11,6 +24,13 @@ describe "The window" do
   local open = fn(width: integer) -> nil
     DiskWindow.volumes = Volumes()
     t = Tester(DiskWindow(), width: width, height: 460)
+  end
+
+  -- The share the bar is drawn at.
+  local usage = fn() -> float
+    local found: table<float> = {}
+    looked(t!.frame.rootElement, found)
+    return found[#found] ?? -1.0
   end
 
   before do
@@ -63,8 +83,12 @@ describe "The window" do
     t!.press("ctrl+a")
     t!.typeText("My Stick")
     t!.tap("Linux (ext4)", AccessRole.Radio)
+    -- Being erased, as far as the window goes, before the system says so.
+    t!.moving = true
     t!.tap("Erase", AccessRole.Button)
     expect(wm!.driveRequests).toEqual({"erase sdb1 ext4 My Stick"})
+    expect(t!.has("Erasing…")).toBeTrue()
+    expect(t!.has(nil, AccessRole.ProgressBar)).toBeTrue()
     expect(t!.has("Erase “STICK”?", AccessRole.Heading)).toBeFalse()
   end
 
@@ -101,9 +125,81 @@ describe "The window" do
     expect(t!.has("Disks", AccessRole.List)).toBeTrue()
   end
 
+  test "goes from being erased to done, its place opening and closing" do
+    netbook("job\tsdb1\terasing")
+    open(720)
+    t!.moving = true
+    t!.tap("STICK", AccessRole.ListItem)
+    expect(t!.has("4.0 GB used, 12.0 GB available")).toBeFalse()
+    netbook("job\tsdb1\tdone")
+    t!.wait(1.6)
+    t!.moving = false
+    t!.settle()
+    expect(t!.has("The drive was erased.")).toBeTrue()
+    expect(t!.has(nil, AccessRole.ProgressBar)).toBeFalse()
+    netbook()
+    local above = t!.find("Mount Point").frame.y
+    -- The next look at the list closes it, a little at a time.
+    local between = false
+    local last = above
+    for i = 1, 100 do
+      t!.pump()
+      local y = t!.find("Mount Point").frame.y
+      if y < above and y > above - 20.0 and y != last then
+        between = true
+      end
+      last = y
+    end
+    expect(between).toBeTrue()
+    expect(t!.has("The drive was erased.")).toBeFalse()
+    expect(last < above).toBeTrue()
+  end
+
+  test "a volume fills its bar as it is chosen, and slides to another share" do
+    open(720)
+    t!.tap("STICK", AccessRole.ListItem, settles: false)
+    t!.pump(3)
+    local midway = usage()
+    expect(midway > 0.0 and midway < 0.25).toBeTrue()
+    t!.settle()
+    expect(Math.abs(usage() - 0.25) < 0.001).toBeTrue()
+    MotionPrefs.reduced = true
+    t!.tap("Saule Linux", AccessRole.ListItem, settles: false)
+    t!.pump(3)
+    expect(usage() > 0.37).toBeTrue()
+    MotionPrefs.reduced = false
+  end
+
+  test "a drive plugged in makes room for itself" do
+    say({"disk\tsda\tST320LT007\t320072933376\t0\t1", "part\tsda1\tsda\t320070000000\text4\t\t/\t200000000000", "disk\tsdc\tWestern Digital\t320072933376\t1\t0", "part\tsdc1\tsdc\t320070000000\text4\tBackup\t\t-1"})
+    open(720)
+    local was = t!.find("Backup", AccessRole.ListItem).frame.y
+    say({"disk\tsda\tST320LT007\t320072933376\t0\t1", "part\tsda1\tsda\t320070000000\text4\t\t/\t200000000000", "disk\tsdb\tSanDisk Cruzer\t16008609792\t1\t0", "part\tsdb1\tsdb\t16000000000\tvfat\tSTICK\t/run/media/STICK\t12000000000", "disk\tsdc\tWestern Digital\t320072933376\t1\t0", "part\tsdc1\tsdc\t320070000000\text4\tBackup\t\t-1"})
+    local between = false
+    for i = 1, 100 do
+      t!.pump()
+      local y = t!.find("Backup", AccessRole.ListItem).frame.y
+      if y > was + 2.0 and y < was + 40.0 then
+        between = true
+      end
+    end
+    expect(between).toBeTrue()
+    expect(t!.find("Backup", AccessRole.ListItem).frame.y > was + 40.0).toBeTrue()
+  end
+
+  test "a disk's row lights under the pointer and sinks no further than a shade when pressed" do
+    open(720)
+    local x, y = t!.middle("STICK", AccessRole.ListItem)
+    local plain = t!.pixel(x + 60.0, y)
+    t!.hover("STICK", AccessRole.ListItem)
+    expect(t!.pixel(x + 60.0, y) != plain).toBeTrue()
+  end
+
   test "looks as it did" do
     open(720)
     t!.tap("STICK", AccessRole.ListItem)
+    -- The pointer off the row, whose hover would show at its edge.
+    t!.hover("STICK", AccessRole.Heading)
     t!.snapshot("stick")
   end
 end

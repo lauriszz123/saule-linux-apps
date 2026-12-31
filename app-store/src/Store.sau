@@ -13,7 +13,9 @@
 from PackageFacts import PackageFacts
 from "wmapi" import AppJob, InstalledApp, MachineInfo, WmService, WmSettings
 from log import Logger
+from Arriving import Flight
 from Catalog import Catalog, CatalogApp
+from uikit import ScrollController
 
 export class Store
   static local log: Logger = Logger("app-store")
@@ -247,14 +249,37 @@ export class Store
     end)
   end
 
-  -- An app's page opened over the page shown, or closed ("").
-  fn show(id: string) -> nil
+  -- An app's page opened over the page shown, or closed (""); `spot` is
+  -- the icon it was opened with, which goes along (`Flight`).
+  fn show(id: string, spot: string = "") -> nil
+    if id != "" then
+      Flight.go(spot, "page")
+      Flight.home = spot
+    elseif self.appId != "" then
+      Flight.go("page", Flight.home)
+    end
     self.appId = id
     self.dirty = true
   end
 
-  -- A page chosen in the sidebar: no app's page over it.
+  -- How far down a page was scrolled, which it is still as an app's page
+  -- opened over it is closed: only the page in front is there meanwhile.
+  local scrolls: table<string, ScrollController> = {}
+
+  fn scroll(page: string) -> ScrollController
+    local kept: ScrollController? = self.scrolls[page]
+    if kept == nil then
+      kept = ScrollController()
+      self.scrolls[page] = kept!
+    end
+    return kept!
+  end
+
+  -- A page chosen in the sidebar, from its top: no app's page over it.
   fn choose(tab: string) -> nil
+    if tab != self.tab then
+      Table.removeKey(self.scrolls, tab)
+    end
     self.tab = tab
     self.appId = ""
     self.listing = false

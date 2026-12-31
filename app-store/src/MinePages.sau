@@ -30,9 +30,10 @@ export class MinePages
   -- a word under it, and what can be done.
   static fn row(store: Store, app: InstalledApp, under: string, control: View) -> View
     local listed = MinePages.listed(store, app)
+    local spot = "mine " .. app.id
     local icon: View? = nil
     if listed != nil then
-      icon = Parts.icon(listed!, Style.icon)
+      icon = Parts.icon(listed!, Style.icon, spot)
     else
       icon = Parts.tile(app.name, Style.icon)
     end
@@ -40,18 +41,37 @@ export class MinePages
       Text(app.name).role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(1).accessibilityHidden()
       Text(under).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(1).accessibilityHidden()
     end.accessibility(role: AccessRole.Text, label: app.name, value: under)
-    local row: View = HStack(alignment: StackAlignment.Center, spacing: 12.0, key: app.id) do
+    local row: View = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
       show(icon!)
       words.expanded()
       show(control)
     end
+    local shown = row.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0)).frame(minHeight: Style.rowHeight)
     if listed != nil then
       local id = listed!.id
-      row = GestureArea(child: row, onTap: fn()
-        store.show(id)
-      end)
+      shown = Pressable.row(shown, onTap: fn()
+        store.show(id, spot)
+      end, radius: Radius.lg())
     end
-    return row.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0)).frame(minHeight: Style.rowHeight)
+    shown.key = app.id
+    return shown
+  end
+
+  -- The rows in one card, a line between each: one that comes makes room
+  -- for itself, and one deleted fades away as those under it close up.
+  static fn card(heading: string, rows: table<View>, prominent: boolean = false) -> View
+    local lined: table<View> = {}
+    for i = 1, #rows do
+      local row = rows[i]!
+      local both = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, key: row.key) do
+        if i > 1 then
+          Divider(indent: 14.0 + Style.icon + 12.0, faint: true)
+        end
+        show(row)
+      end
+      Table.insert(lined, both)
+    end
+    return Group(heading, {MovingRows(lined)}, prominent: prominent)
   end
 
   static fn installed(store: Store) -> View
@@ -75,14 +95,17 @@ export class MinePages
           end, false, SystemLook.danger)
         end
       end
-      Table.insert(rows, MinePages.row(store, each, Parts.kind(each), control!))
+      local held = Appear(control!, id: tostring(store.working(each.id)), rise: 0.0)
+      Table.insert(rows, MinePages.row(store, each, Parts.kind(each), held))
     end
+    local shown: View? = nil
     if #rows == 0 then
-      Table.insert(items, Parts.note("No apps installed yet. Apps from the App Store, and .deb and AppImage files opened in Files, appear here."))
+      shown = Parts.note("No apps installed yet. Apps from the App Store, and .deb and AppImage files opened in Files, appear here.")
     else
-      Table.insert(items, Group("", rows, indent: 14.0 + Style.icon + 12.0))
+      shown = MinePages.card("", rows)
     end
-    return MinePages.column(items)
+    Table.insert(items, Appear(shown!, id: tostring(#rows == 0)))
+    return MinePages.column(store, "installed", items)
   end
 
   static fn updates(store: Store) -> View
@@ -105,12 +128,14 @@ export class MinePages
         end
       end
     end
+    local shown: View? = nil
     if #rows > 0 then
-      Table.insert(items, Group("Recently Updated", rows, prominent: true, indent: 14.0 + Style.icon + 12.0))
+      shown = MinePages.card("Recently Updated", rows, prominent: true)
     else
-      Table.insert(items, Parts.note("No apps have been updated yet."))
+      shown = Parts.note("No apps have been updated yet.")
     end
-    return MinePages.column(items)
+    Table.insert(items, Appear(shown!, id: tostring(#rows == 0)))
+    return MinePages.column(store, "updates", items)
   end
 
   -- When an app was updated, in words: "Today", "Yesterday", "3 Days
@@ -127,8 +152,8 @@ export class MinePages
     return "Updated " .. Os.date("%-d %B %Y", at)
   end
 
-  static fn column(items: table<View>) -> View
+  static fn column(store: Store, page: string, items: table<View>) -> View
     local column = VStack(alignment: StackAlignment.Fill, spacing: 18.0, children: items)
-    return ScrollView(child: column.padding(Style.padding))
+    return ScrollView(child: column.padding(Style.padding), controller: store.scroll(page))
   end
 end

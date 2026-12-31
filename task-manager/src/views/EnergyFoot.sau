@@ -23,12 +23,12 @@ export class EnergyFoot
       end
     end
     local woken = Foot.column({
-      Foot.stat("Wake-ups a Second", String.format("%.0f", wakeups)),
+      Foot.figure("Wake-ups a Second", wakeups, fn(n: float) -> string return String.format("%.0f", n) end),
       Foot.stat("Busiest", EnergyFoot.name(busiest)),
-      Foot.stat("Processor Use", Said.percent(m.busy), Look.user),
+      Foot.figure("Processor Use", m.busy, Said.percent, Look.user),
     })
     if b.battery < 0 then
-      local graph = Graph({m.busyBefore}, {Look.user}, Monitor.kept)
+      local graph = Graph({m.busyBefore}, {Look.user}, Monitor.kept, taken: m.taken)
       local power = Foot.column({
         Foot.stat("Power Source", "Power Adapter"),
         Foot.stat("Battery", "None"),
@@ -46,9 +46,9 @@ export class EnergyFoot
       Foot.stat(left, Said.hours(b.minutesLeft)),
     }
     if b.watts >= 0.0 then
-      Table.insert(rows, Foot.stat("Power", String.format("%.1f W", b.watts)))
+      Table.insert(rows, Foot.figure("Power", b.watts, fn(n: float) -> string return String.format("%.1f W", n) end))
     end
-    local graph = Graph({b.batteryBefore}, {Look.battery}, Monitor.kept)
+    local graph = Graph({b.batteryBefore}, {Look.battery}, Monitor.kept, taken: m.taken)
     local parts: table<View> = {Foot.column(rows), Foot.graph("BATTERY", graph)}
     if width >= Look.narrowBelow() then
       Table.insert(parts, woken)

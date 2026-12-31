@@ -8,6 +8,7 @@
 from uikit import *
 from "wmapi" import SystemLook
 from AppPage import AppPage
+from Arriving import Flight
 from DiscoverPage import DiscoverPage
 from FileSheet import FileSheet
 from ListPage import ListPage
@@ -76,7 +77,10 @@ export class StoreView extends View
     if not narrow then
       pageWidth = width - Style.sidebarWidth
     end
-    local page = StoreView.page(store, store.tab, pageWidth)
+    Flight.on = not narrow
+    -- Another page chosen, or the same one with something else to show
+    -- (loaded, nothing found), fades in as the last goes.
+    local page: View = Appear(StoreView.page(store, store.tab, pageWidth), id: StoreView.pageId(store), rise: 0.0)
     local app = store.catalog.app(store.appId)
     local over: View? = nil
     if app != nil then
@@ -87,47 +91,14 @@ export class StoreView extends View
         AppPage.page(store, app!, pageWidth).expanded()
       end
     end
-    local shown: View = NavigationStack(root: page, top: over, onBack: fn() -> nil
-      store.show("")
-    end, background: SystemLook.window, key: "app " .. store.tab)
-    -- What went wrong last, over the page until put away or something
-    -- else is asked.
-    local failure = store.failure()
-    if failure != "" then
-      local stack = shown
-      shown = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
-        HStack(alignment: StackAlignment.Center, spacing: 10.0) do
-          Parts.note(failure, true).expanded()
-          Parts.pill("OK", fn()
-            store.dismiss()
-          end)
-        end.padding(insets: EdgeInsets.only(left: Style.padding, right: Style.padding, top: 10.0, bottom: 4.0))
-        stack.expanded()
-      end
-    end
-    local layout: View = shown
+    local layout: View? = nil
     if narrow then
-      local top: View? = nil
-      if not store.listing then
-        top = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
-          if app == nil then
-            StoreView.back("App Store", fn()
-              store.listing = true
-              store.dirty = true
-            end)
-          end
-          shown.expanded()
-        end
-      end
-      layout = NavigationStack(root: Sidebar(store, stacked: true), top: top, onBack: fn() -> nil
-        if store.appId != "" then
-          store.show("")
-        else
-          store.listing = true
-          store.dirty = true
-        end
-      end, background: SystemLook.window, key: "stack")
+      layout = StoreView.stacked(store, page, over)
     else
+      local shown: View = NavigationStack(root: page, top: over, onBack: fn() -> nil
+        store.show("")
+      end, background: SystemLook.window, page: store.appId, small: not Touch.on(), key: "stack")
+      shown = StoreView.noted(store, shown)
       if TitleStrip.on then
         local title = Sidebar.name(store.tab)
         if store.tab == "search" then
@@ -143,15 +114,85 @@ export class StoreView extends View
         shown.expanded()
       end
     end
+    local shots: View? = nil
     if #store.shots > 0 then
-      local under = layout
-      layout = ZStack(alignment: Alignment.center(), children: {under, Positioned(child: ShotViewer.view(store), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0)})
+      shots = ShotViewer(store.shots, store.shot, fn(which: integer)
+        store.shot = which
+        store.dirty = true
+      end, fn()
+        store.shots = {}
+        store.dirty = true
+      end)
     end
+    local asked: View? = nil
     if store.deleting != "" then
-      local under = layout
-      layout = ZStack(alignment: Alignment.center(), children: {under, Positioned(child: StoreView.askDelete(store), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0)})
+      asked = StoreView.askDelete(store)
     end
-    return Theme(data: Style.theme(), child: layout.background(SystemLook.window))
+    local whole = ZStack(alignment: Alignment.center(), children: {
+      layout!,
+      Positioned(child: Presence(shots, fade: true), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, key: "shots"),
+      Positioned(child: Presence(asked, fade: true), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, key: "asked"),
+    })
+    return Theme(data: Style.theme(), child: whole.background(SystemLook.window))
+  end
+
+  -- Narrow: the sidebar, a page pushed over it, and an app's page over
+  -- that, one stack of screens.
+  static fn stacked(store: Store, page: View, over: View?) -> View
+    local top: View? = nil
+    local id = "tab " .. store.tab
+    local depth = 1
+    if not store.listing and over != nil then
+      top = StoreView.noted(store, over!)
+      id = "app " .. store.appId
+      depth = 2
+    elseif not store.listing then
+      local noted = StoreView.noted(store, page)
+      top = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+        StoreView.back("App Store", fn()
+          store.listing = true
+          store.dirty = true
+        end)
+        noted.expanded()
+      end
+    end
+    return NavigationStack(root: Sidebar(store, stacked: true), top: top, page: id, depth: depth, onBack: fn() -> nil
+      if store.appId != "" then
+        store.show("")
+      else
+        store.listing = true
+        store.dirty = true
+      end
+    end, background: SystemLook.window, key: "stack")
+  end
+
+  -- `page` under what went wrong last, which opens its own room and
+  -- closes it again as it is put away or something else is asked.
+  static fn noted(store: Store, page: View) -> View
+    local failure = store.failure()
+    local note: View? = nil
+    if failure != "" then
+      note = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+        Parts.note(failure, true).expanded()
+        Parts.pill("OK", fn()
+          store.dismiss()
+        end)
+      end.padding(insets: EdgeInsets.only(left: Style.padding, right: Style.padding, top: 10.0, bottom: 4.0))
+    end
+    return VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+      Presence(note, fade: true, grows: true, key: "note")
+      page.expanded()
+    end
+  end
+
+  -- The page chosen and what it shows, by name.
+  static fn pageId(store: Store) -> string
+    return match store.tab
+      case "discover" then "discover " .. DiscoverPage.state(store)
+      case "updates" then "updates"
+      case "installed" then "installed"
+      case _ then store.tab .. " " .. ListPage.state(store.tab, store)
+    end
   end
 
   -- "Delete “GIMP”?", as a Mac asks, over the window dimmed.
@@ -205,8 +246,7 @@ export class StoreView extends View
       Icon(Icons.chevronLeft, size: TextRole.Body.size(), color: SystemLook.accent)
       Text(to).role(TextRole.Body).foregroundStyle(SystemLook.accent)
     end
-    local link = GestureArea(child: label.padding(insets: EdgeInsets.symmetric(vertical: Touch.pick(6.0, 12.0))), onTap: go)
-      .cursor("pointer")
+    local link = Pressable(label.padding(insets: EdgeInsets.symmetric(vertical: Touch.pick(6.0, 12.0))), onTap: go)
       .accessibility(role: AccessRole.Button, label: "Back to " .. to)
     local row = HStack(alignment: StackAlignment.Center) do
       show(link)

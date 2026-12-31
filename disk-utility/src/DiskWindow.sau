@@ -63,7 +63,7 @@ export class DiskWindow extends View
       return
     end
     bag.waited = 0.0
-    if DiskWindow.volumes.read() then
+    if DiskWindow.volumes.read() or DiskWindow.volumes.gaveUp() then
       el.markNeedsBuild()
     end
   end
@@ -136,7 +136,7 @@ export class DiskWindow extends View
           Icon(Icons.chevronLeft, size: TextRole.Body.size() * Sizes.grown(), color: SystemLook.accent)
           Text("Disks").role(TextRole.Body).foregroundStyle(SystemLook.accent)
         end
-        local way = GestureArea(child: back.padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: Touch.pick(6.0, 12.0))), onTap: fn()
+        local way = Pressable(back.padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: Touch.pick(6.0, 12.0))), onTap: fn()
           listing.set(true)
         end).accessibility(role: AccessRole.Button, label: "Back to Disks")
         top = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
@@ -144,7 +144,9 @@ export class DiskWindow extends View
           main.expanded()
         end.background(SystemLook.window)
       end
-      row = NavigationStack(root: root, top: top, key: "stack")
+      row = NavigationStack(root: root, top: top, onBack: fn()
+        listing.set(true)
+      end, key: "stack")
     end
     -- The menus in the bar, and their keys: Ctrl+E ejects, Ctrl+Shift+E
     -- erases, as on a Mac.
@@ -179,6 +181,8 @@ export class DiskWindow extends View
         erasing.set(false)
         DiskWindow.volumes.read()
         refresh()
+      end, fn()
+        DiskWindow.volumes.ask(volume!.device)
       end)
     end
     Table.insert(layers, Presence(sheet, key: "sheet"))
@@ -237,7 +241,9 @@ export class DiskWindow extends View
         if disk.removable == external then
           if not any then
             any = true
-            Table.insert(rows, Text(heading).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).accessibility(role: AccessRole.Heading, label: heading, level: 2).padding(insets: EdgeInsets.only(left: 10.0, top: 10.0, bottom: 2.0)))
+            local said = Text(heading).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).accessibility(role: AccessRole.Heading, label: heading, level: 2).padding(insets: EdgeInsets.only(left: 10.0, top: 10.0, bottom: 2.0))
+            said.key = "heading:" .. heading
+            Table.insert(rows, said)
           end
           Table.insert(rows, DiskWindow.diskRow(disk))
           for volume in disk.volumes do
@@ -246,7 +252,8 @@ export class DiskWindow extends View
         end
       end
     end
-    local list = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 2.0, children: rows).accessibility(role: AccessRole.List, label: "Disks")
+    -- A drive plugged in makes room for itself, and one pulled out leaves it.
+    local list = MovingRows(rows, spacing: 2.0).accessibility(role: AccessRole.List, label: "Disks")
     return ScrollView(child: list.padding(6.0)).background(SystemLook.sidebar)
   end
 
@@ -255,7 +262,9 @@ export class DiskWindow extends View
       DriveGlyph(disk.removable).frame(width: 18.0, height: 14.0).accessibilityHidden()
       Text(disk.title()).role(TextRole.Body).bold().foregroundStyle(SystemLook.text).lineLimit(1).expanded()
     end
-    return row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: Touch.pick(4.0, 8.0)))
+    local shown = row.padding(insets: EdgeInsets.symmetric(horizontal: 8.0, vertical: Touch.pick(4.0, 8.0)))
+    shown.key = "disk:" .. disk.name
+    return shown
   end
 
   static fn volumeRow(volume: Volume, lit: boolean, leads: boolean, pick: ValueChanged<string>) -> View
@@ -282,9 +291,11 @@ export class DiskWindow extends View
     local tall = Touch.pick(4.0, 11.0)
     local shown = row.padding(insets: EdgeInsets.only(left: 34.0, right: 8.0, top: tall, bottom: tall)).background(fill, SystemLook.corner(6.0))
     local device = volume.device
-    return GestureArea(child: shown, onTap: fn()
+    local held = HoverRow(shown, fn()
       pick(device)
-    end, key: "volume:" .. device).accessibility(role: AccessRole.ListItem, label: volume.name(), value: state, selected: lit)
+    end, radius: SystemLook.corner(6.0)).accessibility(role: AccessRole.ListItem, label: volume.name(), value: state, selected: lit)
+    held.key = "volume:" .. device
+    return held
   end
 
   -- Where no volume is chosen: there are none, or one is to be picked.
@@ -295,13 +306,36 @@ export class DiskWindow extends View
     return EmptyState("No Volume Chosen", detail: "Choose a volume in the sidebar to see what is on it.")
   end
 
+  -- How erasing the drive is going, or went; nil where it was not asked
+  -- for. One gives way to the next in the same place.
+  static fn note(job: string, why: string) -> View?
+    local said: View? = nil
+    if job == "erasing" then
+      said = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 6.0) do
+        Text("Erasing…").role(TextRole.Body).foregroundStyle(SystemLook.text)
+        ProgressView()
+      end
+    elseif job == "failed" then
+      said = Text("The drive could not be erased. " .. why).role(TextRole.Body).foregroundStyle(SystemLook.danger).lineLimit(2)
+    elseif job == "done" then
+      said = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
+        Icon(Icons.check, size: TextRole.Body.size() * Sizes.grown(), color: SystemLook.accent).accessibilityHidden()
+        Text("The drive was erased.").role(TextRole.Body).foregroundStyle(SystemLook.dimText).expanded()
+      end
+    end
+    if said == nil then
+      return nil
+    end
+    return Appear(said!, id: job)
+  end
+
   -- The volume chosen: what can be done with it, then what it is.
   static fn details(volumes: Volumes, volume: Volume, erase: Action, refresh: Action) -> View
     local disk = volumes.diskOf(volume)
     local external = disk != nil and disk!.removable
     local mounted = volume.at != ""
     local device = volume.device
-    local job = volumes.jobs[device] ?? ""
+    local job = volumes.job(device)
     local busy = job == "erasing"
 
     local mount = fn()
@@ -337,20 +371,27 @@ export class DiskWindow extends View
       kind,
       Spacer().frame(height: 10.0),
     }
-    if busy then
-      Table.insert(rows, Text("Erasing…").role(TextRole.Body).foregroundStyle(SystemLook.text))
-    elseif job == "failed" then
-      local why = volumes.said[device] ?? ""
-      Table.insert(rows, Text("The drive could not be erased. " .. why).role(TextRole.Body).foregroundStyle(SystemLook.danger).lineLimit(2))
-    elseif job == "done" then
-      Table.insert(rows, Text("The drive was erased.").role(TextRole.Body).foregroundStyle(SystemLook.dimText))
+    -- Each with the gap under it, which comes and goes with it.
+    local gap = EdgeInsets.only(bottom: 6.0)
+    local note = DiskWindow.note(job, volumes.said[device] ?? "")
+    if note != nil then
+      note = note!.padding(insets: gap)
     end
-    if mounted and volume.free >= 0 and volume.bytes > 0 then
+    -- What is on a drive being erased is going: its bar gives way to the
+    -- one that says so.
+    local usage: View? = nil
+    if not busy and mounted and volume.free >= 0 and volume.bytes > 0 then
       local used = Math.max(volume.bytes - volume.free, 0)
-      Table.insert(rows, UsageBar((used as float) / (volume.bytes as float)).frame(height: 14.0))
-      Table.insert(rows, Text(Said.size(used) .. " used, " .. Said.size(volume.free) .. " available").role(TextRole.Callout).foregroundStyle(SystemLook.dimText))
+      usage = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 6.0) do
+        UsageBar((used as float) / (volume.bytes as float)).frame(height: 14.0)
+        Text(Said.size(used) .. " used, " .. Said.size(volume.free) .. " available").role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
+      end.padding(insets: gap)
     end
-    Table.insert(rows, Spacer().frame(height: 10.0))
+    Table.insert(rows, VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit) do
+      Presence(note, fade: true, grows: true, key: "note")
+      Presence(usage, fade: true, grows: true, key: "usage")
+      Spacer().frame(height: 10.0)
+    end)
     local where = volume.at
     if where == "" then
       where = "Not mounted"
@@ -380,8 +421,9 @@ export class DiskWindow extends View
   end
 end
 
--- How full a volume is: the share used in the accent, the rest a well.
-class UsageBar extends View
+-- How full a volume is: the share used in the accent, the rest a well. It
+-- fills as it arrives, and slides to another share.
+export class UsageBar extends View
   share: float
 
   fn init(share: float, key: string? = nil)
@@ -393,15 +435,41 @@ class UsageBar extends View
     return constraints.biggest()
   end
 
+  local fn way(el: Element) -> Tracker
+    local bag: table = el.data.scratch
+    if bag.share == nil and not MotionPrefs.reduced then
+      trackerIn(bag, "share", 0.0, Durations.slow)
+    end
+    return trackerIn(bag, "share", self.share, Durations.slow)
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if self.way(el).step(dt) then
+      el.markNeedsPaint()
+    elseif self.way(el).current == self.share then
+      el.rest()
+    end
+  end
+
+  -- The share drawn now.
+  fn shown(el: Element) -> float
+    return self.way(el).current
+  end
+
   fn paint(el: Element, x: float, y: float) -> nil
+    local share = self.shown(el)
     local w = el.size.width
     local h = el.size.height
     local r = SystemLook.corner(h / 2.0)
     SystemLook.well.apply()
     Graphics.rectangle("fill", x, y, w, h, r)
-    if self.share > 0.0 then
+    if share > 0.0 then
       SystemLook.accent.apply()
-      Graphics.rectangle("fill", x, y, Math.max(w * self.share, h), h, r)
+      Graphics.rectangle("fill", x, y, Math.max(w * share, h), h, r)
     end
     SystemLook.edge.apply()
     Graphics.setLineWidth(1.0)

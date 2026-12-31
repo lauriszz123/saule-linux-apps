@@ -1,0 +1,237 @@
+-- Pictures that come in after the page they are on, and the icon that goes
+-- along to an app's page and back.
+
+from shine import Graphics
+from uikit import *
+
+-- A picture's place, the same size with it and without: the ground (a
+-- colour, an app's first letter on it) until the picture is there, which
+-- then fades in over it. One that was there from the start is simply
+-- there. Only drawn, never built or laid out for it, and at rest after.
+--
+-- An app's icon has a `spot` as well, its place's name: see `Flight`.
+export class Arriving extends SingleChildView
+  there: boolean
+  ground: Color
+  radius: float
+  letter: string
+  spot: string
+
+  -- `child` is what shows now: the picture, or what stands for it.
+  fn init(child: View, there: boolean, ground: Color, radius: float = 0.0, letter: string = "", spot: string = "", key: string? = nil)
+    self.super(child, key)
+    self.there = there
+    self.ground = ground
+    self.radius = radius
+    self.letter = letter
+    self.spot = spot
+  end
+
+  fn mounting(el: Element) -> nil
+    Flight.stand(self.spot, el)
+  end
+
+  fn unmounted(el: Element) -> nil
+    Flight.leave(self.spot, el)
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  local fn coming(el: Element) -> AnimationController
+    return motionOn(el.data.scratch, "there", self.there, Durations.base, Easings.fade)
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local motions = {self.coming(el)}
+    local flown = el.data.scratch.flown as Flown?
+    if flown != nil then
+      Table.insert(motions, flown!.motion)
+    end
+    if stepMotions(el, motions, dt) then
+      el.markNeedsPaint()
+      if flown != nil then
+        flown!.mark(el)
+      end
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    if self.spot != "" then
+      Flight.stand(self.spot, el)
+      if Flight.lands(self.spot) then
+        el.data.scratch.flown = Flown(Flight.start!)
+        el.wake()
+        Repaint.requestMarked()
+      end
+    end
+    local flown = el.data.scratch.flown as Flown?
+    if flown == nil or not flown!.motion.isRunning() then
+      self.draw(el, x, y)
+      return
+    end
+    Graphics.push()
+    flown!.apply(x, y, el.size)
+    self.draw(el, x, y)
+    Graphics.pop()
+  end
+
+  local fn draw(el: Element, x: float, y: float) -> nil
+    local coming = self.coming(el)
+    local at = coming.value
+    if not self.there or at >= 1.0 or not coming.isRunning() then
+      el.paintChildren(x, y)
+      return
+    end
+    local was = Graphics.getOpacity()
+    Graphics.setOpacity(was * (1.0 - at))
+    self.ground.apply()
+    Graphics.rectangle("fill", x, y, el.size.width, el.size.height, self.radius)
+    if self.letter != "" then
+      local style = TextStyle(Color(1.0, 1.0, 1.0), el.size.height * 0.45)
+      local size = style.measure(self.letter)
+      style.draw(self.letter, x + (el.size.width - size.width) / 2.0, y + (el.size.height - size.height) / 2.0)
+    end
+    Graphics.setOpacity(was * at)
+    el.paintChildren(x, y)
+    Graphics.setOpacity(was)
+  end
+end
+
+-- An app's icon on its way from the place it was pressed at to its page's
+-- head, or back. The one that is there when it lands draws itself from
+-- where the other was, in the same frames as the pages fade over each
+-- other, so nothing is laid over the window for it.
+--
+--   Flight.go("Trending org.gimp.GIMP", "page")   -- as it is pressed
+export class Flight
+  -- Whether the pages fade over each other, as beside a sidebar: where
+  -- they slide across, the icon goes with its page.
+  static on: boolean = false
+  -- The icons there are, by the names of their places.
+  static local spots: table<string, Element> = {}
+  -- Where one is to land, from where, and how many seconds it has to: a
+  -- page that takes longer to come has the icon simply there.
+  static local to: string = ""
+  static start: Rect? = nil
+  static local asked: float = 0.0
+  static const patience: float = 0.5
+  -- Where the last one left from, which is where it goes back to.
+  static home: string = ""
+
+  static fn stand(spot: string, el: Element) -> nil
+    if spot != "" then
+      Flight.spots[spot] = el
+    end
+  end
+
+  static fn leave(spot: string, el: Element) -> nil
+    if spot != "" and Flight.spots[spot] == el then
+      Table.removeKey(Flight.spots, spot)
+    end
+  end
+
+  static fn go(spot: string, to: string) -> nil
+    Flight.to = ""
+    local el: Element? = Flight.spots[spot]
+    if el == nil or to == "" or not Flight.on or MotionPrefs.reduced then
+      return
+    end
+    local at = el!.inWindow()
+    Flight.start = Rect(at.dx, at.dy, el!.size.width, el!.size.height)
+    Flight.to = to
+    Flight.asked = Os.clock()
+  end
+
+  -- Whether the icon at `spot` is the one awaited: once.
+  static fn lands(spot: string) -> boolean
+    if Flight.to != spot then
+      return false
+    end
+    Flight.to = ""
+    return Os.clock() - Flight.asked < Flight.patience
+  end
+end
+
+class Flown
+  start: Rect
+  motion: AnimationController
+  -- Where it was last drawn, from its own corner.
+  local box: Rect
+
+  fn init(start: Rect)
+    self.start = start
+    self.motion = AnimationController(duration: Durations.base, easing: Easings.enter)
+    self.motion.forward()
+    self.box = Rect(0.0, 0.0, 0.0, 0.0)
+  end
+
+  -- Drawn at (`x`, `y`) and `size` large, moved to where it has got to.
+  fn apply(x: float, y: float, size: Size) -> nil
+    local left = self.motion.value
+    local k = self.start.width / Math.max(size.width, 1.0)
+    k = k + (1.0 - k) * left
+    local dx = (self.start.x - x) * (1.0 - left)
+    local dy = (self.start.y - y) * (1.0 - left)
+    self.box = Rect(dx, dy, size.width * k, size.height * k)
+    Graphics.translate(x + dx, y + dy)
+    Graphics.scale(k, k)
+    Graphics.translate(-x, -y)
+  end
+
+  -- What it covered and will cover is drawn again.
+  fn mark(el: Element) -> nil
+    local box = self.box
+    local m = Element.paintMargin
+    el.markMovedWithin(Math.min(box.x, 0.0) - m, Math.min(box.y, 0.0) - m,
+      Math.max(box.x + box.width, el.size.width) + m, Math.max(box.y + box.height, el.size.height) + m, true)
+  end
+end
+
+-- Words that fade in when they turn into others (`id`), and are otherwise
+-- as they are: what an app is, then how getting it goes. A percentage
+-- counting up is the same words.
+export class Turning extends SingleChildView
+  id: string
+
+  fn init(child: View, id: string, key: string? = nil)
+    self.super(child, key)
+    self.id = id
+  end
+
+  local fn motion(el: Element) -> AnimationController
+    local bag: table = el.data.scratch
+    local motion = motionIn(bag, "in", Durations.base, Easings.fade, 1.0)
+    if bag.id != nil and bag.id != self.id then
+      motion.value = 0.0
+      motion.forward()
+      el.wake()
+      Repaint.requestMarked()
+    end
+    bag.id = self.id
+    return motion
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if stepMotions(el, {self.motion(el)}, dt) then
+      el.markNeedsPaint()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local at = self.motion(el).value
+    if at >= 1.0 then
+      el.paintChildren(x, y)
+      return
+    end
+    local was = Graphics.getOpacity()
+    Graphics.setOpacity(was * at)
+    el.paintChildren(x, y)
+    Graphics.setOpacity(was)
+  end
+end

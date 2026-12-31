@@ -1,0 +1,191 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Listing, Monitor, Scope, SortBy, Tab
+from views import Beat, Graph, SlidRow, Sliding, Stat, TaskRow, TaskWindow
+from support.Sample import sampled, asking
+
+-- What moves in the window, and what it may cost.
+class Seen
+  static monitor: Monitor? = nil
+  static listing: Listing? = nil
+end
+
+-- A bar the test gives another figure.
+class Bar extends View
+  static shown: View = Spacer()
+
+  fn body(context: BuildContext) -> View
+    return Bar.shown
+  end
+end
+
+fn opened(width: integer = 1280, height: integer = 800, device: Device? = nil) -> Tester
+  Seen.monitor = sampled("busy")
+  Seen.listing = Listing()
+  return Tester(TaskWindow(Seen.monitor!, Seen.listing!), width: width, height: height, device: device)
+end
+
+fn closed(t: Tester) -> nil
+  t.close()
+  Seen.monitor!.stop()
+end
+
+fn under(el: Element, wanted: fn(View) -> boolean, out: table<Element>) -> table<Element>
+  if wanted(el.view) then
+    Table.insert(out, el)
+  end
+  for i = 1, el.childCount() do
+    local child = el.childAt(i)
+    if child != nil then
+      under(child!, wanted, out)
+    end
+  end
+  return out
+end
+
+fn slidRows(t: Tester) -> table<Element>
+  return under(t.frame.rootElement, fn(v: View) -> boolean return v is SlidRow end, {})
+end
+
+fn away(t: Tester) -> integer
+  local n = 0
+  for el in slidRows(t) do
+    if el.shiftY != 0.0 then
+      n += 1
+    end
+  end
+  return n
+end
+
+fn painted(t: Tester, frames: integer) -> integer
+  local n = 0
+  for i = 1, frames do
+    local was = Repaint.frame
+    t.pump()
+    if Repaint.frame != was then
+      n += 1
+    end
+  end
+  return n
+end
+
+describe "what moves in Task Manager" do
+  before do
+    FakeWm.install()
+    Fake.home()
+    Beat.reset()
+    MotionPrefs.reduced = false
+  end
+
+  after do
+    MotionPrefs.reduced = false
+    Beat.reset()
+    FakeWm.remove()
+  end
+
+  test "rows slide to their places when another order is asked for, and rest there" do
+    local t = opened()
+    expect(away(t)).toBe(0)
+    t.tap("PID", AccessRole.ColumnHeader, settles: false)
+    t.pump(2)
+    expect(away(t) > 0).toBe(true)
+    t.settle()
+    expect(away(t)).toBe(0)
+    expect(painted(t, 60)).toBe(0)
+    closed(t)
+  end
+
+  test "with Reduce motion the rows are at their places at once" do
+    MotionPrefs.reduced = true
+    local t = opened()
+    t.tap("PID", AccessRole.ColumnHeader, settles: false)
+    t.pump(2)
+    expect(away(t)).toBe(0)
+    closed(t)
+  end
+
+  test "a figure and a bar slide to what a sample says" do
+    local seen: table<float> = {}
+    local shares = {0.2}
+    local make = fn(goals: table<float>) -> View
+      return Sliding(goals, fn(now: table<float>, x: float, y: float, w: float, h: float)
+        Table.insert(seen, now[1]!)
+      end, height: 10.0)
+    end
+    Bar.shown = make(shares)
+    local t = Tester(Bar())
+    expect(seen[#seen]!).toBe(0.2)
+    Bar.shown = make({0.8})
+    t.frame.rootElement.markNeedsBuild()
+    t.pump(5)
+    local midway = seen[#seen]!
+    expect(midway > 0.2 and midway < 0.8).toBe(true)
+    t.settle()
+    expect(seen[#seen]!).toBe(0.8)
+    t.close()
+  end
+
+  test "the graph moves on over the time to the next sample, drawn a few times and not every frame" do
+    local t = opened()
+    local monitor = Seen.monitor!
+    monitor.taken += 1
+    Table.insert(monitor.userBefore, 50.0)
+    Table.insert(monitor.systemBefore, 20.0)
+    t.press("down")
+    t.wait(0.5)
+    local n = painted(t, 80)
+    expect(n >= 2 and n <= 8).toBe(true)
+    t.wait(1.0)
+    expect(painted(t, 60)).toBe(0)
+    closed(t)
+  end
+
+  test "motion that costs too much stops: the rows' first, then the figures'" do
+    local t = Tester(Spacer())
+    t.wait(1.0)
+    Beat.sample()
+    Beat.took(0.01)
+    expect(Beat.rowsAllowed()).toBe(true)
+    Beat.rows = true
+    Beat.took(1.0)
+    Beat.sample()
+    expect(Beat.rowsAllowed()).toBe(false)
+    expect(Beat.allowed()).toBe(true)
+    -- The sample's own frame is not counted: only what follows it is.
+    Beat.took(1.0)
+    Beat.took(1.0)
+    Beat.sample()
+    expect(Beat.allowed()).toBe(false)
+    for i = 1, Beat.rests do
+      Beat.sample()
+    end
+    expect(Beat.allowed()).toBe(true)
+    t.close()
+  end
+
+  test "a process asked to quit is faint until it has" do
+    asking()
+    local t = opened()
+    Seen.listing!.chosen = 990
+    t.press("delete")
+    t.tap("Quit", AccessRole.Button)
+    local faint = 0
+    for el in slidRows(t) do
+      local row = el.view
+      if row is SlidRow then
+        if row.faint then
+          faint += 1
+        end
+      end
+    end
+    expect(faint).toBe(1)
+    closed(t)
+  end
+
+  test "at rest nothing is drawn" do
+    local t = opened()
+    t.wait(3.0)
+    expect(painted(t, 120)).toBe(0)
+    closed(t)
+  end
+end

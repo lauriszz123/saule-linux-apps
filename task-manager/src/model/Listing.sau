@@ -83,6 +83,11 @@ export class Listing
   details: Details?
   page: string
 
+  -- The processes asked to quit, each with when, until they have: shown
+  -- faint meanwhile, `patience` seconds at the most, as one may refuse.
+  local leaving: table<string, float> = {}
+  static const patience: float = 10.0
+
   -- Something to say once: why a process could not be ended.
   notice: string
 
@@ -249,6 +254,16 @@ export class Listing
     if what == Asking.Info then
       self.page = "statistics"
     end
+  end
+
+  -- `pid` was asked to quit.
+  fn leave(pid: integer) -> nil
+    self.leaving[tostring(pid)] = Os.clock()
+  end
+
+  fn isLeaving(pid: integer) -> boolean
+    local since: float? = self.leaving[tostring(pid)]
+    return since != nil and Os.clock() - since! < Listing.patience
   end
 
   fn answered() -> nil

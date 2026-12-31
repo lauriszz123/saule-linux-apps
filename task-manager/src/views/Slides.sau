@@ -1,0 +1,258 @@
+-- The list's rows on their way to new places. An order changed, a row
+-- opened, a process gone: each row in view that has another place slides
+-- to it from the one it had, and one that was not there fades in. The rows
+-- are only drawn elsewhere (`SlidRow`): nothing is built or laid out for
+-- it, and one motion moves them all.
+--
+-- Only the rows that are built are known here, those in view and a few
+-- either side (uikit's `LazyList`): of hundreds of processes the rest cost
+-- nothing.
+
+from shine import Graphics
+from uikit import *
+from "wmapi" import SystemLook
+from Beat import Beat
+
+export class Slides
+  -- Where each row was and is, by its key: its number in the list.
+  local places: table<string, integer>
+  local before: table<string, integer>
+  -- How far from its place each that moves started, in points; and those
+  -- that are new.
+  local starts: table<string, float>
+  local fresh: table<string, boolean>
+  local carried: table<string, float>
+  local rows: table<string, Element>
+  local motion: AnimationController
+  local owner: Element
+  -- Whether rows given another place now slide to it, and whether any
+  -- were known before.
+  local moves: boolean
+  local most: integer
+  local judged: boolean
+  local known: boolean
+  height: float
+
+  -- The most rows a sample moves (`turn`): one or two changing places are
+  -- followed by the eye, a list all in motion is not, and costs three
+  -- times what showing the sample does.
+  static const few: integer = 6
+
+  -- A row that comes from further than this many away fades in where it is.
+  static const far: integer = 30
+
+  fn init(owner: Element)
+    self.places = {}
+    self.before = {}
+    self.starts = {}
+    self.fresh = {}
+    self.carried = {}
+    self.rows = {}
+    self.motion = AnimationController(duration: Durations.base, easing: Easings.enter, value: 1.0)
+    self.owner = owner
+    self.moves = false
+    self.most = 0
+    self.judged = true
+    self.known = false
+    self.height = 0.0
+  end
+
+  static fn of(context: BuildContext) -> Slides
+    local bag: table = context.data().scratch
+    local kept = bag.slides as Slides?
+    if kept != nil then
+      return kept!
+    end
+    local made: Slides = Slides(context.element())
+    bag.slides = made
+    return made
+  end
+
+  -- The list is built again: what follows (`place`) says where its rows
+  -- are now. Those still on their way go on from where they are. Of more
+  -- than `most` rows none moves (0: however many there are).
+  fn turn(moves: boolean, height: float, most: integer = 0) -> nil
+    self.most = most
+    self.judged = false
+    self.height = height
+    self.moves = moves and not MotionPrefs.reduced
+    self.before = self.places
+    self.known = #Table.keys(self.before) > 0
+    self.places = {}
+    local carried: table<string, float> = {}
+    if self.motion.value < 1.0 then
+      for id, start in self.starts do
+        carried[id] = start * (1.0 - self.motion.value)
+      end
+    end
+    self.carried = carried
+  end
+
+  -- The row `id` is the `at`th. Asked for each row in view as the list is
+  -- built, and for those a scroll brings in, which are simply there.
+  fn place(id: string, at: integer) -> nil
+    if self.places[id] == at then
+      return
+    end
+    self.places[id] = at
+    local was: integer? = self.before[id]
+    if not self.moves then
+      if was != at then
+        Table.removeKey(self.starts, id)
+      end
+      return
+    end
+    if was == at then
+      return
+    end
+    if was == nil or Math.abs(was! - at) > Slides.far then
+      if self.known then
+        self.begin()
+        self.fresh[id] = true
+        Table.removeKey(self.starts, id)
+      end
+      return
+    end
+    self.begin()
+    self.starts[id] = (self.carried[id] ?? 0.0) + ((was! - at) as float) * self.height
+  end
+
+  -- The first of this turn's rows to move: a new motion for all of them.
+  local fn begin() -> nil
+    if self.motion.value > 0.0 or not self.motion.isRunning() then
+      self.starts = {}
+      self.fresh = {}
+      for id, off in self.carried do
+        self.starts[id] = off
+      end
+      self.motion.forward()
+      self.owner.wake()
+      Repaint.requestMarked()
+    end
+  end
+
+  -- Every row in view has been placed: a row a scroll brings in from now
+  -- on is not a new one.
+  fn settled() -> nil
+    self.moves = false
+  end
+
+  -- Asked as the first row is drawn, all of them being placed by then.
+  local fn judge() -> nil
+    self.judged = true
+    if self.most > 0 and #Table.keys(self.starts) + #Table.keys(self.fresh) > self.most then
+      self.starts = {}
+      self.fresh = {}
+      self.motion.stop()
+      self.motion.value = 1.0
+    end
+  end
+
+  fn moving() -> boolean
+    return self.motion.isRunning()
+  end
+
+  fn hold(id: string, el: Element) -> nil
+    self.rows[id] = el
+  end
+
+  fn drop(id: string, el: Element) -> nil
+    if self.rows[id] == el then
+      Table.removeKey(self.rows, id)
+    end
+  end
+
+  -- How far from its place `id` is drawn, in points, and how strongly.
+  fn off(id: string) -> float
+    if not self.judged then
+      self.judge()
+    end
+    if self.motion.value >= 1.0 then
+      return 0.0
+    end
+    return Motion.whole((self.starts[id] ?? 0.0) * (1.0 - self.motion.value), Display.scale())
+  end
+
+  fn strength(id: string) -> float
+    if self.motion.value < 1.0 and (self.fresh[id] ?? false) then
+      return self.motion.value
+    end
+    return 1.0
+  end
+
+  -- A frame on: the rows that move, and no others, are drawn again.
+  fn step(dt: float) -> nil
+    self.settled()
+    if not self.motion.isRunning() then
+      self.owner.rest()
+      return
+    end
+    self.motion.step(dt)
+    if self.most > 0 then
+      Beat.rows = true
+    end
+    Repaint.moving()
+    local m = Element.paintMargin
+    for id, start in self.starts do
+      local el: Element? = self.rows[id]
+      if el != nil then
+        el!.markMovedWithin(-m, Math.min(start, 0.0) - m, el!.size.width + m, el!.size.height + Math.max(start, 0.0) + m, false)
+      end
+    end
+    for id in Table.keys(self.fresh) do
+      local el: Element? = self.rows[id]
+      if el != nil then
+        el!.markNeedsPaint()
+      end
+    end
+  end
+end
+
+-- A row, drawn where it has got to. Its stripe stays where it is: that is
+-- the list's, whichever row stands on it. `faint` for a process asked to
+-- quit, until it has.
+export class SlidRow extends SingleChildView
+  slides: Slides
+  id: string
+  striped: boolean
+  faint: boolean
+
+  static const faded: float = 0.45
+
+  fn init(child: View, slides: Slides, id: string, striped: boolean = false, faint: boolean = false)
+    self.super(child, id)
+    self.slides = slides
+    self.id = id
+    self.striped = striped
+    self.faint = faint
+  end
+
+  fn mounting(el: Element) -> nil
+    self.slides.hold(self.id, el)
+  end
+
+  fn unmounted(el: Element) -> nil
+    self.slides.drop(self.id, el)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    if self.striped then
+      SystemLook.stripe.apply()
+      Graphics.rectangle("fill", x, y, el.size.width, el.size.height, SystemLook.corner(5.0))
+    end
+    local dy = self.slides.off(self.id)
+    el.shiftY = dy
+    local shown = self.slides.strength(self.id)
+    if self.faint then
+      shown = shown * SlidRow.faded
+    end
+    if shown >= 1.0 then
+      el.paintChildren(x, y + dy)
+      return
+    end
+    local was = Graphics.getOpacity()
+    Graphics.setOpacity(was * shown)
+    el.paintChildren(x, y + dy)
+    Graphics.setOpacity(was)
+  end
+end

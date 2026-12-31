@@ -88,6 +88,12 @@ export class Volumes
   jobs: table<string, string>
   said: table<string, string>
 
+  -- Drives asked to be erased of which the system has not said anything
+  -- yet, and since when: they are being erased, as far as the window goes,
+  -- for `patience` seconds.
+  local asked: table<string, float> = {}
+  static const patience: float = 5.0
+
   -- What the file said last, not to read it again unchanged.
   local text: string
 
@@ -113,6 +119,7 @@ export class Volumes
     self.disks = {}
     self.jobs = {}
     self.said = {}
+    self.asked = {}
     for line in String.split(text, "\n") do
       local f = String.split(line, "\t")
       if f[1] == "disk" and #f >= 6 then
@@ -132,6 +139,32 @@ export class Volumes
     return true
   end
 
+  -- `device` was asked to be erased.
+  fn ask(device: string) -> nil
+    self.asked[device] = Os.clock()
+  end
+
+  -- How a job on `device` is going: "erasing", "done", "failed", or ""
+  -- where there is none.
+  fn job(device: string) -> string
+    local since: float? = self.asked[device]
+    if since != nil and Os.clock() - since! < Volumes.patience then
+      return "erasing"
+    end
+    return self.jobs[device] ?? ""
+  end
+
+  -- One of those has waited long enough: the window is to be built again.
+  fn gaveUp() -> boolean
+    for device, since in self.asked do
+      if Os.clock() - since >= Volumes.patience then
+        Table.removeKey(self.asked, device)
+        return true
+      end
+    end
+    return false
+  end
+
   -- The volume called `device`, on whichever disk.
   fn volume(device: string) -> Volume?
     for disk in self.disks do
@@ -148,7 +181,7 @@ export class Volumes
   -- not while it is being erased.
   fn usable(volume: Volume) -> boolean
     local disk = self.diskOf(volume)
-    local busy = (self.jobs[volume.device] ?? "") == "erasing"
+    local busy = self.job(volume.device) == "erasing"
     return disk != nil and disk!.removable and not busy
   end
 

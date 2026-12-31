@@ -4,6 +4,7 @@
 
 from shine import Graphics
 from uikit import *
+from Beat import Sliding, Slide
 from Look import Look
 from "wmapi" import SystemLook
 
@@ -12,13 +13,13 @@ export class Foot
   -- "System:" and its value at the right, in its graph's colour where
   -- it has one.
   static fn stat(label: string, value: string, colour: Color? = nil) -> View
-    local ink = colour ?? SystemLook.text
-    local cells: table<View> = {
-      Text(label .. ":").role(TextRole.Callout).foregroundStyle(SystemLook.dimText).lineLimit(1).expanded(),
-      TabularFigures(Text(value).role(TextRole.Callout).foregroundStyle(ink).lineLimit(1)),
-    }
-    return HStack(alignment: StackAlignment.Center, spacing: 8.0, children: cells)
-      .accessibility(role: AccessRole.Text, label: label, value: value)
+    return Stat(label, value, colour)
+  end
+
+  -- The same, counting to `figure` from what it was as a sample brings it:
+  -- `say` words it, and those on the way.
+  static fn figure(label: string, figure: float, say: fn(float) -> string, colour: Color? = nil) -> View
+    return Stat(label, say(figure), colour, figure, say)
   end
 
   -- Figures one under another, `width` wide, in the middle of the
@@ -60,12 +61,12 @@ export class Foot
   -- How full something is, as a bar of parts, each a share 0 to 1 in its
   -- colour; the rest empty.
   static fn bar(shares: table<float>, colours: table<Color>, height: float = 8.0) -> View
-    local paint = fn(x: float, y: float, width: float, tall: float)
+    local paint = fn(now: table<float>, x: float, y: float, width: float, tall: float)
       SystemLook.well.apply()
       Graphics.rectangle("fill", x, y, width, tall, tall / 2.0)
       local at = x
-      for i = 1, #shares do
-        local wide = Math.clamp(shares[i], 0.0, 1.0) * width
+      for i = 1, #now do
+        local wide = Math.clamp(now[i], 0.0, 1.0) * width
         if wide >= 1.0 then
           colours[i].apply()
           Graphics.rectangle("fill", at, y, Math.min(wide, x + width - at), tall, tall / 2.0)
@@ -73,7 +74,7 @@ export class Foot
         end
       end
     end
-    return Canvas(painter: paint, height: height)
+    return Sliding(shares, paint, height: height)
   end
 
   -- The panel itself: what it holds spread evenly across it, a line
@@ -93,5 +94,89 @@ export class Foot
       -- fills what its heading leaves, and with no height set has none.
       row.padding(insets: inset).frame(height: Look.footHeight()).background(SystemLook.bar)
     end
+  end
+end
+
+-- One figure of a panel: its name, and its value against the right, drawn
+-- as one view. A sample changes most of them, and with a text each and
+-- what holds them they were most of what was built for it.
+export class Stat extends View
+  label: string
+  value: string
+  colour: Color?
+  figure: float?
+  say: (fn(float) -> string)?
+
+  static const gap: float = 8.0
+  -- How many changes it counts in (`Slide`).
+  static const steps: integer = 4
+
+  fn init(
+    label: string,
+    value: string,
+    colour: Color? = nil,
+    figure: float? = nil,
+    say: (fn(float) -> string)? = nil,
+    key: string? = nil
+  )
+    self.super(key)
+    self.label = label
+    self.value = value
+    self.colour = colour
+    self.figure = figure
+    self.say = say
+  end
+
+  fn semantics(el: Element) -> Semantics?
+    return Semantics(role: AccessRole.Text, label: self.label, value: self.value)
+  end
+
+  fn style(ink: Color) -> TextStyle
+    return TextStyle().withSize(TextRole.Callout.size()).withWeight(TextRole.Callout.weight()).withColor(ink)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.constrain(Size(constraints.maxWidth, self.style(SystemLook.text).lineHeight()))
+  end
+
+  fn laysOutAs(old: View) -> boolean
+    return old is Stat
+  end
+
+  -- Whether its name has room beside its value in `width`.
+  fn fits(width: float) -> boolean
+    local style = self.style(SystemLook.text)
+    return style.measure(self.label .. ":").width + Stat.gap + style.tabular().measure(self.value).width <= width
+  end
+
+  fn ticks() -> boolean
+    return self.figure != nil
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local slide = Slide.of(el.data.scratch, {self.figure!}, Stat.steps)
+    if slide.step(dt) then
+      el.markNeedsPaint()
+    elseif not slide.moving() then
+      el.rest()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local said = self.value
+    if self.figure != nil then
+      local slide = Slide.of(el.data.scratch, {self.figure!}, Stat.steps)
+      if slide.moving() then
+        local say = self.say!
+        said = say(slide.now()[1]!)
+      end
+    end
+    local width = el.size.width
+    local figures = self.style(self.colour ?? SystemLook.text).tabular()
+    local shown = figures.truncated(said, width)
+    local wide = figures.measure(shown).width
+    figures.draw(shown, x + width - wide, y)
+    local names = self.style(SystemLook.dimText)
+    names.draw(names.truncated(self.label .. ":", Math.max(width - wide - Stat.gap, 0.0)), x, y)
   end
 end

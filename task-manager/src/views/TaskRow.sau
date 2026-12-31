@@ -3,6 +3,7 @@
 -- it; or a heading over a group of them. A click chooses a process, a
 -- double click opens its info, a click on the arrow folds or opens it.
 
+from shine import Graphics
 from uikit import *
 from model import Line, Task
 from Columns import Column
@@ -19,7 +20,6 @@ export class TaskRow extends View
   -- All the memory there is, in kB, for a process's share of it.
   memory: integer
   chosen: boolean
-  striped: boolean
   onChosen: Action
   onOpened: Action
   onToggled: Action
@@ -29,18 +29,16 @@ export class TaskRow extends View
     columns: table<Column>,
     memory: integer,
     chosen: boolean,
-    striped: boolean,
     onChosen: Action,
     onOpened: Action,
     onToggled: Action,
     key: string? = nil
   )
-    self.super(key ?? ("pid:" .. line.pid() .. ":" .. line.heading))
+    self.super(key ?? line.id())
     self.line = line
     self.columns = columns
     self.memory = memory
     self.chosen = chosen
-    self.striped = striped
     self.onChosen = onChosen
     self.onOpened = onOpened
     self.onToggled = onToggled
@@ -54,8 +52,6 @@ export class TaskRow extends View
     local fill: Color? = nil
     if self.chosen then
       fill = SystemLook.chosen
-    elseif self.striped then
-      fill = SystemLook.stripe
     end
     local dim = SystemLook.dimText
     if self.chosen then
@@ -103,10 +99,11 @@ export class TaskRow extends View
     local open = fn(x: float, y: float)
       opened()
     end
-    -- On a tablet a finger that lands may be scrolling: a tap chooses.
+    -- Chosen as it is pressed, which is its answer; on a tablet a finger
+    -- that lands may be scrolling: it lights, and a tap chooses.
     local held: View = GestureArea(child: shown, onTapDown: self.onChosen, onDoubleTapAt: open)
     if DeviceForm.tablet() then
-      held = GestureArea(child: shown, onTap: self.onChosen, onDoubleTapAt: open)
+      held = Pressable.row(shown, onTap: self.onChosen, onDoubleTapAt: open, radius: SystemLook.corner(5.0))
     end
     local expanded: boolean? = nil
     if self.line.opens then
@@ -133,12 +130,7 @@ export class TaskRow extends View
       Table.insert(cells, Spacer().frame(width: depth))
     end
     if line.opens then
-      local glyph = Icons.chevronRight
-      if line.open then
-        glyph = Icons.expandMore
-      end
-      local icon = Icon(glyph, size: 14.0, color: SystemLook.dimText)
-      arrow = GestureArea(child: icon.frame(width: 14.0, height: 14.0), onTap: self.onToggled)
+      arrow = Pressable(Arrow(line.open), onTap: self.onToggled)
     end
     Table.insert(cells, arrow)
     Table.insert(cells, text.expanded())
@@ -188,5 +180,65 @@ export class TaskRow extends View
     local inset = EdgeInsets.only(left: 10.0, bottom: 2.0)
     return text.padding(insets: inset).aligned(Alignment.bottomLeft()).frame(height: Look.rowHeight())
       .accessibility(role: AccessRole.Heading, label: said)
+  end
+end
+
+-- The arrow of a row with rows under it: along the row while they are
+-- folded, turned down as they open.
+export class Arrow extends View
+  open: boolean
+
+  fn init(open: boolean, key: string? = nil)
+    self.super(key)
+    self.open = open
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.constrain(Size(14.0, 14.0))
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  local fn turn(el: Element) -> AnimationController
+    return motionOn(el.data.scratch, "turn", self.open, Durations.fast, Easings.move)
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if stepMotions(el, {self.turn(el)}, dt) then
+      el.markNeedsPaint()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local quarter = self.turn(el).value * Math.pi / 2.0
+    -- Turned at once with Reduce motion.
+    if MotionPrefs.reduced then
+      quarter = 0.0
+      if self.open then
+        quarter = Math.pi / 2.0
+      end
+    end
+    local cx = x + el.size.width / 2.0
+    local cy = y + el.size.height / 2.0
+    local c = Math.cos(quarter)
+    local s = Math.sin(quarter)
+    local side = 1.0
+    if Locale.rightToLeft() then
+      side = -1.0
+    end
+    -- Its three corners, the point in front.
+    local at = fn(px: float, py: float) -> (float, float)
+      return cx + (px * c - py * s) * side, cy + px * s + py * c
+    end
+    local ax, ay = at(-1.75, -3.5)
+    local bx, by = at(1.75, 0.0)
+    local dx, dy = at(-1.75, 3.5)
+    SystemLook.dimText.apply()
+    Graphics.setLineWidth(1.5)
+    Graphics.line(ax, ay, bx, by)
+    Graphics.line(bx, by, dx, dy)
+    Graphics.setLineWidth(1.0)
   end
 end
