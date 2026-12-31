@@ -385,6 +385,17 @@ describe "Files answering a press" do
     t.close()
   end
 
+  test "the room on the disk is put in at the foot, the count not fading for it" do
+    local t = opened(Device.computer(), "list")
+    expect(t.has("5 items, 51.2 GB available")).toBeTrue()
+    Moved.browser!.available = 2000000000
+    FilesWindow.stale = true
+    t.pump(2)
+    expect(t.has("5 items, 2.0 GB available")).toBeTrue()
+    expect(t.has("5 items, 51.2 GB available")).toBeFalse()
+    t.close()
+  end
+
   test "the sidebar slides over the folder with nothing built or laid out" do
     local t = opened(Device.tabletUpright(), "list")
     t.tap("Sidebar", AccessRole.Button, settles: false)

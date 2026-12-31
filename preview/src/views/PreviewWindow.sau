@@ -330,7 +330,7 @@ export class PreviewWindow extends View
   static fn notice(said: string) -> View
     local text = Text(said).role(TextRole.Callout).foregroundStyle(SystemLook.warning)
     local inset = EdgeInsets.symmetric(horizontal: 12.0)
-    return text.lineLimit(1).padding(insets: inset).frame(height: Sizes.foot()).background(
+    return text.lineLimit(1).padding(insets: inset).aligned(Alignment.centerLeft()).frame(height: Sizes.foot()).background(
       SystemLook.bar
     )
   end

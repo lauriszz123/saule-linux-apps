@@ -177,3 +177,29 @@ describe "Preview moving" do
     t.close()
   end
 end
+
+describe "What went wrong, in Preview" do
+  test "is said in the middle of the line at the foot" do
+    FakeWm.install()
+    local text = "“picture.png” could not be found."
+    local t = Tester(PreviewWindow.notice(text), width: 600, height: Math.ceil(Sizes.foot()) ?? 24)
+    -- The first and the last line of it that has any ink.
+    local ground = t.pixel(1.0, 1.0)
+    local top = -1
+    local bottom = -1
+    for y = 0, (Math.floor(Sizes.foot()) ?? 24) - 1 do
+      for x = 12, 200 do
+        if t.pixel(x as float, y as float) != ground then
+          if top < 0 then
+            top = y
+          end
+          bottom = y
+        end
+      end
+    end
+    expect(top > 0).toBeTrue()
+    local middle = ((top + bottom + 1) as float) / 2.0
+    expect(Math.abs(middle - Sizes.foot() / 2.0) <= 2.0).toBeTrue()
+    t.close()
+  end
+end
