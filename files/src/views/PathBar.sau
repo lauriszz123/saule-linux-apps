@@ -37,7 +37,10 @@ export class PathBar extends View
     local wide = browser.width <= 0.0 or browser.width >= Look.wide(430.0)
     local roomy = browser.width <= 0.0 or browser.width >= Look.wide(280.0)
 
+    -- What it says, by name: something else said fades in as it goes.
+    local saying = "count"
     if self.notice != "" then
+      saying = self.notice
       local said = Text(self.notice).font(Look.smallSize).foregroundStyle(SystemLook.warning)
       Table.insert(parts, said.lineLimit(1))
     end
@@ -46,6 +49,7 @@ export class PathBar extends View
     -- to stop.
     local unpacking = Archive.unpacking()
     if unpacking != "" then
+      saying = "unpacking " .. unpacking
       local share: float? = nil
       if Archive.progress() >= 0.0 then
         share = Archive.progress()
@@ -53,8 +57,8 @@ export class PathBar extends View
       local named = Text("Opening “" .. Folder.nameOf(unpacking) .. "”").font(Look.smallSize).foregroundStyle(SystemLook.dimText)
       Table.insert(parts, named.lineLimit(1))
       Table.insert(parts, ProgressView(value: share, height: 4.0).frame(width: 90.0))
-      Table.insert(parts, GestureArea(
-        child: Icon(Icons.close, size: 12.0, color: SystemLook.dimText).padding(2.0),
+      Table.insert(parts, Pressable(
+        Icon(Icons.close, size: 12.0, color: SystemLook.dimText).padding(2.0),
         onTap: fn()
           Archive.cancel()
           refresh()
@@ -76,6 +80,7 @@ export class PathBar extends View
     end
     -- Centred, as a Mac's status bar has it, unless something is said.
     if self.notice == "" and unpacking == "" then
+      saying = count
       Table.insert(parts, Spacer())
     end
 
@@ -85,7 +90,7 @@ export class PathBar extends View
       children: parts
     )
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
-    return row.padding(insets: inset).frame(height: Look.footHeight).background(
+    return Appear(row.padding(insets: inset), id: saying, rise: 0.0).frame(height: Look.footHeight).background(
       PathBar.ground()
     )
   end

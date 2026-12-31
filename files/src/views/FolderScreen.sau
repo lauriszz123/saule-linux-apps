@@ -1,0 +1,176 @@
+-- The folder as the window shows it beside its sidebar: a bar at the top,
+-- what is in it, and a bar along its foot; and how one folder takes the
+-- place of another (`FolderSlide`).
+
+from uikit import *
+from model import Browser
+from Look import Look
+from PickBar import PickBar
+from Sidebar import Sidebar
+from FolderSlide import FolderSlide
+from FilesBar import FilesBar
+from TouchBar import TouchBar
+from FileList import FileList
+from FileTiles import FileTiles
+from ComputerView import ComputerView
+from PathBar import PathBar
+from Menus import Menus
+from "wmapi" import DeviceForm
+
+export class FolderScreen
+  -- What went wrong last, said at the foot.
+  static notice: string = ""
+
+  -- A pinch under way: how far it has gone, and when it last moved.
+  static pinch: float = 1.0
+  static pinchAt: float = -10.0
+
+  -- How far the folder is from the window's left: past the sidebar, or
+  -- nothing where the sidebar comes over it (a tablet held upright).
+  static fn besideSidebar(browser: Browser) -> float
+    if Sidebar.overlay then
+      return 0.0
+    end
+    return Look.sidebar(browser.compact)
+  end
+
+  -- How tall the top of the folder is: the bar, or on a tablet or a
+  -- phone the bar with the large title and the search under it.
+  static fn topHeight() -> float
+    if Look.tablet then
+      return TouchBar.height()
+    end
+    return Look.barHeight
+  end
+
+  static fn of(browser: Browser, refresh: Action, context: BuildContext) -> View
+    -- On a tablet or a phone the whole of a folder's screen goes, its name
+    -- and its bars with it.
+    if Look.tablet then
+      return FolderSlide(browser, fn(shown: Browser) -> View
+        return FolderScreen.byTouch(shown, refresh, context)
+      end, refresh)
+    end
+    -- On a computer the bars stay, and what is between them changes.
+    local content = FolderSlide(browser, fn(shown: Browser) -> View
+      return FolderScreen.space(shown, refresh, context)
+    end, refresh, small: true)
+    local foot = FolderScreen.foot(browser, refresh)
+    return VStack(alignment: StackAlignment.Fill) do
+      FilesBar(browser, refresh)
+      content.expanded()
+      show(foot)
+    end
+  end
+
+  -- On a tablet or a phone: iPadOS Files' top, the name large.
+  static fn byTouch(browser: Browser, refresh: Action, context: BuildContext) -> View
+    local space = FolderScreen.space(browser, refresh, context)
+    local foot = FolderScreen.foot(browser, refresh)
+    return VStack(alignment: StackAlignment.Fill) do
+      TouchBar(browser, refresh)
+      space.expanded()
+      show(foot)
+      -- On a tablet nothing is kept under the line along its foot; on a
+      -- phone, the tab bar is there.
+      if not Sidebar.phone() then
+        Spacer().frame(height: DeviceForm.homeBar).background(PathBar.ground())
+      end
+    end
+  end
+
+  -- The bar under the rows, which fade out over it as they scroll: the
+  -- count, or what Select does, one rising in as the other goes.
+  static fn foot(browser: Browser, refresh: Action) -> View
+    if browser.selecting then
+      return BarArea(Appear(PickBar(browser, refresh), id: "select"))
+    end
+    return BarArea(Appear(PathBar(browser, FolderScreen.notice, refresh), id: "count"))
+  end
+
+  -- What is in the folder.
+  static fn content(browser: Browser, refresh: Action) -> View
+    local shown: View? = nil
+    -- By name for how it is shown: the icons fade in as the list goes. (In
+    -- another order each goes to its new place instead, `MovingCells`.)
+    local id = browser.layout
+    if browser.atComputer() then
+      shown = ComputerView(browser, refresh)
+      id = "computer"
+    elseif browser.layout == "icons" then
+      shown = FileTiles(browser, refresh)
+    else
+      shown = FileList(browser, refresh)
+    end
+    -- Nothing in it: said, in the middle, rather than an empty page.
+    local nothing: View? = nil
+    if #browser.entries == 0 then
+      nothing = EmptyState("No Items")
+      if String.trim(browser.query) != "" then
+        nothing = EmptyState(
+          "No Results",
+          detail: "Nothing in this folder is called “" .. String.trim(browser.query) .. "”."
+        )
+      end
+    end
+    return ZStack(children: {Appear(shown!, id: id, rise: 0.0), Presence(nothing, fade: true)})
+  end
+
+  -- The folder's own space: a press there chooses nothing; a right click
+  -- brings the folder's menu.
+  static fn space(browser: Browser, refresh: Action, context: BuildContext) -> View
+    return GestureArea(
+      child: FolderScreen.content(browser, refresh),
+      onTapDown: fn()
+        if browser.renaming != "" then
+          browser.finishRenaming()
+        end
+        if not browser.selecting then
+          browser.choose("")
+        end
+        refresh()
+      end,
+      -- A pinch over the icons sizes them; over the list, spread apart,
+      -- it shows icons, and drawn together, a list, as iPadOS Files does.
+      onZoom: fn(scale: float, x: float, y: float) -> boolean
+        if FolderScreen.pinched(browser, scale) then
+          refresh()
+        end
+        return true
+      end,
+      onSecondaryTapAt: fn(x: float, y: float)
+        local origin = absoluteOf(context.element())
+        showMenu(
+          context,
+          origin.dx + FolderScreen.besideSidebar(browser) + x,
+          origin.dy + FolderScreen.topHeight() + 1.0 + y,
+          items: Menus.forFolder(browser, refresh),
+          width: 200.0
+        )
+      end
+    )
+  end
+
+  -- Two fingers `scale` further apart. True when what is shown changed.
+  static fn pinched(browser: Browser, scale: float) -> boolean
+    -- The pinch so far: its steps come a little at a time.
+    local now = Os.clock()
+    if now - FolderScreen.pinchAt > 0.3 then
+      FolderScreen.pinch = 1.0
+    end
+    FolderScreen.pinchAt = now
+    FolderScreen.pinch = FolderScreen.pinch * scale
+    if browser.layout == "icons" then
+      if FolderScreen.pinch >= 0.8 or Look.tileIcon > 36.5 then
+        return Look.pinchTiles(scale)
+      end
+      browser.layout = "list"
+    elseif FolderScreen.pinch > 1.25 then
+      browser.layout = "icons"
+    else
+      return false
+    end
+    FolderScreen.pinch = 1.0
+    return true
+  end
+end

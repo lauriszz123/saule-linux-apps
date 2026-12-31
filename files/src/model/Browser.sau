@@ -72,10 +72,6 @@ export class Browser extends Picking
   -- In Computer, each disk's size and room left, by its path.
   room: table<string, table<integer>>
 
-  -- Everything listed, said as one text: when it differs from last
-  -- time, the folder changed behind the window's back.
-  local listed: string
-
   -- When the folder itself was last changed (something put in it, taken
   -- out or renamed), as of the last reading, and how many times it has
   -- been looked at since without being read (see `look`).
@@ -86,9 +82,9 @@ export class Browser extends Picking
   -- look, only when it says it changed, and now and then besides.
   static few: integer = 400
 
-  -- `measured` false: the room on its disk is not asked for (a folder
-  -- shown as it was, sliding).
-  fn init(folder: string, measured: boolean = true)
+  -- With `entries`, a folder shown as it was (`FolderSlide`): what it held
+  -- then, and neither it nor the room on its disk looked at.
+  fn init(folder: string, entries: table<Entry>? = nil)
     self.folder = folder
     self.super()
     self.readable = true
@@ -112,13 +108,14 @@ export class Browser extends Picking
     self.undoable = {}
     self.available = -1
     self.room = {}
-    self.listed = ""
     self.stamp = 0
     self.looks = 0
-    self.reload()
-    if measured then
-      self.measure()
+    if entries != nil then
+      self.entries = entries!
+      return
     end
+    self.reload()
+    self.measure()
   end
 
   -- When the folder itself was last changed, as the system has it.
@@ -174,15 +171,7 @@ export class Browser extends Picking
       Folder.sort(shown, self.by, self.ascending)
     end
     self.list(shown)
-
-    local said: table<string> = {self.folder}
-    for entry in shown do
-      Table.insert(said, entry.name .. entry.size .. entry.modified)
-    end
-    local now = String.join("|", said)
-    local changed = now != self.listed
-    self.listed = now
-    return changed
+    return self.changed(self.folder)
   end
 
   -- How much room the disk has: asked when the folder changes, not with
@@ -265,7 +254,10 @@ export class Browser extends Picking
     self.show(folder)
   end
 
-  local fn show(folder: string) -> nil
+  -- `returned`: come back to, not gone into (`Picking.scrolled`).
+  local fn show(folder: string, returned: boolean = false) -> nil
+    self.entered = false
+    self.returned = returned
     self.folder = folder
     self.choose("")
     self.renaming = ""
@@ -278,6 +270,11 @@ export class Browser extends Picking
     return #self.behind > 0
   end
 
+  -- The folder Back goes to, or "".
+  fn before() -> string
+    return self.behind[#self.behind] ?? ""
+  end
+
   fn canGoForward() -> boolean
     return #self.ahead > 0
   end
@@ -286,7 +283,7 @@ export class Browser extends Picking
     local to = Table.remove(self.behind)
     if to != nil then
       Table.insert(self.ahead, self.folder)
-      self.show(to!)
+      self.show(to!, true)
     end
   end
 
@@ -294,7 +291,7 @@ export class Browser extends Picking
     local to = Table.remove(self.ahead)
     if to != nil then
       Table.insert(self.behind, self.folder)
-      self.show(to!)
+      self.show(to!, true)
     end
   end
 
@@ -304,6 +301,7 @@ export class Browser extends Picking
     local parent = Folder.parent(here)
     if parent != here and not self.atTag() then
       self.go(parent)
+      self.returned = true
       self.choose(here)
     end
   end
@@ -348,6 +346,7 @@ export class Browser extends Picking
   fn open(entry: Entry) -> nil
     if entry.folder then
       self.go(entry.path)
+      self.entered = true
       return
     end
     if Archive.opens(entry.name) then
@@ -457,7 +456,9 @@ export class Browser extends Picking
     if problem != "" then
       self.notice = problem
     else
-      self.choose(Folder.join(Folder.parent(path), String.trim(name)))
+      local now = Folder.join(Folder.parent(path), String.trim(name))
+      self.named(path, now)
+      self.choose(now)
     end
     self.reload()
   end

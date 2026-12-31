@@ -112,18 +112,19 @@ export class TagSheet extends View
         browser.reload()
         refresh()
       end
-      local tick: View = Spacer().frame(width: 18.0)
+      local tick: View? = nil
       if on then
         tick = Text("✓").font(TextRole.Body.size()).bold().foregroundStyle(SystemLook.link)
       end
       local row = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
         TagDot(tag.colour, ring: false).frame(width: 14.0, height: 14.0)
         Text(tag.name).font(TextRole.Body.size()).foregroundStyle(SystemLook.text).expanded()
-        show(tick)
+        Presence(tick, fade: true)
       end
-      local pressed = GestureArea(
-        child: row.padding(insets: EdgeInsets.symmetric(horizontal: 6.0)).frame(height: 44.0),
-        onTap: flip
+      local pressed = Pressable.row(
+        row.padding(insets: EdgeInsets.symmetric(horizontal: 6.0)).frame(height: 44.0),
+        onTap: flip,
+        radius: SystemLook.corner(8.0)
       )
       Table.insert(rows, pressed.accessibility(role: AccessRole.Checkbox, label: tag.name, checked: on))
     end

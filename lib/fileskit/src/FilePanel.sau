@@ -179,11 +179,17 @@ export class FilePanel extends View
       Table.insert(items, FilePanel.naming(state, finish, refresh))
     end
     Table.insert(items, FilePanel.head(state, refresh))
-    Table.insert(items, FilePanel.list(state, finish, refresh))
+    -- What could not be done opens its own room under the list.
+    local said: View? = nil
     if state.problem != "" then
-      local said = Text(state.problem).font(11.0)
-      Table.insert(items, said.foregroundStyle(SystemLook.warning))
+      local problem = Text(state.problem).font(11.0).foregroundStyle(SystemLook.warning)
+      said = problem.padding(insets: EdgeInsets.only(top: 10.0))
     end
+    local listed = FilePanel.list(state, finish, refresh)
+    Table.insert(items, VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
+      show(listed)
+      Presence(said, fade: true, grows: true)
+    end)
     Table.insert(items, FilePanel.foot(state, finish, cancel))
 
     local column = VStack(
@@ -235,7 +241,7 @@ export class FilePanel extends View
     end, 18.0, named: "Enclosing Folder")
     local title = Text(Places.title(state.folder)).font(14.0).foregroundStyle(SystemLook.text)
       .accessibility(role: AccessRole.Heading, label: Places.title(state.folder), level: 2)
-    local parts: table<View> = {up, title, Spacer()}
+    local parts: table<View> = {up, Appear(title, id: state.folder, rise: 0.0), Spacer()}
     for place in Places.favourites() do
       local path = place.path
       Table.insert(parts, FilePanel.link(place.title, fn()
@@ -255,7 +261,7 @@ export class FilePanel extends View
   static fn link(title: string, action: Action, size: float, named: string? = nil) -> View
     local label = Text(title).font(size).foregroundStyle(SystemLook.dimText)
     local inset = EdgeInsets.symmetric(horizontal: 4.0, vertical: 1.0)
-    return GestureArea(child: label.padding(insets: inset), onTap: action)
+    return Pressable(label.padding(insets: inset), onTap: action)
       .accessibility(role: AccessRole.Button, label: named ?? title)
   end
 
@@ -291,7 +297,24 @@ export class FilePanel extends View
         key: state.folder
       )
     end
-    return well.accessibility(role: AccessRole.List, label: "Files").frame(height: FilePanel.listHeight).background(
+    -- A folder gone into comes in from close by as the last fades, from the
+    -- other side going back out: its depth is how many folders it is in.
+    local depth = 1
+    for part in String.split(state.folder, "/") do
+      if part != "" then
+        depth += 1
+      end
+    end
+    local pages = NavigationStack(
+      root: Spacer(),
+      top: well,
+      page: state.folder,
+      depth: depth,
+      background: Colors.transparent,
+      small: true,
+      key: "folders"
+    )
+    return pages.accessibility(role: AccessRole.List, label: "Files").frame(height: FilePanel.listHeight).background(
       SystemLook.well,
       SystemLook.corner(8.0)
     )
@@ -333,8 +356,9 @@ export class FilePanel extends View
     if entry.folder then
       said = "Folder, " .. said
     end
-    return GestureArea(
-      child: row.padding(insets: inset).background(fill, SystemLook.corner(5.0)),
+    return Pressable.row(
+      row.padding(insets: inset).background(fill, SystemLook.corner(5.0)),
+      radius: SystemLook.corner(5.0),
       onTapDown: choose,
       onDoubleTapAt: fn(x: float, y: float)
         state.chosen = entry.path

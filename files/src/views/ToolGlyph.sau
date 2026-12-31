@@ -24,12 +24,16 @@ export class ToolGlyph extends View
   end
 
   fn paint(el: Element, x: float, y: float) -> nil
-    local s = Math.min(el.size.width, el.size.height)
-    local left = x + (el.size.width - s) / 2.0
-    local top = y + (el.size.height - s) / 2.0
-    self.colour.apply()
+    ToolGlyph.draw(self.kind, self.colour, x, y, el.size)
+  end
+
+  static fn draw(kind: string, colour: Color, x: float, y: float, size: Size) -> nil
+    local s = Math.min(size.width, size.height)
+    local left = x + (size.width - s) / 2.0
+    local top = y + (size.height - s) / 2.0
+    colour.apply()
     Graphics.setLineWidth(Math.max(s * 0.08, 1.5))
-    match self.kind
+    match kind
       case "sidebar" then
         local w = s * 0.86
         local h = s * 0.68

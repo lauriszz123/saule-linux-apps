@@ -91,6 +91,42 @@ describe "The file panel" do
     expect(t!.has("Documents", AccessRole.ListItem)).toBeTrue()
   end
 
+  test "a folder gone into comes in from close by as the last fades" do
+    state!.askOpen(home .. "/Documents")
+    open()
+    state!.go(home .. "/Documents/Letters")
+    t!.tap("Letters", AccessRole.ListItem, settles: false)
+    t!.pump(2)
+    local x: float, y: float = t!.middle("To Anna.txt", AccessRole.ListItem)
+    expect(t!.has("Notes.txt", AccessRole.ListItem)).toBeTrue()
+    t!.settle()
+    local there: float, down: float = t!.middle("To Anna.txt", AccessRole.ListItem)
+    expect(x > there and x < there + 30.0).toBeTrue()
+    expect(t!.has("Notes.txt", AccessRole.ListItem)).toBeFalse()
+  end
+
+  test "a row is lit faintly under a pointer" do
+    state!.askOpen(home .. "/Documents")
+    open()
+    local x: float, y: float = t!.middle("Notes.txt", AccessRole.ListItem)
+    local plain = t!.pixel(x, y - 9.0)
+    t!.hover("Notes.txt", AccessRole.ListItem)
+    t!.settle()
+    expect(t!.pixel(x, y - 9.0) == plain).toBeFalse()
+  end
+
+  test "what is wrong opens its room under the list" do
+    state!.askSave(home .. "/Documents", "a/b")
+    open()
+    local x: float, y: float = t!.middle("Save", AccessRole.Button)
+    t!.tap("Save", AccessRole.Button, settles: false)
+    t!.pump(3)
+    local ax: float, coming: float = t!.middle("Save", AccessRole.Button)
+    t!.settle()
+    local bx: float, there: float = t!.middle("Save", AccessRole.Button)
+    expect(coming > y and coming < there).toBeTrue()
+  end
+
   test "saves under the name typed, and not one with a slash" do
     state!.askSave(home .. "/Documents", "Untitled.txt")
     open()

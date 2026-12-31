@@ -1,0 +1,404 @@
+from uikit import *
+from "wmapi" import FakeWm, SystemLook
+from "fileskit" import SortBy
+from model import Browser
+from views import FilesWindow, FolderPicker, Look, Sidebar
+from support.Home import home, file
+
+-- What moves in Files' window as its things change: they go to their new
+-- places from where they were, come and go rather than switch, and answer
+-- a press. Seen a few frames in, and once it has all come to rest.
+class Moved
+  static browser: Browser? = nil
+  static docs: string = ""
+end
+
+fn opened(device: Device, layout: string, more: integer = 0) -> Tester
+  Moved.docs = home() .. "/Documents"
+  for i = 1, more do
+    file(Moved.docs .. "/" .. String.format("file %03d.txt", i), 1000 + i, 1700000000 + i)
+  end
+  Touch.setOn(device.touch)
+  Look.fit()
+  if device.touch then
+    Look.useTablet()
+  end
+  Moved.browser = Browser(Moved.docs)
+  Moved.browser!.layout = layout
+  return Tester(FilesWindow(Moved.browser!).background(SystemLook.window), device: device)
+end
+
+fn across(t: Tester, name: string) -> float
+  local x: float, y: float = t.middle(name, AccessRole.ListItem)
+  return x
+end
+
+fn down(t: Tester, name: string) -> float
+  local x: float, y: float = t.middle(name, AccessRole.ListItem)
+  return y
+end
+
+-- The colours in a box round (`x`, `y`), read across.
+fn seen(t: Tester, x: float, y: float, reach: float = 24.0) -> table<integer>
+  local found: table<integer> = {}
+  local dy = -reach
+  while dy <= reach do
+    local dx = -reach
+    while dx <= reach do
+      Table.insert(found, t.pixel(x + dx, y + dy))
+      dx += 2.0
+    end
+    dy += 2.0
+  end
+  return found
+end
+
+fn differ(a: table<integer>, b: table<integer>) -> boolean
+  for i = 1, #a do
+    if a[i] != b[i] then
+      return true
+    end
+  end
+  return false
+end
+
+fn between(at: float, one: float, other: float) -> boolean
+  return at > Math.min(one, other) + 0.5 and at < Math.max(one, other) - 0.5
+end
+
+describe "Files moving to their places" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+    MotionPrefs.reduced = false
+    Look.tablet = false
+    Sidebar.close()
+    Touch.setOn(false)
+    Look.fit()
+  end
+
+  test "in another order, the rows go there from where they were" do
+    local t = opened(Device.computer(), "list")
+    local was = down(t, "notes.txt")
+    Moved.browser!.sortTo(SortBy.Size)
+    FilesWindow.stale = true
+    t.pump(4)
+    local onTheWay = down(t, "notes.txt")
+    LayoutStats.reset()
+    t.pump(2)
+    -- Drawn nearer each frame: nothing is laid out for it.
+    expect(LayoutStats.ran).toBe(0)
+    t.settle()
+    local there = down(t, "notes.txt")
+    expect(there == was).toBeFalse()
+    expect(between(onTheWay, was, there)).toBeTrue()
+    t.close()
+  end
+
+  test "the icons too, across and down" do
+    local t = opened(Device.computer(), "icons")
+    local was = across(t, "notes.txt")
+    Moved.browser!.sortTo(SortBy.Size)
+    FilesWindow.stale = true
+    t.pump(4)
+    local onTheWay = across(t, "notes.txt")
+    t.settle()
+    expect(between(onTheWay, was, across(t, "notes.txt"))).toBeTrue()
+    t.close()
+  end
+
+  test "with Reduce motion they are simply there" do
+    local t = opened(Device.computer(), "list")
+    MotionPrefs.reduced = true
+    Moved.browser!.sortTo(SortBy.Size)
+    FilesWindow.stale = true
+    t.pump(3)
+    local soon = down(t, "notes.txt")
+    t.settle()
+    expect(down(t, "notes.txt")).toBe(soon)
+    t.close()
+  end
+
+  test "renamed, a file goes on from the place it had" do
+    local t = opened(Device.computer(), "list")
+    local was = down(t, "notes.txt")
+    local browser = Moved.browser!
+    browser.choose(Moved.docs .. "/notes.txt")
+    browser.startRenaming()
+    browser.typed = "zebra.txt"
+    browser.finishRenaming()
+    FilesWindow.stale = true
+    t.pump(4)
+    local onTheWay = down(t, "zebra.txt")
+    t.settle()
+    expect(between(onTheWay, was, down(t, "zebra.txt"))).toBeTrue()
+    t.close()
+  end
+
+  test "thrown away, one fades where it stood, no longer to be pressed" do
+    local t = opened(Device.computer(), "icons")
+    local x: float, y: float = t.middle("Report.pdf", AccessRole.ListItem)
+    Moved.browser!.choose(Moved.docs .. "/Report.pdf")
+    Moved.browser!.trash()
+    FilesWindow.stale = true
+    t.pump(3)
+    local going = seen(t, x, y)
+    expect(t.has("Report.pdf", AccessRole.ListItem)).toBeFalse()
+    t.settle()
+    expect(differ(going, seen(t, x, y))).toBeTrue()
+    t.close()
+  end
+
+  test "a new file fades in, the others making room" do
+    local t = opened(Device.computer(), "list")
+    local was = down(t, "photo.png")
+    file(Moved.docs .. "/over.txt")
+    Moved.browser!.reload()
+    FilesWindow.stale = true
+    t.pump(4)
+    local x: float, y: float = t.middle("over.txt", AccessRole.ListItem)
+    local coming = seen(t, 200.0, y, 8.0)
+    local moving = down(t, "photo.png")
+    t.settle()
+    expect(between(moving, was, down(t, "photo.png"))).toBeTrue()
+    expect(differ(coming, seen(t, 200.0, y, 8.0))).toBeTrue()
+    t.close()
+  end
+
+  test "a long folder from its other end fades in where it stands" do
+    local t = opened(Device.computer(), "list", 200)
+    Moved.browser!.sortTo(SortBy.Size)
+    FilesWindow.stale = true
+    t.pump(2)
+    local name = Moved.browser!.entries[4].name
+    local soon = down(t, name)
+    local faint = seen(t, 200.0, soon, 8.0)
+    t.settle()
+    expect(down(t, name)).toBe(soon)
+    expect(differ(faint, seen(t, 200.0, soon, 8.0))).toBeTrue()
+    t.close()
+  end
+end
+
+describe "One of Files' folders for another" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+    MotionPrefs.reduced = false
+    Look.tablet = false
+    Sidebar.close()
+    Touch.setOn(false)
+    Look.fit()
+  end
+
+  test "on a computer it comes from close by, the bar staying" do
+    local t = opened(Device.computer(), "list")
+    Moved.browser!.go(Moved.docs .. "/Letters")
+    FilesWindow.stale = true
+    t.pump(3)
+    local coming = across(t, "to Ann.txt")
+    expect(t.has("notes.txt", AccessRole.ListItem)).toBeTrue()
+    expect(#t.findAll("Back", AccessRole.Button)).toBe(1)
+    t.settle()
+    local there = across(t, "to Ann.txt")
+    expect(coming > there and coming < there + 30.0).toBeTrue()
+    expect(t.has("notes.txt", AccessRole.ListItem)).toBeFalse()
+    t.close()
+  end
+
+  test "come back to, it is scrolled as it was left; gone into, at its top" do
+    local t = opened(Device.computer(), "list", 100)
+    t.scroll("file 005.txt", 25.0, role: AccessRole.ListItem)
+    t.settle()
+    local place = down(t, "file 040.txt")
+    Moved.browser!.go(Moved.docs .. "/Letters")
+    FilesWindow.stale = true
+    t.settle()
+    Moved.browser!.back()
+    FilesWindow.stale = true
+    t.settle()
+    expect(down(t, "file 040.txt")).toBe(place)
+    -- From a place it is not in, it is gone into anew.
+    t.tap("Downloads")
+    Moved.browser!.go(Moved.docs)
+    FilesWindow.stale = true
+    t.settle()
+    expect(t.has("file 040.txt", AccessRole.ListItem)).toBeFalse()
+    t.close()
+  end
+
+  test "icons for a list, one fading in as the other goes" do
+    local t = opened(Device.computer(), "list")
+    t.press("ctrl+1")
+    t.settle()
+    Moved.browser!.layout = "list"
+    FilesWindow.stale = true
+    t.pump(2)
+    expect(#t.findAll("notes.txt", AccessRole.ListItem)).toBe(2)
+    t.settle()
+    expect(#t.findAll("notes.txt", AccessRole.ListItem)).toBe(1)
+    t.close()
+  end
+
+  test "nothing found is said, fading in" do
+    local t = opened(Device.computer(), "list")
+    Moved.browser!.search("nothing like it")
+    FilesWindow.stale = true
+    t.pump(2)
+    local x: float, y: float = t.middle("No Results")
+    local faint = seen(t, x, y)
+    t.settle()
+    expect(differ(faint, seen(t, x, y))).toBeTrue()
+    t.close()
+  end
+
+  test "what went wrong comes in at the foot as the count goes" do
+    local t = opened(Device.computer(), "list")
+    Moved.browser!.notice = "Not enough space."
+    FilesWindow.stale = true
+    t.pump(3)
+    expect(t.has("Not enough space.")).toBeTrue()
+    -- Both, each as strong as it has come: the count alone, and beside it.
+    expect(#t.findAll("5 items, 51.2 GB available")).toBe(2)
+    t.close()
+  end
+
+  test "a phone's tab comes as the other goes" do
+    local t = opened(Device.phoneUpright(), "list")
+    t.tap("Tags", AccessRole.Tab)
+    t.tap("Browse", AccessRole.Tab, settles: false)
+    t.pump(2)
+    expect(t.has("Browse", AccessRole.Heading)).toBeTrue()
+    expect(t.has("Tags", AccessRole.Heading)).toBeTrue()
+    t.settle()
+    expect(t.has("Tags", AccessRole.Heading)).toBeFalse()
+    t.close()
+  end
+
+  test "a drive plugged in makes room for itself in the sidebar" do
+    local t = opened(Device.tabletOnItsSide(), "list")
+    local system = Moved.docs .. "/../system"
+    Os.mkdir(system, true)
+    local was = Os.getenv("SAULE_SYSTEM") ?? "/run/saule/system"
+    Os.setenv("SAULE_SYSTEM", system)
+    local x: float, y: float = t.middle("Favourites", AccessRole.Heading)
+    local disks = Io.open(system .. "/disks", IoMode.Write)!
+    disks.write("drive\tsdb1\t/media/stick\tStick\n")
+    disks.close()
+    FilesWindow.stale = true
+    t.pump(4)
+    local ax: float, coming: float = t.middle("Favourites", AccessRole.Heading)
+    t.settle()
+    local bx: float, there: float = t.middle("Favourites", AccessRole.Heading)
+    Os.setenv("SAULE_SYSTEM", was)
+    expect(t.has("Stick")).toBeTrue()
+    expect(between(coming, y, there)).toBeTrue()
+    t.close()
+  end
+
+  test "in Move's sheet a folder comes in beside the one it is in" do
+    local t = opened(Device.tabletUpright(), "list")
+    t.tap("Select")
+    t.tap("notes.txt", AccessRole.ListItem)
+    t.tap("Move", AccessRole.Button)
+    t.tap("Old", AccessRole.Button, settles: false)
+    t.pump(3)
+    expect(#t.findAll("Letters", AccessRole.Button)).toBe(2)
+    t.settle()
+    expect(#t.findAll("Letters", AccessRole.Button)).toBe(1)
+    t.close()
+  end
+end
+
+describe "Files answering a press" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+    MotionPrefs.reduced = false
+    Look.tablet = false
+    Sidebar.close()
+    Touch.setOn(false)
+    Look.fit()
+  end
+
+  test "a row is lit faintly under a pointer, and no longer once it leaves" do
+    local t = opened(Device.computer(), "list")
+    local y = down(t, "notes.txt")
+    local plain = t.pixel(500.0, y - 9.0)
+    t.hover("notes.txt", AccessRole.ListItem)
+    t.settle()
+    expect(t.pixel(500.0, y - 9.0) == plain).toBeFalse()
+    t.hover("Search")
+    t.settle()
+    expect(t.pixel(500.0, y - 9.0)).toBe(plain)
+    t.close()
+  end
+
+  test "an icon sinks under a finger, and springs back" do
+    local t = opened(Device.tabletUpright(), "icons")
+    t.tap("Select")
+    local x: float, y: float = t.middle("Report.pdf", AccessRole.ListItem)
+    t.tapAt(x, y)
+    local plain = seen(t, x, y - 20.0)
+    -- Tapped twice more, picked again: a moment after, on its way back.
+    t.tapAt(x, y)
+    t.tapAt(x, y, settles: false)
+    t.pump(2)
+    expect(differ(plain, seen(t, x, y - 20.0))).toBeTrue()
+    t.settle()
+    expect(differ(plain, seen(t, x, y - 20.0))).toBeFalse()
+    t.close()
+  end
+
+  test "into Select the rows move over for their rings, laid out once" do
+    local t = opened(Device.tabletUpright(), "list")
+    local y = down(t, "notes.txt")
+    t.tap("Select", settles: false)
+    t.pump(2)
+    local early = seen(t, 40.0, y)
+    LayoutStats.reset()
+    t.pump(2)
+    expect(LayoutStats.ran).toBe(0)
+    expect(differ(early, seen(t, 40.0, y))).toBeTrue()
+    t.settle()
+    t.tap("Done")
+    t.close()
+  end
+
+  test "the count and what Select does change places at the foot" do
+    local t = opened(Device.tabletUpright(), "list")
+    t.tap("Select", settles: false)
+    t.pump(2)
+    expect(t.has("Duplicate", AccessRole.Button)).toBeTrue()
+    expect(t.has("5 items, 51.2 GB available")).toBeTrue()
+    t.settle()
+    expect(t.has("5 items, 51.2 GB available")).toBeFalse()
+    t.close()
+  end
+
+  test "the sidebar slides over the folder with nothing built or laid out" do
+    local t = opened(Device.tabletUpright(), "list")
+    t.tap("Sidebar", AccessRole.Button, settles: false)
+    t.pump(3)
+    LayoutStats.reset()
+    local early = seen(t, 200.0, 500.0)
+    t.pump(2)
+    expect(LayoutStats.ran).toBe(0)
+    t.settle()
+    expect(t.has("Downloads")).toBeTrue()
+    expect(differ(early, seen(t, 200.0, 500.0))).toBeTrue()
+    -- A tap beside it sends it away.
+    t.tapAt(480.0, 600.0)
+    expect(t.has("Downloads")).toBeFalse()
+    t.close()
+  end
+end

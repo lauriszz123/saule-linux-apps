@@ -14,7 +14,7 @@
 import shine
 from uikit import *
 from "fileskit" import FilePanel, Folder, PanelState
-from model import Apps, Document, Kind
+from model import Apps, Document, Kind, Viewing
 from Look import Look
 from PreviewBar import PreviewBar
 from PictureView import PictureView
@@ -101,11 +101,13 @@ export class PreviewWindow extends View
     end
     local stood = ((bag.wantedFor as float?) ?? 0.0) + dt
     bag.wantedFor = stood
-    -- The first page is drawn at once; a new width waits to settle.
-    if stood >= PreviewWindow.settle or pages!.picture == nil then
-      pages!.ask(wanted)
+    -- A page turned to is drawn at once, as the first is; a new width
+    -- waits to settle.
+    local there = false
+    if stood >= PreviewWindow.settle or pages!.picture == nil or pages!.turning() then
+      there = pages!.ask(wanted)
     end
-    if pages!.poll() then
+    if pages!.poll() or there then
       el.markNeedsBuild()
     elseif pages!.busy() or stood < PreviewWindow.settle then
       -- Something is on its way: the loop keeps going round for it,
@@ -150,6 +152,7 @@ export class PreviewWindow extends View
       else
         viewing.zoomBy(0.8)
       end
+      viewing.changed(smoothly: true)
       refresh()
     end
     -- To the page after (1) or before (-1), from its top; coming back
@@ -175,7 +178,13 @@ export class PreviewWindow extends View
       end
     end
 
-    local shown = PreviewWindow.content(document, width, open, turn, refresh)
+    -- Something else opened, or a first page once it is drawn, fades in as
+    -- what was there goes.
+    local id = document.revision .. ""
+    if document.kind == Kind.Pdf and document.pages != nil and document.pages!.picture == nil then
+      id = id .. " loading"
+    end
+    local shown = Appear(PreviewWindow.content(document, width, open, turn, refresh), id: id, rise: 0.0)
     -- A right-click on what is open: its zoom, its pages, where it is.
     local content = ContextMenu(shown, items: fn() -> table<MenuItem>
       if document.path == "" then
@@ -212,12 +221,15 @@ export class PreviewWindow extends View
       Table.insert(items, MenuItem("Open…", open))
       return items
     end)
+    local problem: View? = nil
+    if document.problem != "" then
+      problem = PreviewWindow.notice(document.problem)
+    end
     local window = VStack(alignment: StackAlignment.Fill) do
       PreviewBar(document, narrow, open, zoom, turn, edit)
       content.expanded()
-      if document.problem != "" then
-        PreviewWindow.notice(document.problem)
-      end
+      -- Opens its room at the foot, and closes it again.
+      Presence(problem, fade: true, grows: true)
     end
 
     local layers: table<View> = {window}
@@ -280,6 +292,7 @@ export class PreviewWindow extends View
         refresh,
         PreviewWindow.pageWidth(document, width),
         turn,
+        pages,
         key: "pages:" .. document.revision
       ).accessibility(role: AccessRole.Image, label: "Page " .. pages!.page .. " of " .. pages!.count)
     end
@@ -322,6 +335,13 @@ export class PreviewWindow extends View
     )
   end
 
+  -- Moved by an arrow key, smoothly.
+  local static fn step(viewing: Viewing, dx: float, dy: float) -> nil
+    if viewing.moveBy(dx, dy) then
+      viewing.changed(smoothly: true)
+    end
+  end
+
   -- One key. True when it was the window's.
   static fn key(
     document: Document,
@@ -360,8 +380,8 @@ export class PreviewWindow extends View
         case "pageup" then turn(-1)
         case "home" then turn(1 - pages!.page)
         case "end" then turn(pages!.count - pages!.page)
-        case "down" then viewing.moveBy(0.0, 60.0)
-        case "up" then viewing.moveBy(0.0, -60.0)
+        case "down" then PreviewWindow.step(viewing, 0.0, 60.0)
+        case "up" then PreviewWindow.step(viewing, 0.0, -60.0)
         case _ then
           return false
       end
@@ -369,10 +389,10 @@ export class PreviewWindow extends View
     end
     if document.kind == Kind.Picture then
       match key
-        case "left" then viewing.moveBy(-60.0, 0.0)
-        case "right" then viewing.moveBy(60.0, 0.0)
-        case "up" then viewing.moveBy(0.0, -60.0)
-        case "down" then viewing.moveBy(0.0, 60.0)
+        case "left" then PreviewWindow.step(viewing, -60.0, 0.0)
+        case "right" then PreviewWindow.step(viewing, 60.0, 0.0)
+        case "up" then PreviewWindow.step(viewing, 0.0, -60.0)
+        case "down" then PreviewWindow.step(viewing, 0.0, 60.0)
         case _ then
           return false
       end

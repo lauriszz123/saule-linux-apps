@@ -23,7 +23,7 @@ export class FilesMenus
     local chosen = browser.chosen != "" and browser.renaming == ""
     local now = tostring(chosen) .. browser.layout .. tostring(browser.hidden)
       .. tostring(browser.canGoBack()) .. tostring(browser.canGoForward())
-      .. tostring(#browser.carried > 0) .. tostring(#browser.pickedPaths()) .. tostring(browser.inTrash())
+      .. tostring(#browser.carried > 0) .. tostring(browser.pickedCount()) .. tostring(browser.inTrash())
       .. Menus.order(browser.by) .. tostring(browser.atComputer())
     if now == FilesMenus.said then
       return

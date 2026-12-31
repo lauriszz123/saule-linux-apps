@@ -61,7 +61,7 @@ export class FilesBar extends View
     local name = Places.title(browser.folder)
     -- In Select, how many are picked, as iPadOS Files says it.
     if browser.selecting then
-      local count = #browser.pickedPaths()
+      local count = browser.pickedCount()
       if count == 0 then
         name = "Select Items"
       elseif count == 1 then
@@ -74,7 +74,9 @@ export class FilesBar extends View
     -- The way to the folder, as a title: where it was come in by, and
     -- each step on to it a place to go back to. A phone has the folder's
     -- name alone, as an iPhone's Files does; Select its count.
+    local titled = "select"
     if not browser.selecting and not Sidebar.phone() then
+      titled = browser.folder
       title = FilesBar.way(browser, refresh)
     end
     -- On a tablet, Select, then Done.
@@ -147,14 +149,14 @@ export class FilesBar extends View
     -- On a tablet: the sidebar's button where it comes over the folder,
     -- and the folder's menu (a computer's right click) at the end.
     local glyph = Math.max(Look.buttonSize + 13.0, Touch.pick(0.0, 40.0))
-    local sidebar = GestureArea(
-      child: ToolGlyph("sidebar", SystemLook.link).frame(width: glyph, height: glyph),
+    local sidebar = Pressable(
+      ToolGlyph("sidebar", SystemLook.link).frame(width: glyph, height: glyph),
       onTap: fn()
         Sidebar.toggle()
       end
     ).accessibility(role: AccessRole.Button, label: "Sidebar")
-    local more = GestureArea(
-      child: ToolGlyph("more", SystemLook.link).frame(width: glyph, height: glyph),
+    local more = Pressable(
+      ToolGlyph("more", SystemLook.link).frame(width: glyph, height: glyph),
       onTap: fn()
         local origin = absoluteOf(context.element())
         showMenu(
@@ -185,7 +187,7 @@ export class FilesBar extends View
       end
       Spacer().frame(width: 6.0)
       -- The name takes what room is left, cut short where it is long.
-      title.expanded()
+      Appear(title, id: titled, rise: 0.0).expanded()
       if middling then
         show(layout)
         Spacer().frame(width: 6.0)
@@ -263,7 +265,7 @@ export class FilesBar extends View
         local name = Text(step.title).font(size).foregroundStyle(SystemLook.dimText).lineLimit(1)
         -- A finger's height to tap on a tablet, the text as it is.
         local reach = Align(alignment: Alignment.center(), child: name, fit: true).frame(minHeight: Touch.pick(0.0, 40.0))
-        Table.insert(parts, GestureArea(child: reach, onTap: go).accessibility(role: AccessRole.Button, label: step.title))
+        Table.insert(parts, Pressable(reach, onTap: go).accessibility(role: AccessRole.Button, label: step.title))
       end
     end
     Table.insert(parts, Spacer())

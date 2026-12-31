@@ -3,29 +3,107 @@
 
 from shine import Graphics, Keyboard
 from uikit import *
-from model import Picture, Viewing
+from model import Pages, Picture, Viewing
 from Look import Look
 from "wmapi" import SystemLook
 
+-- Where something is drawn in the view, in points: its left and top, and
+-- how wide.
+class Drawn
+  left: float
+  top: float
+  across: float
+
+  fn init(left: float, top: float, across: float)
+    self.left = left
+    self.top = top
+    self.across = across
+  end
+
+  -- `share` of the way from here to `other`.
+  fn toward(other: Drawn, share: float) -> Drawn
+    return Drawn(
+      self.left + (other.left - self.left) * share,
+      self.top + (other.top - self.top) * share,
+      self.across + (other.across - self.across) * share
+    )
+  end
+end
+
 -- The drawing itself: it fills what it is given, and says back to
 -- `viewing` what fitted and how far there is to move.
+--
+-- Zoomed or moved by a step, it goes there from how it is drawn
+-- (`Viewing.glides`); `viewing` is already where it is going, so another
+-- step on the way goes on from that. A page turned to slides in over the
+-- one before it. Only drawn, each frame: nothing is laid out.
 export class PictureCanvas extends View
   picture: Picture
   viewing: Viewing
   -- For a page: how wide it is drawn, in points. 0 for a picture, which
   -- goes by `viewing.zoom`.
   pageWidth: float
+  -- The document `picture` is a page of, if it is one.
+  pages: Pages?
 
   fn init(
     picture: Picture,
     viewing: Viewing,
     pageWidth: float = 0.0,
+    pages: Pages? = nil,
     key: string? = nil
   )
     self.super(key)
     self.picture = picture
     self.viewing = viewing
     self.pageWidth = pageWidth
+    self.pages = pages
+  end
+
+  fn mounting(el: Element) -> nil
+    self.viewing.onChanged = fn()
+      el.wake()
+      el.markNeedsPaint()
+    end
+  end
+
+  -- How far it has gone from where it was drawn, and how far a page has
+  -- slid in.
+  static fn glide(el: Element) -> AnimationController
+    return motionIn(el.data.scratch, "glide", Durations.base, Easings.enter, 1.0)
+  end
+
+  static fn slide(el: Element) -> AnimationController
+    return motionIn(el.data.scratch, "slide", Durations.base, Easings.enter, 1.0)
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag = el.data.scratch
+    local glide = PictureCanvas.glide(el)
+    if self.viewing.glides then
+      self.viewing.glides = false
+      if not MotionPrefs.reduced and bag.at != nil then
+        bag.start = bag.at
+        glide.reset()
+        glide.animate(true)
+      end
+    end
+    local slide = PictureCanvas.slide(el)
+    if stepMotions(el, {glide, slide}, dt) then
+      el.markNeedsPaint()
+    end
+    if not slide.isRunning() and bag.under != nil then
+      bag.under = nil
+      bag.last = nil
+      if self.pages != nil then
+        self.pages!.letGo()
+      end
+      el.markNeedsPaint()
+    end
   end
 
   fn layout(el: Element, constraints: Constraints) -> Size
@@ -45,6 +123,15 @@ export class PictureCanvas extends View
     end
     local across = picture.width as float
     local down = picture.height as float
+
+    -- Another page is on its way: this one stays as it is until that is
+    -- there.
+    local bag = el.data.scratch
+    local was = bag.at as Drawn?
+    if self.pages != nil and self.pages!.turning() and was != nil then
+      self.show(el, x, y, picture, was!, 1.0)
+      return
+    end
 
     -- How many points each of its pixels is drawn across.
     local each = 1.0
@@ -101,9 +188,49 @@ export class PictureCanvas extends View
     left = (Math.floor(left * density + 0.5) as float) / density
     top = (Math.floor(top * density + 0.5) as float) / density
 
+    -- Turned to: what was drawn till now is the page before it.
+    local pages = self.pages
+    if pages != nil and pages!.last != nil and pages!.last != (bag.last as Picture?) then
+      bag.last = pages!.last
+      bag.under = was
+      bag.start = nil
+      PictureCanvas.slide(el).reset()
+      PictureCanvas.slide(el).animate(true)
+      el.wake()
+    end
+
+    local at = Drawn(left - x, top - y, drawnAcross)
+    local start = bag.start as Drawn?
+    local gone = PictureCanvas.glide(el).value
+    if start != nil and gone < 1.0 then
+      at = start!.toward(at, gone)
+    end
+    bag.at = at
+
+    local under = bag.under as Drawn?
+    if under == nil or pages == nil or pages!.last == nil then
+      self.show(el, x, y, picture, at, 1.0)
+      return
+    end
+    -- The page before stays till this one is nearly there, so that the
+    -- desk is not seen between the two.
+    local slid = PictureCanvas.slide(el).value
+    local far = MotionPrefs.travel(NavigationStack.near) * (1.0 - slid) * (pages!.way as float)
+    if Locale.rightToLeft() then
+      far = -far
+    end
+    self.show(el, x, y, pages!.last!, under!, Math.min((1.0 - slid) * 2.0, 1.0))
+    self.show(el, x + far, y, picture, at, slid)
+  end
+
+  -- `picture` drawn `at`, `strength` of it seen, within the view.
+  local fn show(el: Element, x: float, y: float, picture: Picture, at: Drawn, strength: float) -> nil
     local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
-    Graphics.intersectScissor(x, y, width, height)
-    picture.draw(left, top, each)
+    local was = Graphics.getOpacity()
+    Graphics.intersectScissor(x, y, el.size.width, el.size.height)
+    Graphics.setOpacity(was * strength)
+    picture.draw(x + at.left, y + at.top, at.across / (picture.width as float))
+    Graphics.setOpacity(was)
     Graphics.setScissor(sx, sy, sw, sh)
   end
 end
@@ -114,6 +241,7 @@ export class PictureView extends View
   pageWidth: float
   -- The wheel turned at the end of a page: -1 to go back one, 1 on.
   onTurn: ValueChanged<integer>?
+  pages: Pages?
   refresh: Action
 
   fn init(
@@ -122,6 +250,7 @@ export class PictureView extends View
     refresh: Action,
     pageWidth: float = 0.0,
     onTurn: ValueChanged<integer>? = nil,
+    pages: Pages? = nil,
     key: string? = nil
   )
     self.super(key)
@@ -130,6 +259,7 @@ export class PictureView extends View
     self.refresh = refresh
     self.pageWidth = pageWidth
     self.onTurn = onTurn
+    self.pages = pages
   end
 
   fn body(context: BuildContext) -> View
@@ -137,14 +267,14 @@ export class PictureView extends View
     local refresh = self.refresh
     local onTurn = self.onTurn
     local paged = self.pageWidth > 0.0
-    local canvas = PictureCanvas(self.picture, viewing, self.pageWidth)
+    local canvas = PictureCanvas(self.picture, viewing, self.pageWidth, self.pages)
     return GestureArea(child: canvas, onTapDown: fn()
       viewing.dragging = false
     end, onDragTo: fn(x: float, y: float)
       -- The first step of a drag has nothing to be measured from.
       if viewing.dragging then
         viewing.moveBy(viewing.dragX - x, viewing.dragY - y)
-        Repaint.request()
+        viewing.changed()
       end
       viewing.dragging = true
       viewing.dragX = x
@@ -162,7 +292,9 @@ export class PictureView extends View
       end
       local moved = viewing.moveBy(-dx * 60.0, -dy * 60.0)
       if moved then
-        Repaint.request()
+        -- A wheel's notch is gone to; a touchpad's small steps are
+        -- followed.
+        viewing.changed(smoothly: Math.abs(dx) >= 1.0 or Math.abs(dy) >= 1.0)
       elseif onTurn != nil and dy != 0.0 then
         -- At the end of a page the wheel turns to the next.
         if dy < 0.0 then
@@ -192,6 +324,7 @@ export class PictureView extends View
       else
         viewing.zoom = 0.0
       end
+      viewing.changed(smoothly: true)
       refresh()
     end)
   end

@@ -3,12 +3,13 @@
 -- and a row for each thing in the folder.
 
 from uikit import *
-from "fileskit" import SortBy
+from "fileskit" import Entry, SortBy
 from model import Browser
 from Look import Look
 from TagViews import TagDots
 from Picks import Picks
 from FileRow import FileRow
+from MovingCells import MovingCells
 from "wmapi" import SystemLook
 
 export class FileList extends View
@@ -32,26 +33,39 @@ export class FileList extends View
     end
     -- Everything a row shows, said as one text: a row that says what
     -- it said last time is left as it is, so choosing one builds two.
+    -- Put together once a build: the list asks again for all in reach each
+    -- time it scrolls a row on.
     local columns = Look.columns(browser.width)
+    local told: table<integer, string> = {}
     local said = fn(i: integer) -> string
+      local known: string? = told[i]
+      if known != nil then
+        return known!
+      end
       local entry = entries[i]
       local state = "|" .. columns .. Picks.stamp(browser, entry)
       if browser.renaming == entry.path then
         state = state .. "|" .. browser.typed .. "|" .. tostring(browser.fresh)
       end
-      return entry.path .. "|" .. entry.size .. "|" .. entry.modified .. TagDots.said(entry.path) .. state
+      told[i] = entry.path .. "|" .. entry.size .. "|" .. entry.modified .. TagDots.said(entry.path) .. state
+      return told[i]!
     end
     local fill = StackAlignment.Fill
     local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0)
-    local scroll = LazyList(
-      #entries,
-      FileRow.tall(),
-      row,
-      stamp: said,
-      reveal: browser.chosenAt(),
-      padding: inset,
-      key: "list:" .. browser.folder
-    )
+    local list = fn(scrolling: ScrollController) -> View
+      return LazyList(
+        #entries,
+        FileRow.tall(),
+        row,
+        stamp: said,
+        reveal: browser.chosenAt(),
+        padding: inset,
+        controller: scrolling
+      )
+    end
+    local scroll = MovingCells(browser, "list", list, fn(entry: Entry) -> View
+      return FileRow(browser, entry, false, refresh, gone: true)
+    end)
     -- On a tablet or a phone the rows say their date and size under
     -- the name: no columns, so no headings; the order is in the menu.
     if Look.tablet then
@@ -116,6 +130,6 @@ export class FileList extends View
       browser.sort(by)
       refresh()
     end
-    return GestureArea(child: label, onTap: order).accessibility(role: AccessRole.ColumnHeader, label: title, value: sorted, hint: "sortable")
+    return Pressable(label, onTap: order).accessibility(role: AccessRole.ColumnHeader, label: title, value: sorted, hint: "sortable")
   end
 end

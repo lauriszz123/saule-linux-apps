@@ -22,18 +22,77 @@ export class Picking
   -- and opens nothing.
   selecting: boolean
 
+  -- Counted up each time what is listed, or its order, is another: the
+  -- views move what is there to its new places by it. And what was renamed
+  -- last, from and to: it is the same thing under another path.
+  turn: integer
+  local wasNamed: string
+  local isNamed: string
+
+  -- How the folder shown was come to: opened from the one before, or come
+  -- back to, which is then scrolled as it was left (`scrolled`, by path).
+  entered: boolean
+  returned: boolean
+  scrolled: table<string, float>
+
+  -- How many are picked, once it was asked for (`pickedCount`); -1, not
+  -- counted since they changed.
+  local count: integer
+
+  -- Everything listed, said as one text: when it differs from last
+  -- time, the folder changed behind the window's back.
+  local listed: string
+
   fn init()
     self.entries = {}
     self.chosen = ""
     self.picked = {}
     self.anchor = ""
     self.selecting = false
+    self.turn = 0
+    self.wasNamed = ""
+    self.isNamed = ""
+    self.scrolled = {}
+    self.entered = false
+    self.returned = false
+    self.listed = ""
+    self.count = -1
+  end
+
+  -- `path` is called `now` from here on.
+  fn named(path: string, now: string) -> nil
+    self.wasNamed = path
+    self.isNamed = now
+  end
+
+  -- What `path`, as it was listed, is called now.
+  fn nameNow(path: string) -> string
+    if path == self.wasNamed and path != "" then
+      return self.isNamed
+    end
+    return path
+  end
+
+  -- Whether what is listed, of `folder`, is not what it was last time.
+  fn changed(folder: string) -> boolean
+    local said: table<string> = {folder}
+    for entry in self.entries do
+      Table.insert(said, entry.name .. entry.size .. entry.modified)
+    end
+    local now = String.join("|", said)
+    if now == self.listed then
+      return false
+    end
+    self.listed = now
+    self.turn += 1
+    return true
   end
 
   -- `shown` listed now: what is no longer listed is no longer picked,
   -- and the one chosen, gone, is the last of those still picked.
   fn list(shown: table<Entry>) -> nil
     self.entries = shown
+    self.count = -1
     local still: table<string, boolean> = {}
     for entry in shown do
       if self.picked[entry.path] == true then
@@ -109,6 +168,7 @@ export class Picking
   fn choose(path: string) -> nil
     self.chosen = path
     self.anchor = path
+    self.count = -1
     self.picked = {}
     if path != "" then
       self.picked[path] = true
@@ -122,6 +182,7 @@ export class Picking
   -- `path` picked as well, or no longer (a click with Ctrl held, a tap in
   -- Select).
   fn toggle(path: string) -> nil
+    self.count = -1
     self.anchor = path
     if self.isPicked(path) then
       self.picked[path] = false
@@ -147,6 +208,7 @@ export class Picking
       self.choose(path)
       return
     end
+    self.count = -1
     self.picked = {}
     for i = Math.min(first, last), Math.max(first, last) do
       self.picked[self.entries[i].path] = true
@@ -156,6 +218,7 @@ export class Picking
 
   -- Everything listed picked (Ctrl+A, Select All).
   fn pickAll() -> nil
+    self.count = -1
     self.picked = {}
     for entry in self.entries do
       self.picked[entry.path] = true
@@ -175,6 +238,14 @@ export class Picking
       end
     end
     return out
+  end
+
+  -- How many are picked: asked for each frame, so counted once.
+  fn pickedCount() -> integer
+    if self.count < 0 then
+      self.count = #self.pickedPaths()
+    end
+    return self.count
   end
 
   -- Where `path` is in `entries`, from 1; 0 where it is not.

@@ -59,11 +59,7 @@ export class TouchBar extends View
     local s = TouchBar.glyph
     local drawn = ToolGlyph(kind, ink).frame(width: s, height: s)
     local reach = Align(alignment: Alignment.center(), child: drawn).frame(width: TouchBar.reach, height: TouchBar.reach)
-    local pressed = GestureArea(child: reach, onTap: fn()
-      if enabled then
-        action()
-      end
-    end)
+    local pressed = Pressable(reach, onTap: action, enabled: enabled)
     return Accessible(Semantics(role: AccessRole.Button, label: label, disabled: not enabled), pressed)
   end
 
@@ -76,7 +72,7 @@ export class TouchBar extends View
       Text(label).font(TextRole.Body.size()).foregroundStyle(ink).lineLimit(1)
     end
     local reach = Align(alignment: Alignment.centerLeft(), child: row, fit: true).frame(minHeight: TouchBar.reach)
-    local pressed = GestureArea(child: reach, onTap: action)
+    local pressed = Pressable(reach, onTap: action)
     return Accessible(Semantics(role: AccessRole.Button, label: label), pressed)
   end
 
@@ -92,11 +88,7 @@ export class TouchBar extends View
       text = text.bold()
     end
     local reach = Align(alignment: Alignment.center(), child: text, fit: true).padding(insets: EdgeInsets.symmetric(horizontal: 8.0)).frame(minHeight: TouchBar.reach)
-    local pressed = GestureArea(child: reach, onTap: fn()
-      if enabled then
-        action()
-      end
-    end)
+    local pressed = Pressable(reach, onTap: action, enabled: enabled)
     return Accessible(Semantics(role: AccessRole.Button, label: label, disabled: not enabled), pressed)
   end
 
@@ -105,7 +97,7 @@ export class TouchBar extends View
     if not browser.selecting then
       return Look.placeTitle(browser.folder)
     end
-    local count = #browser.pickedPaths()
+    local count = browser.pickedCount()
     if count == 0 then
       return "Select Items"
     elseif count == 1 then
@@ -121,7 +113,13 @@ export class TouchBar extends View
     local name = TouchBar.title(browser)
     local big = Text(name).font(TextRole.Title1.size()).bold().foregroundStyle(SystemLook.text).lineLimit(1)
     local heading = big.accessibility(role: AccessRole.Heading, label: name, level: 1)
-    local titled = Align(alignment: Alignment.centerLeft(), child: heading).frame(height: TouchBar.titleHeight())
+    -- The name and what Select says in its place, one for the other; the
+    -- count is only counted on.
+    local saying = "name"
+    if browser.selecting then
+      saying = "select"
+    end
+    local titled = Appear(Align(alignment: Alignment.centerLeft(), child: heading), id: saying, rise: 0.0).frame(height: TouchBar.titleHeight())
     local search = SearchField(
       browser.query,
       fn(text: string)
@@ -147,7 +145,7 @@ export class TouchBar extends View
     local refresh = self.refresh
     local parts: table<View> = {}
     if browser.selecting then
-      local every = #browser.entries > 0 and #browser.pickedPaths() == #browser.entries
+      local every = #browser.entries > 0 and browser.pickedCount() == #browser.entries
       local all = "Select All"
       if every then
         all = "Deselect All"

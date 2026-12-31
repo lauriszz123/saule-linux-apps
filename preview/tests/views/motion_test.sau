@@ -1,0 +1,179 @@
+from shine import Graphics
+from uikit import *
+from "wmapi" import FakeWm
+from model import Document, Pages
+from views import PreviewWindow
+
+-- What is looked at zoomed, turned and changed for another: from how it
+-- was, seen a few frames in and once it has come to rest.
+class Seen
+  static home: string = ""
+end
+
+-- A picture of one colour at `path`, 1200 by 800.
+fn painted(path: string, colour: Color) -> string
+  local t = Tester(Spacer().background(colour), width: 1200, height: 800)
+  t.settle()
+  Graphics.captureScreenshot(path)
+  t.close()
+  return path
+end
+
+-- How much of the window, read across its middle, is mostly `part`
+-- (1 red, 3 blue).
+fn across(t: Tester, part: integer = 1) -> integer
+  local found = 0
+  for i = 0, 399 do
+    local r, g, b = Tester.rgb(t.pixel((i as float) * 2.0, 300.0))
+    if (part == 1 and r > 128 and b < 128) or (part == 3 and b > 128 and r < 128) then
+      found += 1
+    end
+  end
+  return found
+end
+
+fn opened(path: string) -> (Tester, Document)
+  local document = Document()
+  document.pending = path
+  local t = Tester(PreviewWindow(document))
+  t.settle()
+  return t, document
+end
+
+fn written(name: string, text: string) -> string
+  local file = Io.open(Seen.home .. "/" .. name, IoMode.Write)!
+  file.write(text)
+  file.close()
+  return Seen.home .. "/" .. name
+end
+
+-- `saule-pdf`, standing in: three pages, red but for the second, blue.
+fn pdf() -> string
+  painted(Seen.home .. "/red.png", Color(1.0, 0.0, 0.0))
+  painted(Seen.home .. "/blue.png", Color(0.0, 0.0, 1.0))
+  local program = written("saule-pdf", "#!/bin/sh\nif [ \"$1\" = info ]; then\n  echo 'pages 3'\n  for i in 1 2 3; do echo \"page $i 600 400\"; done\n  exit 0\nfi\nname=red\n[ \"$3\" = 2 ] && name=blue\ncp '" .. Seen.home .. "/'$name.png \"$5\"\n")
+  Os.execute("chmod +x '" .. program .. "'")
+  Pages.program = program
+  return written("two.pdf", "%PDF")
+end
+
+-- Until the page turned to is drawn, by the program standing in.
+fn drawn(t: Tester, document: Document) -> nil
+  for i = 1, 200 do
+    if document.pages!.picture != nil and not document.pages!.turning() then
+      return
+    end
+    Os.sleep(0.01)
+    t.pump()
+  end
+end
+
+describe "Preview moving" do
+  before do
+    FakeWm.install()
+    Seen.home = Fake.home()
+  end
+
+  after do
+    FakeWm.remove()
+    MotionPrefs.reduced = false
+    Pages.program = "/bin/saule-pdf"
+  end
+
+  test "a step of the zoom grows from how large it was" do
+    local t, document = opened(painted(Seen.home .. "/a.png", Color(1.0, 0.0, 0.0)))
+    t.press("ctrl+-")
+    t.settle()
+    local small = across(t)
+    document.viewing.zoomBy(1.2)
+    document.viewing.changed(smoothly: true)
+    t.pump(3)
+    LayoutStats.reset()
+    local growing = across(t)
+    t.pump(2)
+    expect(LayoutStats.ran).toBe(0)
+    t.settle()
+    expect(growing > small and growing < across(t)).toBeTrue()
+    t.close()
+  end
+
+  test "under two fingers it is there at once, and with Reduce motion" do
+    local t, document = opened(painted(Seen.home .. "/a.png", Color(1.0, 0.0, 0.0)))
+    document.viewing.zoomBy(0.5)
+    document.viewing.changed()
+    t.pump(2)
+    local soon = across(t)
+    t.settle()
+    expect(across(t)).toBe(soon)
+    MotionPrefs.reduced = true
+    document.viewing.zoomBy(1.5)
+    document.viewing.changed(smoothly: true)
+    t.pump(2)
+    soon = across(t)
+    t.settle()
+    expect(across(t)).toBe(soon)
+    t.close()
+  end
+
+  test "a page stays till the next is drawn, which comes in over it" do
+    local t, document = opened(pdf())
+    drawn(t, document)
+    t.settle()
+    local red = across(t)
+    expect(red > 100).toBeTrue()
+    document.pages!.turnTo(2)
+    t.pump(1)
+    expect(document.pages!.turning()).toBeTrue()
+    expect(across(t)).toBe(red)
+    drawn(t, document)
+    t.pump(3)
+    -- Both, one over the other.
+    expect(document.pages!.last != nil).toBeTrue()
+    expect(across(t, 3) < red).toBeTrue()
+    t.settle()
+    expect(across(t, 3)).toBe(red)
+    expect(across(t)).toBe(0)
+    -- The one before let go of.
+    expect(document.pages!.last == nil).toBeTrue()
+    t.close()
+    document.close()
+  end
+
+  test "a page drawn before is shown when turned back to" do
+    local t, document = opened(pdf())
+    drawn(t, document)
+    t.settle()
+    local red = across(t)
+    t.press("right")
+    drawn(t, document)
+    t.settle()
+    expect(across(t)).toBe(0)
+    t.press("left")
+    t.settle()
+    expect(across(t)).toBe(red)
+    t.close()
+    document.close()
+  end
+
+  test "one document fades in as the last goes" do
+    local t, document = opened(written("one.md", "# One\n"))
+    document.pending = written("two.md", "# Two\n")
+    t.pump(3)
+    expect(t.has("One", AccessRole.Heading)).toBeTrue()
+    expect(t.has("Two", AccessRole.Heading)).toBeTrue()
+    t.settle()
+    expect(t.has("One", AccessRole.Heading)).toBeFalse()
+    t.close()
+  end
+
+  test "what went wrong opens its room at the foot" do
+    local t, document = opened(written("one.md", "# One\n"))
+    document.pending = Seen.home .. "/gone.png"
+    t.pump(4)
+    local x: float, coming: float = t.middle("“gone.png” could not be found.")
+    t.settle()
+    local ax: float, there: float = t.middle("“gone.png” could not be found.")
+    expect(coming > there).toBeTrue()
+    t.close()
+  end
+end

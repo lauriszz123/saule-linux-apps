@@ -28,24 +28,18 @@ from uikit import *
 from "fileskit" import Archive, Drives, Places
 from model import Browser
 from Look import Look
-from PickBar import PickBar
 from Sidebar import Sidebar
+from SidebarOver import SidebarOver
 from PlaceList import PlaceList
+from Picks import Picks
 from Phone import Phone
 from TagViews import TagSheet
-from FolderSlide import FolderSlide
 from ShareSheet import ShareSheet
+from FolderScreen import FolderScreen
 from FolderPicker import FolderPicker
 from FilesBar import FilesBar
-from TouchBar import TouchBar
-from FileList import FileList
-from FileTiles import FileTiles
-from ComputerView import ComputerView
-from PathBar import PathBar
-from Menus import Menus
 from FilesMenus import FilesMenus
 from NameField import NameField
-from "wmapi" import DeviceForm
 from "wmapi" import SystemLook
 
 export class FilesWindow extends View
@@ -62,34 +56,11 @@ export class FilesWindow extends View
   static local letters: string = ""
   static local lettersAt: float = 0.0
 
-  -- What went wrong last, and when it was said.
   -- Something outside the window's own handlers changed the browser
   -- (a folder or a search asked for while Files runs): to be built again.
   static stale: boolean = false
-  static local notice: string = ""
+  -- When what went wrong last (`FolderScreen.notice`) was said.
   static local noticeAt: float = 0.0
-
-  -- How far the folder is from the window's left: past the sidebar, or
-  -- nothing where the sidebar comes over it (a tablet held upright).
-  static fn besideSidebar(browser: Browser) -> float
-    if Sidebar.overlay then
-      return 0.0
-    end
-    return Look.sidebar(browser.compact)
-  end
-
-  -- How tall the top of the folder is: the bar, or on a tablet or a
-  -- phone the bar with the large title and the search under it.
-  static fn topHeight() -> float
-    if Look.tablet then
-      return TouchBar.height()
-    end
-    return Look.barHeight
-  end
-
-  -- A pinch under way: how far it has gone, and when it last moved.
-  static pinch: float = 1.0
-  static pinchAt: float = -10.0
 
   fn init(browser: Browser, key: string? = nil)
     self.super(key)
@@ -108,9 +79,9 @@ export class FilesWindow extends View
       FilesWindow.stale = false
       el.markNeedsBuild()
     end
-    -- A folder's slide, its first build drawn: built again to move.
-    if FolderSlide.due() then
-      el.markNeedsBuild()
+    -- Into Select or out of it: the rings and the rows, on their way.
+    if Picks.stepMode(browser.selecting, dt) then
+      Repaint.requestMarked()
     end
 
     -- The menus in the bar, given again when what they show changes.
@@ -183,8 +154,8 @@ export class FilesWindow extends View
       NameField.node.requestFocus()
     end
 
-    if FilesWindow.notice != "" and Os.clock() - FilesWindow.noticeAt > FilesWindow.noticeTime then
-      FilesWindow.notice = ""
+    if FolderScreen.notice != "" and Os.clock() - FilesWindow.noticeAt > FilesWindow.noticeTime then
+      FolderScreen.notice = ""
       el.markNeedsBuild()
     end
 
@@ -230,21 +201,11 @@ export class FilesWindow extends View
     -- Something a moment ago could not be done: said at the foot.
     local said = browser.said()
     if said != "" then
-      FilesWindow.notice = said
+      FolderScreen.notice = said
       FilesWindow.noticeAt = Os.clock()
     end
 
-    local folder = FilesWindow.screen(browser, refresh, context)
-    -- On a tablet or a phone, a folder gone into slides in over the one
-    -- it is in, and off it going back (`FolderSlide`).
-    if Look.tablet then
-      folder = FolderSlide.of(browser, folder, fn(shown: Browser) -> View
-        return FilesWindow.screen(shown, fn() end, context)
-      end, fn()
-        browser.up()
-        refresh()
-      end)
-    end
+    local folder = FolderScreen.of(browser, refresh, context)
     local window: View = HStack(alignment: StackAlignment.Fill) do
       PlaceList(browser, refresh).frame(width: Look.sidebar(browser.compact))
       folder.expanded()
@@ -276,130 +237,13 @@ export class FilesWindow extends View
     return Theme(data: Look.theme(), child: listening)
   end
 
-  -- The folder `browser` is in, as the window shows it: its bar at the
-  -- top, what is in it, and the bar along its foot.
-  static fn screen(browser: Browser, refresh: Action, context: BuildContext) -> View
-    local content: View = FileList(browser, refresh)
-    if browser.layout == "icons" then
-      content = FileTiles(browser, refresh)
-    end
-    if browser.atComputer() then
-      content = ComputerView(browser, refresh)
-    end
-    -- Nothing in it: said, in the middle, rather than an empty page.
-    if #browser.entries == 0 then
-      local nothing = EmptyState("No Items")
-      if String.trim(browser.query) != "" then
-        nothing = EmptyState(
-          "No Results",
-          detail: "Nothing in this folder is called “" .. String.trim(browser.query) .. "”."
-        )
-      end
-      content = ZStack(children: {content, nothing})
-    end
-    -- A press on the folder's own space chooses nothing; a right click
-    -- there brings the folder's menu.
-    local space = GestureArea(
-      child: content,
-      onTapDown: fn()
-        if browser.renaming != "" then
-          browser.finishRenaming()
-        end
-        if not browser.selecting then
-          browser.choose("")
-        end
-        refresh()
-      end,
-      -- A pinch over the icons sizes them; over the list, spread apart,
-      -- it shows icons, and drawn together, a list, as iPadOS Files does.
-      onZoom: fn(scale: float, x: float, y: float) -> boolean
-        -- The pinch so far: its steps come a little at a time.
-        local now = Os.clock()
-        if now - FilesWindow.pinchAt > 0.3 then
-          FilesWindow.pinch = 1.0
-        end
-        FilesWindow.pinchAt = now
-        FilesWindow.pinch = FilesWindow.pinch * scale
-        if browser.layout == "icons" then
-          if FilesWindow.pinch < 0.8 and Look.tileIcon <= 36.5 then
-            browser.layout = "list"
-            FilesWindow.pinch = 1.0
-          elseif not Look.pinchTiles(scale) then
-            return true
-          end
-        elseif FilesWindow.pinch > 1.25 then
-          browser.layout = "icons"
-          FilesWindow.pinch = 1.0
-        else
-          return true
-        end
-        refresh()
-        return true
-      end,
-      onSecondaryTapAt: fn(x: float, y: float)
-        local origin = absoluteOf(context.element())
-        showMenu(
-          context,
-          origin.dx + FilesWindow.besideSidebar(browser) + x,
-          origin.dy + FilesWindow.topHeight() + 1.0 + y,
-          items: Menus.forFolder(browser, refresh),
-          width: 200.0
-        )
-      end
-    )
-
-    -- On a tablet or a phone, iPadOS Files' top: the name large.
-    local top: View = FilesBar(browser, refresh)
-    if Look.tablet then
-      top = TouchBar(browser, refresh)
-    end
-    local folder = VStack(alignment: StackAlignment.Fill) do
-      show(top)
-      space.expanded()
-      -- Bars under the rows: they fade out over them as they scroll.
-      if browser.selecting then
-        BarArea(PickBar(browser, refresh))
-      else
-        BarArea(PathBar(browser, FilesWindow.notice, refresh))
-      end
-      -- On a tablet nothing is kept under the line along its foot; on a
-      -- phone, the tab bar is there.
-      if Look.tablet and not Sidebar.phone() then
-        Spacer().frame(height: DeviceForm.homeBar).background(PathBar.ground())
-      end
-    end
-    return folder
-  end
-
-  -- The folder with the sidebar over it, slid in from the left as far
-  -- as `Sidebar.slide` has come, the folder dimmed beside it; a tap
-  -- there sends it away.
+  -- The folder with the sidebar over it, slid in from the left as far as
+  -- `Sidebar.slide` has come (`SidebarOver`).
   static fn over(folder: View, places: View) -> View
-    local fill = fn(view: View) -> View
-      return Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: view)
-    end
-    local sliding = AnimatedBuilder(Sidebar.slide, fn(t: float) -> View
-      if t <= 0.0 then
-        return Spacer()
-      end
-      local wide = Look.sidebarWidth
-      local dim = GestureArea(
-        child: Spacer().background(Color(0.0, 0.0, 0.0, 0.3 * t)),
-        onTap: fn()
-          Sidebar.close()
-        end
-      )
-      local edge = Spacer().frame(width: 1.0).background(SystemLook.hairline)
-      local panel = HStack(alignment: StackAlignment.Fill) do
-        places.expanded()
-        show(edge)
-      end
-      return ZStack(children: {
-        fill(dim),
-        Positioned(left: -wide * (1.0 - t), top: 0.0, bottom: 0.0, width: wide + 1.0, child: panel),
-      })
-    end, key: "sidebarSlide")
-    return ZStack(children: {fill(folder), fill(sliding)})
+    return ZStack(children: {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: folder),
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: SidebarOver(places, key: "sidebarSlide")),
+    })
   end
 
   -- The question that is waiting, as a sheet.

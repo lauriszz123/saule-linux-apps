@@ -30,6 +30,10 @@ export class Pages
   picture: Picture?
   shownPage: integer
   shownWidth: integer
+  -- The page shown before this one, kept while the one slides in over the
+  -- other (`letGo`), and which way that was: 1 on, -1 back.
+  last: Picture?
+  way: integer
 
   -- What is being drawn now: the page, its width in pixels, the file it
   -- is written to and the program writing it.
@@ -51,6 +55,8 @@ export class Pages
     self.picture = nil
     self.shownPage = 0
     self.shownWidth = 0
+    self.last = nil
+    self.way = 1
     self.askedPage = 0
     self.askedWidth = 0
     self.askedFile = ""
@@ -154,16 +160,23 @@ export class Pages
   end
 
   -- Have the page shown drawn `width` pixels wide, unless that is what
-  -- is shown or being drawn already.
-  fn ask(width: integer) -> nil
+  -- is shown or being drawn already. True when it had been drawn before,
+  -- and there is a new picture to show now.
+  fn ask(width: integer) -> boolean
     if self.problem != "" or width < 16 then
-      return
+      return false
     end
     if self.shownPage == self.page and self.shownWidth == width then
-      return
+      -- Turned back to before the other was drawn: that is not wanted.
+      if self.drawing != nil then
+        self.drawing!.kill()
+        self.drawing = nil
+        self.askedPage = 0
+      end
+      return false
     end
     if self.askedPage == self.page and self.askedWidth == width then
-      return
+      return false
     end
     -- Another page or width was on its way: it is no longer wanted.
     local drawing = self.drawing
@@ -175,8 +188,7 @@ export class Pages
     self.askedWidth = width
     self.askedFile = self.folder .. "/" .. self.page .. "-" .. width .. ".png"
     if Os.exists(self.askedFile) then
-      self.take()
-      return
+      return self.take()
     end
     Os.mkdir(self.folder, true)
     self.drawing = Os.spawn(
@@ -192,6 +204,7 @@ export class Pages
     if self.drawing == nil then
       self.problem = "The page could not be drawn."
     end
+    return false
   end
 
   -- Whether a page is being drawn.
@@ -230,14 +243,37 @@ export class Pages
       self.askedPage = 0
       return false
     end
-    local before = self.picture
-    if before != nil then
-      before!.release()
+    self.letGo()
+    if self.shownPage == self.askedPage or self.picture == nil then
+      -- The same page at another width.
+      if self.picture != nil then
+        self.picture!.release()
+      end
+    else
+      self.last = self.picture
+      self.way = 1
+      if self.askedPage < self.shownPage then
+        self.way = -1
+      end
     end
     self.picture = picture
     self.shownPage = self.askedPage
     self.shownWidth = self.askedWidth
     return true
+  end
+
+  -- Whether the page turned to is still to be drawn, the one before it
+  -- shown till then.
+  fn turning() -> boolean
+    return self.picture != nil and self.shownPage != self.page
+  end
+
+  -- The page before this one is no longer to be seen.
+  fn letGo() -> nil
+    if self.last != nil then
+      self.last!.release()
+      self.last = nil
+    end
   end
 
   -- The document is closing: stop drawing, and remove what was drawn.
@@ -247,6 +283,7 @@ export class Pages
       drawing!.kill()
       self.drawing = nil
     end
+    self.letGo()
     local picture = self.picture
     if picture != nil then
       picture!.release()

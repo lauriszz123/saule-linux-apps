@@ -13,7 +13,99 @@ from Menus import Menus
 from ToolGlyph import ToolGlyph
 from "wmapi" import SystemLook
 
+-- The ring of Select, ticked where the one it is on is picked: the tick
+-- comes in with a small spring.
+export class PickMark extends View
+  picked: boolean
+
+  fn init(picked: boolean, key: string? = nil)
+    self.super(key)
+    self.picked = picked
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local ticked = snapOn(el.data.scratch, "picked", self.picked)
+    if ticked.step(dt) then
+      el.markNeedsPaint()
+    end
+    Picks.follow(el, ticked.moving())
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local on = Math.clamp(snapOn(el.data.scratch, "picked", self.picked).at, 0.0, 1.0)
+    local shown = Picks.mode.value
+    local was = Graphics.getOpacity()
+    if on < 1.0 then
+      Graphics.setOpacity(was * shown)
+      ToolGlyph.draw("unpicked", SystemLook.dimText, x, y, el.size)
+    end
+    if on > 0.0 then
+      local k = 0.6 + 0.4 * on
+      local cx = x + el.size.width / 2.0
+      local cy = y + el.size.height / 2.0
+      Graphics.setOpacity(was * shown * on)
+      Graphics.push()
+      Graphics.translate(cx, cy)
+      Graphics.scale(k, k)
+      Graphics.translate(-cx, -cy)
+      ToolGlyph.draw("picked", SystemLook.accent, x, y, el.size)
+      Graphics.pop()
+    end
+    Graphics.setOpacity(was)
+  end
+end
+
 export class Picks
+  -- How far into Select the window is, 0 to 1: the rings fade in and the
+  -- rows move over for them as it comes, and back as it goes. Stepped by
+  -- the window's tick (`FilesWindow`).
+  static mode: AnimationController = AnimationController(duration: Durations.base, easing: Easings.enter)
+
+  -- A frame on, `on` in Select. Whether it moved.
+  static fn stepMode(on: boolean, dt: float) -> boolean
+    Picks.selecting = on
+    Picks.mode.animate(on)
+    return Picks.mode.step(dt)
+  end
+  static local selecting: boolean = false
+
+  -- In the tick of what draws by `Picks.mode`: drawn again where that has
+  -- moved since, at rest once neither that nor `el` (`busy`) moves.
+  static fn follow(el: Element, busy: boolean = false) -> nil
+    if ((el.data.scratch.mode as float?) ?? 0.0) != Picks.mode.value then
+      el.data.scratch.mode = Picks.mode.value
+      el.markNeedsPaint()
+    elseif not busy and not Picks.mode.isRunning() then
+      el.rest()
+    end
+  end
+
+  -- How far a row is drawn from where it is laid out, `room` what its ring
+  -- takes: coming, it is still nearly where it was without one, and going,
+  -- where it was with one.
+  static fn over(room: float) -> float
+    local mode = Picks.mode.value
+    if not Look.tablet or not Picks.mode.isRunning() then
+      return 0.0
+    end
+    local away = MotionPrefs.travel(room) * mode
+    if Picks.selecting then
+      away -= MotionPrefs.travel(room)
+    end
+    if Locale.rightToLeft() then
+      return -away
+    end
+    return away
+  end
+
   static fn ctrl() -> boolean
     return Keyboard.isDown("lctrl") or Keyboard.isDown("rctrl") or Keyboard.isDown("lgui") or Keyboard.isDown("rgui")
   end
@@ -35,7 +127,7 @@ export class Picks
       browser.toggle(entry.path)
     elseif Picks.shift() then
       browser.extendTo(entry.path)
-    elseif browser.isPicked(entry.path) and #browser.pickedPaths() > 1 then
+    elseif browser.isPicked(entry.path) and browser.pickedCount() > 1 then
       browser.chosen = entry.path
       browser.anchor = entry.path
       Picks.held = entry.path
@@ -95,12 +187,6 @@ export class Picks
 
   -- The ring of Select, picked or not.
   static fn mark(browser: Browser, entry: Entry, size: float) -> View
-    local kind = "unpicked"
-    local colour = SystemLook.dimText
-    if browser.isPicked(entry.path) then
-      kind = "picked"
-      colour = SystemLook.accent
-    end
-    return ToolGlyph(kind, colour).frame(width: size, height: size)
+    return PickMark(browser.isPicked(entry.path)).frame(width: size, height: size)
   end
 end

@@ -16,7 +16,7 @@ export class Menus
         refresh()
       end
     end
-    local count = #browser.pickedPaths()
+    local count = browser.pickedCount()
     local many = ""
     if count > 1 then
       many = " " .. tostring(count) .. " Items"

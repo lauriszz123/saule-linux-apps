@@ -147,7 +147,8 @@ export class Document
     self.path = path
     self.kind = kind
     self.problem = ""
-    self.viewing.reset()
+    -- Its own: what was open is still drawn as it fades.
+    self.viewing = Viewing()
     self.revision = self.revision + 1
     return true
   end

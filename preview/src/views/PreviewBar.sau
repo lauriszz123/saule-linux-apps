@@ -93,7 +93,7 @@ export class PreviewBar extends View
       elseif narrow then
         Spacer()
       else
-        Clip(child: name.lineLimit(1).centered()).accessibility(role: AccessRole.Heading, label: said, level: 1).expanded()
+        Clip(child: Appear(name.lineLimit(1).centered(), id: document.path, rise: 0.0)).accessibility(role: AccessRole.Heading, label: said, level: 1).expanded()
       end
       show(right)
     end

@@ -65,7 +65,7 @@ export class ShareSheet extends View
     end
     local row = fn(label: string, action: Action) -> View
       local text = Text(label).font(TextRole.Body.size()).foregroundStyle(SystemLook.link).lineLimit(1)
-      local pressed = GestureArea(child: text.padding(insets: EdgeInsets.symmetric(horizontal: 6.0)).frame(height: 44.0).aligned(Alignment.centerLeft()), onTap: action)
+      local pressed = Pressable.row(text.padding(insets: EdgeInsets.symmetric(horizontal: 6.0)).frame(height: 44.0).aligned(Alignment.centerLeft()), onTap: action, radius: SystemLook.corner(8.0))
       return pressed.accessibility(role: AccessRole.Button, label: label)
     end
     local rows: table<View> = {}

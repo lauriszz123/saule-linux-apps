@@ -15,6 +15,10 @@ export from FolderPicker import *
 export from ShareSheet import *
 export from PickBar import *
 export from FolderSlide import *
+export from FolderScroll import *
+export from MovingCells import *
+export from SidebarOver import *
+export from FolderScreen import *
 export from NameField import *
 export from FileRow import *
 export from FileList import *

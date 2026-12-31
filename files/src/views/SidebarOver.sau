@@ -1,0 +1,72 @@
+-- The places over the folder, on a tablet held upright: slid in from the
+-- side reading starts from as far as `Sidebar.slide` has come, the folder
+-- dimmed beside them; a tap there sends them away. Built as they start to
+-- come and let go of once they have gone; in between only drawn further
+-- along.
+
+from uikit import *
+from Look import Look
+from Sidebar import Sidebar
+from "wmapi" import SystemLook
+
+export class SidebarOver extends View
+  places: View
+
+  fn init(places: View, key: string? = nil)
+    self.super(key)
+    self.places = claimed(places) ?? places
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if Sidebar.slide.step(dt) then
+      Repaint.requestMarked()
+    end
+    local there = Sidebar.slide.value > 0.0 or Sidebar.slide.isRunning()
+    if there != (el.data.scratch.there == true) then
+      el.data.scratch.there = there
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    if context.data().scratch.there != true then
+      return Spacer()
+    end
+    local wide = Look.sidebarWidth
+    local come = fn() -> float
+      return Sidebar.slide.value
+    end
+    -- With Reduce motion they fade in where they are.
+    local shown = fn() -> float
+      if MotionPrefs.reduced then
+        return Sidebar.slide.value
+      end
+      return 1.0
+    end
+    local along = fn() -> float
+      local away = MotionPrefs.travel(wide * (1.0 - Sidebar.slide.value))
+      if Locale.rightToLeft() then
+        return away
+      end
+      return -away
+    end
+    local dim = GestureArea(
+      child: Motion(Spacer().background(Color(0.0, 0.0, 0.0, 0.3)), opacity: come),
+      onTap: fn()
+        Sidebar.close()
+      end
+    )
+    local panel = HStack(alignment: StackAlignment.Fill) do
+      self.places.expanded()
+      Spacer().frame(width: 1.0).background(SystemLook.hairline)
+    end
+    return ZStack(children: {
+      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: dim),
+      Positioned(left: 0.0, top: 0.0, bottom: 0.0, width: wide + 1.0, child: Motion(panel, dx: along, opacity: shown)),
+    })
+  end
+end

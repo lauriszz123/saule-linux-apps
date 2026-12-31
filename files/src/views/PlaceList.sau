@@ -65,13 +65,16 @@ export class PlaceList extends View
       if not compact then
         Table.insert(rows, PlaceList.heading("Locations"))
       end
+      local there: table<View> = {}
       for place in Places.locations() do
-        Table.insert(rows, self.row(place))
+        Table.insert(there, self.row(place))
       end
-      -- What is plugged in, each with the way to let go of it.
+      -- What is plugged in, each with the way to let go of it: it makes
+      -- room for itself as it comes, and the rows close up as it goes.
       for drive in Drives.list() do
-        Table.insert(rows, self.drive(drive))
+        Table.insert(there, self.drive(drive))
       end
+      Table.insert(rows, MovingRows(there, spacing: 1.0))
     end
     -- A Mac's Finder has the favourites first; iPadOS Files the
     -- locations.
@@ -157,8 +160,8 @@ export class PlaceList extends View
       refresh()
     end
     local mark = Text("⏏").font(Look.placeSize - 1.0).foregroundStyle(SystemLook.dimText)
-    local ejecting = GestureArea(
-      child: mark.padding(insets: EdgeInsets.symmetric(horizontal: 4.0)),
+    local ejecting = Pressable(
+      mark.padding(insets: EdgeInsets.symmetric(horizontal: 4.0)),
       onTap: eject
     ).help("Eject")
     return SourceRow(

@@ -1,0 +1,58 @@
+-- Where a folder's list or icons are scrolled to: a controller of their
+-- own for as long as they are there, starting where the folder was left
+-- when it is come back to (`Picking.scrolled`), or where the ones they take
+-- the place of are (the same folder in another order), and else at the top.
+
+from uikit import *
+from model import Browser
+
+export class FolderScroll
+  -- The one in use, and what it scrolls.
+  static local now: ScrollController? = nil
+  static local shown: string = ""
+
+  static local fn name(browser: Browser, layout: string) -> string
+    return layout .. ":" .. browser.folder
+  end
+
+  static fn of(el: Element, browser: Browser, layout: string) -> ScrollController
+    local kept = el.data.scratch.scroll as ScrollController?
+    if kept != nil then
+      -- Come back to as it was left, it is the one in use again.
+      FolderScroll.now = kept
+      FolderScroll.shown = (el.data.scratch.scrolls as string?) ?? ""
+      return kept!
+    end
+    local name = FolderScroll.name(browser, layout)
+    local start = 0.0
+    if FolderScroll.now != nil and FolderScroll.shown == name then
+      start = FolderScroll.now!.offset
+    elseif browser.returned then
+      start = browser.scrolled[name] ?? 0.0
+    end
+    local made = ScrollController(start)
+    el.data.scratch.scroll = made
+    el.data.scratch.scrolls = name
+    FolderScroll.now = made
+    FolderScroll.shown = name
+    return made
+  end
+
+  -- Whether it is on its way, turned by a wheel or let go of by a finger.
+  static fn gliding() -> boolean
+    return FolderScroll.now != nil and FolderScroll.now!.offset != FolderScroll.now!.target
+  end
+
+  -- `el` is no longer there: `browser`, by now in another folder, keeps
+  -- where the one it showed was scrolled to.
+  static fn left(el: Element, browser: Browser) -> nil
+    local kept = el.data.scratch.scroll as ScrollController?
+    if kept == nil then
+      return
+    end
+    browser.scrolled[(el.data.scratch.scrolls as string?) ?? ""] = kept!.offset
+    if FolderScroll.now == kept then
+      FolderScroll.now = nil
+    end
+  end
+end

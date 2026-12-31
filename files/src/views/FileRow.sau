@@ -2,6 +2,7 @@
 -- it was changed, its size and its kind. A click chooses it, a double
 -- click opens it, a right click brings its menu.
 
+from shine import Graphics
 from uikit import *
 from "fileskit" import Entry, FileIcon, Said
 from model import Browser, Counts
@@ -11,6 +12,8 @@ from Menus import Menus
 from Picks import Picks
 from Carry import Carry
 from NameField import NameField
+from MovingCells import MovingCells
+from FolderScroll import FolderScroll
 from "wmapi" import SystemLook
 
 export class FileRow extends View
@@ -18,15 +21,19 @@ export class FileRow extends View
   entry: Entry
   striped: boolean
   refresh: Action
+  -- Only drawn, as it was: no longer in the folder (`MovingCells`).
+  gone: boolean
 
   fn init(
     browser: Browser,
     entry: Entry,
     striped: boolean,
     refresh: Action,
+    gone: boolean = false,
     key: string? = nil
   )
     self.super(key ?? entry.path)
+    self.gone = gone
     self.browser = browser
     self.entry = entry
     self.striped = striped
@@ -39,6 +46,69 @@ export class FileRow extends View
       return Math.max(Look.rowHeight, TextRole.Body.size() + TextRole.Footnote.size() + 26.0)
     end
     return Look.rowHeight
+  end
+
+  -- New in the folder it fades in (`MovingCells`); as Select comes and
+  -- goes on a tablet or a phone it makes room for its ring, and closes over
+  -- where that was, moving over from where it stood.
+  -- Over that the light of a press, and a pointer's: as uikit's
+  -- `PressLight` draws it, but by the row itself, one view fewer in each of
+  -- the many a list scrolled past builds.
+  fn paint(el: Element, x: float, y: float) -> nil
+    local bag = el.data.scratch
+    if not Look.tablet and bag.coming == nil and bag.lit != true then
+      el.paintChildren(x, y)
+      return
+    end
+    MovingCells.drawn(el, x + Picks.over(Look.rowIcon + 6.0), y, false)
+    if bag.lit != true then
+      return
+    end
+    local hover = motionIn(bag, "hover", Durations.hover).value
+    local press = motionIn(bag, "press", Durations.press).value
+    local light = Math.max(0.05 * hover, PressLight.strength() * press)
+    if light > 0.0 then
+      local corner = SystemLook.corner(5.0)
+      Colors.text.withAlpha(light).apply()
+      Graphics.rectangle("fill", x, y, el.size.width, el.size.height, corner, corner)
+    end
+  end
+
+  fn ticks() -> boolean
+    return not self.gone
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag = el.data.scratch
+    if bag.lit != true and bag.over != true and bag.down != true then
+      if Look.tablet then
+        Picks.follow(el)
+      else
+        el.rest()
+      end
+      return
+    end
+    -- Pressed or under a pointer now, or a moment ago.
+    bag.lit = true
+    local hover = motionIn(bag, "hover", Durations.hover)
+    hover.animate(bag.over == true)
+    local press = pressMotion(bag, bag.down == true)
+    local moved, running = stepAll({hover, press}, dt)
+    if moved then
+      el.markNeedsPaint()
+    end
+    if moved or running then
+      return
+    end
+    if hover.value == 0.0 and press.value == 0.0 then
+      bag.lit = nil
+      el.markNeedsPaint()
+    end
+    if Look.tablet then
+      Picks.follow(el)
+    else
+      el.rest()
+    end
   end
 
   fn body(context: BuildContext) -> View
@@ -136,6 +206,10 @@ export class FileRow extends View
       height: FileRow.tall()
     ).background(fill, SystemLook.corner(5.0))
 
+    if self.gone then
+      return shown.accessibilityHidden()
+    end
+
     -- On a tablet a tap opens it, as iPadOS Files does, or in Select
     -- picks it; on a computer a click chooses it and a double click
     -- opens it.
@@ -150,8 +224,20 @@ export class FileRow extends View
         refresh()
       end
     end
+    local held = context.data().scratch
+    held.face = context.element()
     local row = GestureArea(
       child: shown,
+      onPressing: PressFace.follow(held),
+      onHover: fn(inside: boolean)
+        -- Not the rows the list carries past a pointer that keeps still:
+        -- each would be drawn again as it went by.
+        local over = inside and not FolderScroll.gliding()
+        if over != (held.over == true) then
+          held.over = over
+          PressFace.stir(held)
+        end
+      end,
       onTap: opened,
       onTapDown: fn()
         if browser.renaming != "" and browser.renaming != entry.path then

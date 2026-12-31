@@ -1,0 +1,533 @@
+-- The folder's rows or icons on the move: ordered another way, renamed,
+-- added to or thrown away from, each goes to its new place from the one it
+-- had, what is new fades in where it stands, and what has gone fades away
+-- there as the others close up.
+--
+--     MovingCells(browser, "icons", fn(scroll: ScrollController) -> View
+--       return LazyGrid(…, controller: scroll)
+--     end, gone: fn(entry: Entry) -> View … end)
+--
+-- Round a `LazyList` or a `LazyGrid` whose cells carry their files' paths
+-- as keys, and which scrolls by the controller it is given: uikit's
+-- `MovingRows` builds every row, and a folder can hold thousands. Only the
+-- cells that are built are looked at, and only when what is listed has
+-- changed (`Browser.turn`). They are built and laid out once, where they
+-- are to be; each frame then only puts them nearer to it. At rest, and
+-- while the list scrolls, it does nothing.
+--
+-- Where most of what shows is something else (one end of a long folder
+-- after the other) nothing has a place to come from: the whole of it fades
+-- in, as it stands.
+
+from shine import Graphics
+from uikit import *
+from "fileskit" import Entry
+from model import Browser
+from FolderScroll import FolderScroll
+
+-- One cell on its way: across and down, in the list's own points.
+class CellPath
+  across: Spring
+  down: Spring
+
+  fn init(was: Offset, to: Offset)
+    self.across = Spring(was.dx, MovingCells.response)
+    self.down = Spring(was.dy, MovingCells.response)
+    self.head(to)
+  end
+
+  -- On to another place, at the speed it has.
+  fn head(to: Offset) -> nil
+    if self.resting() then
+      self.across.begin()
+      self.down.begin()
+    end
+    self.across.target = to.dx
+    self.down.target = to.dy
+  end
+
+  fn resting() -> boolean
+    return self.across.resting() and self.down.resting()
+  end
+
+  fn step(dt: float, near: float) -> nil
+    self.across.step(dt, near)
+    self.down.step(dt, near)
+  end
+
+  -- Where it is drawn, in whole pixels.
+  fn at() -> Offset
+    if self.resting() then
+      return Offset(self.across.target, self.down.target)
+    end
+    local density = Display.scale()
+    return Offset(Motion.whole(self.across.at, density), Motion.whole(self.down.at, density))
+  end
+end
+
+-- Something that has gone, as it was, fading where it stood.
+class GoneCell
+  view: KeptView
+  place: Offset
+  size: Size
+  fade: AnimationController
+
+  fn init(view: View, place: Offset, size: Size)
+    self.view = KeptView(view)
+    self.place = place
+    self.size = size
+    self.fade = AnimationController(duration: Durations.away(Durations.base), easing: Easings.exit, value: 1.0)
+    self.fade.animate(false)
+  end
+end
+
+-- What a `MovingCells` keeps from one build to the next.
+class CellMoves
+  -- What it last showed, and the turn that was of.
+  turn: integer = -1
+  entries: table<Entry> = {}
+  -- Where each cell was as what is listed changed, until it is laid out.
+  places: table<string, Offset>? = nil
+  -- All of it, fading in where most is something else.
+  fresh: AnimationController
+  -- Whether any cell is on its way; those that are, those fading in, and
+  -- those that have gone.
+  moving: boolean = false
+  paths: table<string, CellPath>
+  coming: table<Element>
+  gone: table<GoneCell>
+
+  fn init()
+    self.fresh = AnimationController(duration: Durations.base, easing: Easings.enter, value: 1.0)
+    self.paths = {}
+    self.coming = {}
+    self.gone = {}
+  end
+
+  static fn of(el: Element) -> CellMoves
+    local kept = el.data.scratch.moves as CellMoves?
+    if kept != nil then
+      return kept!
+    end
+    local made = CellMoves()
+    el.data.scratch.moves = made
+    return made
+  end
+end
+
+export class MovingCells extends View
+  browser: Browser
+  -- "list" or "icons": where each is scrolled to is kept apart.
+  shape: string
+  list: fn(ScrollController) -> View
+  -- One of the folder's things as it is drawn once it has gone.
+  gone: (fn(Entry) -> View)?
+
+  -- About how long a cell takes to its new place, in seconds.
+  static const response: float = 0.32
+  -- The most that are seen going at once.
+  static const most: integer = 24
+
+  fn init(
+    browser: Browser,
+    shape: string,
+    list: fn(ScrollController) -> View,
+    gone: (fn(Entry) -> View)? = nil,
+    key: string? = nil
+  )
+    self.super(key)
+    self.browser = browser
+    self.shape = shape
+    self.list = list
+    self.gone = gone
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn unmounted(el: Element) -> nil
+    FolderScroll.left(el, self.browser)
+  end
+
+  fn body(context: BuildContext) -> View
+    local el = context.element()
+    local moves = CellMoves.of(el)
+    local browser = self.browser
+    -- Seen here, the cells are still those of the last build.
+    if moves.turn >= 0 and moves.turn != browser.turn then
+      self.note(el, moves)
+    end
+    moves.turn = browser.turn
+    moves.entries = browser.entries
+    local scroll = FolderScroll.of(el, browser, self.shape)
+    local list = self.list
+    return ZStack(children: {GoneCells(moves, scroll, key: "gone"), list(scroll)})
+  end
+
+  -- The cells there are: the strip a lazy list keeps them in.
+  static fn strip(el: Element) -> Element?
+    if el.view is LazyStrip then
+      return el
+    end
+    for i = 1, el.childCount() do
+      local found = MovingCells.strip(el.childAt(i)!)
+      if found != nil then
+        return found
+      end
+    end
+    return nil
+  end
+
+  -- What is listed has changed: where each cell is now, for the layout to
+  -- come (`start`), and those that have gone.
+  local fn note(el: Element, moves: CellMoves) -> nil
+    local strip = MovingCells.strip(el)
+    if strip == nil then
+      return
+    end
+    local places: table<string, Offset> = {}
+    local here: table<string, Element> = {}
+    local first = 0
+    local last = 0
+    local laid = strip!.view
+    if laid is LazyStrip then
+      first = laid.first
+    end
+    last = first + strip!.childCount() - 1
+    for i = 1, strip!.childCount() do
+      local cell = strip!.childAt(i)!
+      local path = self.browser.nameNow(cell.view.key ?? "")
+      places[path] = cell.offset
+      here[path] = cell
+    end
+    moves.places = places
+
+    -- Those still listed near where they were are not gone, which settles
+    -- most of them; only for the rest is the whole list looked through.
+    local left = 0
+    for path in Table.keys(here) do
+      left += 1
+    end
+    local entries = self.browser.entries
+    local stay = 0
+    for i = Math.max(first, 1), Math.min(last, #entries) do
+      if here[entries[i].path] != nil then
+        Table.removeKey(here, entries[i].path)
+        stay += 1
+      end
+    end
+    if self.gone == nil or left == stay or stay * 2 < Math.min(left, #entries) then
+      return
+    end
+    for entry in entries do
+      Table.removeKey(here, entry.path)
+    end
+    self.leave(el, here)
+  end
+
+  -- `here`, no longer listed, kept on to fade away: those in sight.
+  local fn leave(el: Element, here: table<string, Element>) -> nil
+    local moves = CellMoves.of(el)
+    local gone = moves.gone
+    local scroll = FolderScroll.of(el, self.browser, self.shape)
+    local top = scroll.offset
+    local bottom = top + Math.max(scroll.extent, 1.0)
+    for entry in moves.entries do
+      local cell: Element? = here[entry.path]
+      if cell != nil and #gone < MovingCells.most then
+        local place = cell!.offset
+        if place.dy < bottom and place.dy + cell!.size.height > top then
+          Table.insert(gone, GoneCell(self.gone!(entry), place, cell!.size))
+        end
+      end
+    end
+  end
+
+  -- Laid out as uikit lays out what a view's `body` gives; then the cells,
+  -- each just put where it belongs, back where they are on their way.
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local child = el.childAt(1)!
+    local size = child.layout(constraints)
+    child.offset = Offset.zero()
+    local moves = CellMoves.of(el)
+    if moves.places != nil then
+      self.start(el, moves)
+    elseif moves.moving then
+      self.hold(el, moves)
+    end
+    return size
+  end
+
+  local fn start(el: Element, moves: CellMoves) -> nil
+    local places = moves.places!
+    moves.places = nil
+    local strip = MovingCells.strip(el)
+    if strip == nil then
+      return
+    end
+    local count = strip!.childCount()
+    local stay = 0
+    for i = 1, count do
+      if places[strip!.childAt(i)!.view.key ?? ""] != nil then
+        stay += 1
+      end
+    end
+    if stay * 2 < count then
+      moves.moving = false
+      moves.paths = {}
+      if count > 0 then
+        moves.fresh.reset()
+        moves.fresh.animate(true)
+        el.wake()
+        Repaint.requestMarked()
+      end
+      return
+    end
+    moves.moving = true
+    local paths = moves.paths
+    for i = 1, count do
+      local cell = strip!.childAt(i)!
+      local key = cell.view.key ?? ""
+      local was: Offset? = places[key]
+      if was == nil then
+        local face = cell.childAt(1)
+        if face != nil then
+          local shown = AnimationController(duration: Durations.base, easing: Easings.enter)
+          shown.animate(true)
+          face!.data.scratch.coming = shown
+          Table.insert(moves.coming, face!)
+        end
+      elseif MotionPrefs.reduced then
+        Table.removeKey(paths, key)
+      elseif was!.dx != cell.offset.dx or was!.dy != cell.offset.dy then
+        local path: CellPath? = paths[key]
+        if path == nil then
+          paths[key] = CellPath(was!, cell.offset)
+        else
+          path!.head(cell.offset)
+        end
+        cell.offset = paths[key]!.at()
+      end
+    end
+    el.wake()
+    Repaint.requestMarked()
+  end
+
+  -- Laid out again on the way (the list scrolled, the window resized): the
+  -- cells were put where they belong, which may be somewhere else now.
+  local fn hold(el: Element, moves: CellMoves) -> nil
+    local strip = MovingCells.strip(el)
+    if strip == nil then
+      return
+    end
+    local paths = moves.paths
+    for i = 1, strip!.childCount() do
+      local cell = strip!.childAt(i)!
+      local path: CellPath? = paths[cell.view.key ?? ""]
+      if path != nil then
+        local at = path!.at()
+        if cell.offset.dx != at.dx or cell.offset.dy != at.dy then
+          path!.head(cell.offset)
+          cell.offset = at
+        end
+      end
+    end
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local moves = CellMoves.of(el)
+    local moving = self.step(el, moves, dt)
+    local coming: table<Element> = {}
+    for face in moves.coming do
+      local shown = face.data.scratch.coming as AnimationController?
+      if shown != nil and face.isMounted() then
+        shown!.step(dt)
+        face.markNeedsPaint()
+        if shown!.isRunning() then
+          Table.insert(coming, face)
+        else
+          face.data.scratch.coming = nil
+        end
+      end
+    end
+    moves.coming = coming
+    if moves.fresh.step(dt) then
+      el.markNeedsPaint()
+    end
+    if not moving and #coming == 0 and not moves.fresh.isRunning() then
+      el.rest()
+    end
+  end
+
+  -- The cells a frame further on their way; whether any still is.
+  local fn step(el: Element, moves: CellMoves, dt: float) -> boolean
+    local paths = moves.paths
+    if not moves.moving then
+      return false
+    end
+    local strip = MovingCells.strip(el)
+    if strip == nil then
+      return false
+    end
+    local near = 0.5 / Math.max(Display.scale(), 0.5)
+    local still: table<string, CellPath> = {}
+    local moving = false
+    local m = Element.paintMargin
+    for i = 1, strip!.childCount() do
+      local cell = strip!.childAt(i)!
+      local key = cell.view.key ?? ""
+      local path: CellPath? = paths[key]
+      if path != nil then
+        path!.step(dt, near)
+        local was = cell.offset
+        local at = path!.at()
+        if at.dx != was.dx or at.dy != was.dy then
+          cell.offset = at
+          strip!.markMovedWithin(
+            Math.min(was.dx, at.dx) - m,
+            Math.min(was.dy, at.dy) - m,
+            Math.max(was.dx, at.dx) + cell.size.width + m,
+            Math.max(was.dy, at.dy) + cell.size.height + m,
+            false
+          )
+        end
+        if not path!.resting() then
+          still[key] = path!
+          moving = true
+        end
+      end
+    end
+    moves.paths = still
+    moves.moving = moving
+    if moving then
+      Repaint.moving()
+      Repaint.requestMarked()
+    end
+    return moving
+  end
+
+  -- Not from nothing: what was there is gone at once, and an empty page
+  -- between the two would be seen as a blink.
+  fn paint(el: Element, x: float, y: float) -> nil
+    local fresh = CellMoves.of(el).fresh.value
+    if fresh >= 1.0 then
+      el.paintChildren(x, y)
+      return
+    end
+    local was = Graphics.getOpacity()
+    Graphics.setOpacity(was * (0.3 + 0.7 * fresh))
+    el.paintChildren(x, y)
+    Graphics.setOpacity(was)
+  end
+
+  -- What a row or an icon draws, as far as it has come: new in the folder,
+  -- it fades in, an icon (`grows`) opening out a little.
+  static fn drawn(el: Element, x: float, y: float, grows: boolean) -> nil
+    local coming = el.data.scratch.coming as AnimationController?
+    if coming == nil or coming!.value >= 1.0 then
+      el.paintChildren(x, y)
+      return
+    end
+    MovingCells.faded(coming!.value, x, y, el.size, grows, fn()
+      el.paintChildren(x, y)
+    end)
+  end
+
+  -- `drawn`, `shown` of the way there, in a box of `size` at (`x`, `y`).
+  static fn faded(shown: float, x: float, y: float, size: Size, grows: boolean, drawn: Action) -> nil
+    if shown <= 0.0 then
+      return
+    end
+    local was = Graphics.getOpacity()
+    Graphics.setOpacity(was * shown)
+    if grows and not MotionPrefs.reduced then
+      local k = 0.86 + 0.14 * shown
+      local cx = x + size.width / 2.0
+      local cy = y + size.height / 2.0
+      Graphics.push()
+      Graphics.translate(cx, cy)
+      Graphics.scale(k, k)
+      Graphics.translate(-cx, -cy)
+      drawn()
+      Graphics.pop()
+    else
+      drawn()
+    end
+    Graphics.setOpacity(was)
+  end
+end
+
+-- Those that have gone, under the cells, until they have faded: only
+-- drawn, not pressed or read out.
+class GoneCells extends View
+  moves: CellMoves
+  controller: ScrollController
+
+  fn init(moves: CellMoves, controller: ScrollController, key: string? = nil)
+    self.super(key)
+    self.moves = moves
+    self.controller = controller
+  end
+
+  fn childViews() -> table<View>
+    local views: table<View> = {}
+    for cell in self.moves.gone do
+      Table.insert(views, cell.view)
+    end
+    return views
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local gone = self.moves.gone
+    if #gone == 0 then
+      el.rest()
+      return
+    end
+    local left: table<GoneCell> = {}
+    for cell in gone do
+      cell.fade.step(dt)
+      if cell.fade.value > 0.0 then
+        Table.insert(left, cell)
+      end
+    end
+    el.markNeedsPaint()
+    if #left < #gone then
+      self.moves.gone = left
+      el.markNeedsBuild()
+    end
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local gone = self.moves.gone
+    for i = 1, Math.min(el.childCount(), #gone) do
+      local child = el.childAt(i)!
+      child.layout(Constraints.tight(gone[i]!.size))
+      child.offset = Offset.zero()
+    end
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local gone = self.moves.gone
+    if #gone == 0 then
+      return
+    end
+    local sx: float, sy: float, sw: float, sh: float = Graphics.getScissor()
+    Graphics.intersectScissor(x, y, el.size.width, el.size.height)
+    for i = 1, Math.min(el.childCount(), #gone) do
+      local cell = gone[i]!
+      local child = el.childAt(i)!
+      local left = x + cell.place.dx
+      local top = y + cell.place.dy - self.controller.offset
+      MovingCells.faded(cell.fade.value, left, top, cell.size, true, fn()
+        child.paint(left, top)
+      end)
+    end
+    Graphics.setScissor(sx, sy, sw, sh)
+  end
+end

@@ -74,6 +74,35 @@ describe "Colour tags in Files" do
     t.close()
   end
 
+  test "its tick fades as it is taken off, with Reduce motion too" do
+    local t = opened(Device.tabletUpright(), "list")
+    Os.setAttribute(Tagged.docs .. "/notes.txt", "user.xdg.tags", "Blue")
+    fromMenu(t, "notes.txt", "Tags…")
+    -- The row's end, where the tick is.
+    local x: float, y: float = t.middle("Blue", AccessRole.Checkbox)
+    local ink = fn() -> integer
+      local lit = 0
+      local plain = t.pixel(x, y - 12.0)
+      for i = 100, 160 do
+        for j = -6, 6 do
+          if t.pixel(x + (i as float), y + (j as float)) != plain then
+            lit += 1
+          end
+        end
+      end
+      return lit
+    end
+    MotionPrefs.reduced = true
+    t.tap("Blue", AccessRole.Checkbox, settles: false)
+    t.pump(2)
+    local going = ink()
+    t.settle()
+    MotionPrefs.reduced = false
+    expect(t.find("Blue", AccessRole.Checkbox).semantics.checked).toBe(false)
+    expect(going > ink()).toBeTrue()
+    t.close()
+  end
+
   test "another program's own tag names are kept beside them" do
     local path = home() .. "/Documents/notes.txt"
     Os.setAttribute(path, "user.xdg.tags", "work")

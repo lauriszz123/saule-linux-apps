@@ -12,6 +12,7 @@ from "fileskit" import Drives, Entry, FileIcon, Said
 from model import Browser
 from Look import Look
 from Picks import Picks
+from MovingCells import MovingCells
 from "wmapi" import SystemLook
 from shine import Clipboard
 
@@ -28,6 +29,10 @@ export class DiskTile extends View
     self.browser = browser
     self.entry = entry
     self.refresh = refresh
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    MovingCells.drawn(el, x, y, true)
   end
 
   fn body(context: BuildContext) -> View
@@ -55,12 +60,17 @@ export class DiskTile extends View
       said = Said.size(room![2]) .. " available of " .. Said.size(room![1])
       full = 1.0 - (room![2] as float) / (room![1] as float)
     end
-    local parts: table<View> = {icon, named}
+    -- Pressed, its picture sinks. What `df` says comes a moment after the
+    -- disk, and fades in under it.
+    local held = context.data().scratch
+    local filled: View? = nil
     if said != "" then
-      Table.insert(parts, Text(said).font(Look.smallSize).foregroundStyle(SystemLook.dimText).lineLimit(1))
-      Table.insert(parts, ProgressView(value: full, height: 4.0, color: SystemLook.accent).frame(width: DiskTile.width - 40.0))
+      filled = VStack(alignment: StackAlignment.Center, spacing: 4.0) do
+        Text(said).font(Look.smallSize).foregroundStyle(SystemLook.dimText).lineLimit(1)
+        ProgressView(value: full, height: 4.0, color: SystemLook.accent).frame(width: DiskTile.width - 40.0)
+      end
     end
-    Table.insert(parts, Spacer())
+    local parts: table<View> = {PressFace(icon, held, rests: true), named, Presence(filled, fade: true).expanded()}
     local tile = VStack(alignment: StackAlignment.Center, spacing: 4.0, children: parts)
 
     local open = fn()
@@ -74,6 +84,7 @@ export class DiskTile extends View
     end
     local shown = GestureArea(
       child: tile.frame(width: DiskTile.width, height: DiskTile.height),
+      onPressing: PressFace.follow(held),
       onTap: tapped,
       onTapDown: fn()
         if Look.tablet then
@@ -156,17 +167,20 @@ export class ComputerView extends View
       end
       return entry.path .. "|" .. Picks.stamp(browser, entry) .. "|" .. known
     end
-    return LazyGrid(
-      #entries,
-      DiskTile.width,
-      DiskTile.height,
-      tile,
-      stamp: said,
-      reveal: browser.chosenAt(),
-      spacing: 10.0,
-      runSpacing: 10.0,
-      padding: EdgeInsets.all(18.0),
-      key: "computer"
-    )
+    -- A disk plugged in fades in where it stands, and the others move over.
+    return MovingCells(browser, "disks", fn(scrolling: ScrollController) -> View
+      return LazyGrid(
+        #entries,
+        DiskTile.width,
+        DiskTile.height,
+        tile,
+        stamp: said,
+        reveal: browser.chosenAt(),
+        spacing: 10.0,
+        runSpacing: 10.0,
+        padding: EdgeInsets.all(18.0),
+        controller: scrolling
+      )
+    end)
   end
 end

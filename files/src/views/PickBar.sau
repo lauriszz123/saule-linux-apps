@@ -27,8 +27,8 @@ export class PickBar extends View
   fn body(context: BuildContext) -> View
     local browser = self.browser
     local refresh = self.refresh
-    local any = #browser.pickedPaths() > 0
-    local every = any and #browser.pickedPaths() == #browser.entries
+    local any = browser.pickedCount() > 0
+    local every = any and browser.pickedCount() == #browser.entries
     local word = fn(label: string, ink: Color, enabled: boolean, action: Action) -> View
       local shown = ink
       if not enabled then
@@ -41,14 +41,13 @@ export class PickBar extends View
         text.padding(insets: EdgeInsets.symmetric(horizontal: 10.0))
         Spacer().expanded()
       end
-      local pressed = GestureArea(
-        child: middled.frame(height: PickBar.height),
+      local pressed = Pressable(
+        middled.frame(height: PickBar.height),
         onTap: fn()
-          if enabled then
-            action()
-            refresh()
-          end
-        end
+          action()
+          refresh()
+        end,
+        enabled: enabled
       )
       return Accessible(Semantics(role: AccessRole.Button, label: label, disabled: not enabled), pressed)
     end

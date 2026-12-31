@@ -27,6 +27,8 @@ export class Phone
     if Sidebar.tab == "tags" then
       root = Phone.tags(browser, refresh)
     end
+    -- One tab's screen for the other's, where they are.
+    root = Appear(root, id: Sidebar.tab, rise: 0.0)
     local back = fn()
       Sidebar.browsing = true
       refresh()
@@ -85,7 +87,7 @@ export class Phone
         ToolGlyph(glyph, ink).frame(width: 26.0, height: 26.0)
         Text(title).font(10.0).foregroundStyle(ink).lineLimit(1)
       end
-      local pressed = GestureArea(child: face.frame(height: Phone.barHeight).centered(), onTap: fn()
+      local pressed = Pressable(face.frame(height: Phone.barHeight).centered(), onTap: fn()
         Sidebar.tab = name
         Sidebar.browsing = true
         refresh()

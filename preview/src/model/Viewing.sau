@@ -42,6 +42,13 @@ export class Viewing
   dragX: float
   dragY: float
 
+  -- Whether what was asked for last is to be gone to smoothly, from how
+  -- it is drawn now: a step of the zoom, a turn of the wheel, a key. Not
+  -- what a finger or a drag does, which it is to stay under.
+  glides: boolean
+  -- What shows it, told that it has changed.
+  onChanged: (fn() -> nil)?
+
   static smallest: float = 0.1
   static largest: float = 8.0
 
@@ -64,17 +71,16 @@ export class Viewing
     self.drawnDown = 0.0
     self.viewWidth = 0.0
     self.viewHeight = 0.0
+    self.glides = false
+    self.onChanged = nil
   end
 
-  -- As it is for something just opened: fitted, and not moved.
-  fn reset() -> nil
-    self.zoom = 0.0
-    self.x = 0.0
-    self.y = 0.0
-    self.midX = 0.5
-    self.midY = 0.5
-    self.recentre = false
-    self.dragging = false
+  -- It was moved or zoomed: shown so, at once or (`smoothly`) gone to.
+  fn changed(smoothly: boolean = false) -> nil
+    self.glides = smoothly
+    if self.onChanged != nil then
+      self.onChanged!()
+    end
   end
 
   -- What it is drawn at now.

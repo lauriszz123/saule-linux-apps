@@ -10,18 +10,27 @@ from Menus import Menus
 from Picks import Picks
 from Carry import Carry
 from NameField import NameField
+from MovingCells import MovingCells
 from "wmapi" import SystemLook
 
 export class FileTile extends View
   browser: Browser
   entry: Entry
   refresh: Action
+  -- Only drawn, as it was: no longer in the folder (`MovingCells`).
+  gone: boolean
 
-  fn init(browser: Browser, entry: Entry, refresh: Action, key: string? = nil)
+  fn init(browser: Browser, entry: Entry, refresh: Action, gone: boolean = false, key: string? = nil)
     self.super(key ?? entry.path)
+    self.gone = gone
     self.browser = browser
     self.entry = entry
     self.refresh = refresh
+  end
+
+  -- New in the folder, it fades in (`MovingCells`).
+  fn paint(el: Element, x: float, y: float) -> nil
+    MovingCells.drawn(el, x, y, true)
   end
 
   fn body(context: BuildContext) -> View
@@ -86,11 +95,17 @@ export class FileTile extends View
         Positioned(right: 0.0, bottom: 0.0, child: Picks.mark(browser, entry, 22.0)),
       })
     end
+    -- Pressed, its picture sinks, and springs back.
+    local held = context.data().scratch
     local tile = VStack(alignment: StackAlignment.Center, spacing: 4.0) do
-      show(pictured)
+      PressFace(pictured, held, rests: true)
       show(name)
       show(about)
       Spacer()
+    end
+    local sized = tile.frame(width: Look.tileWidth, height: FileTiles.tall())
+    if self.gone then
+      return sized.accessibilityHidden()
     end
     -- On a tablet a tap opens it; on a computer a double click does.
     local opened: Action = fn()
@@ -105,7 +120,8 @@ export class FileTile extends View
       end
     end
     local shown = GestureArea(
-      child: tile.frame(width: Look.tileWidth, height: FileTiles.tall()),
+      child: sized,
+      onPressing: PressFace.follow(held),
       onTap: opened,
       onTapDown: fn()
         if browser.renaming != "" and browser.renaming != entry.path then
@@ -186,26 +202,37 @@ export class FileTiles extends View
       return FileTile(browser, entries[i], refresh)
     end
     -- Everything a tile shows, said as one text: see `FileList`.
+    local told: table<integer, string> = {}
     local said = fn(i: integer) -> string
+      local known: string? = told[i]
+      if known != nil then
+        return known!
+      end
       local entry = entries[i]
       local state = Picks.stamp(browser, entry)
       if browser.renaming == entry.path then
         state = state .. "|" .. browser.typed .. "|" .. tostring(browser.fresh)
       end
       -- On a tablet or a phone, its date, size and tags are under it.
-      return entry.path .. "|" .. tostring(entry.folder) .. "|" .. entry.size .. "|" .. entry.modified .. TagDots.said(entry.path) .. state
+      told[i] = entry.path .. "|" .. tostring(entry.folder) .. "|" .. entry.size .. "|" .. entry.modified .. TagDots.said(entry.path) .. state
+      return told[i]!
     end
-    return LazyGrid(
-      #entries,
-      Look.tileWidth,
-      FileTiles.tall(),
-      tile,
-      stamp: said,
-      reveal: browser.chosenAt(),
-      spacing: FileTiles.gap(),
-      runSpacing: FileTiles.gap(),
-      padding: EdgeInsets.all(FileTiles.gap() * 2.0),
-      key: "icons:" .. browser.folder
-    )
+    local list = fn(scrolling: ScrollController) -> View
+      return LazyGrid(
+        #entries,
+        Look.tileWidth,
+        FileTiles.tall(),
+        tile,
+        stamp: said,
+        reveal: browser.chosenAt(),
+        spacing: FileTiles.gap(),
+        runSpacing: FileTiles.gap(),
+        padding: EdgeInsets.all(FileTiles.gap() * 2.0),
+        controller: scrolling
+      )
+    end
+    return MovingCells(browser, "icons", list, fn(entry: Entry) -> View
+      return FileTile(browser, entry, refresh, gone: true)
+    end)
   end
 end

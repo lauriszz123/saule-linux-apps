@@ -79,10 +79,10 @@ export class FolderPicker extends View
           Text(entry.name).font(TextRole.Body.size()).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
           Text("›").font(TextRole.Body.size()).foregroundStyle(SystemLook.dimText)
         end
-        local pressed = GestureArea(child: row.padding(insets: EdgeInsets.symmetric(horizontal: 6.0)).frame(height: 44.0), onTap: fn()
+        local pressed = Pressable.row(row.padding(insets: EdgeInsets.symmetric(horizontal: 6.0)).frame(height: 44.0), onTap: fn()
           FolderPicker.at = entry.path
           refresh()
-        end)
+        end, radius: SystemLook.corner(8.0))
         Table.insert(rows, pressed.accessibility(role: AccessRole.Button, label: entry.name))
       end
     end
@@ -96,7 +96,7 @@ export class FolderPicker extends View
     local top = HStack(alignment: StackAlignment.Center, spacing: 6.0) do
       if parent != at then
         local back = Text("‹ " .. Places.title(parent)).font(TextRole.Body.size()).foregroundStyle(SystemLook.link).lineLimit(1)
-        Accessible(Semantics(role: AccessRole.Button, label: "Back"), GestureArea(child: back.frame(height: 32.0), onTap: fn()
+        Accessible(Semantics(role: AccessRole.Button, label: "Back"), Pressable(back.frame(height: 32.0), onTap: fn()
           FolderPicker.at = parent
           refresh()
         end))
@@ -104,6 +104,25 @@ export class FolderPicker extends View
       Spacer().expanded()
     end
     local here = Text(Places.title(at)).font(TextRole.Title3.size()).bold().foregroundStyle(SystemLook.text).lineLimit(1)
+
+    -- A folder gone into comes in from the side reading goes to, and going
+    -- back out from the other, a small way: its depth is how many folders
+    -- it is in.
+    local depth = 1
+    for part in String.split(at, "/") do
+      if part != "" then
+        depth += 1
+      end
+    end
+    local folders = NavigationStack(
+      root: Spacer(),
+      top: ScrollView(child: list),
+      page: at,
+      depth: depth,
+      background: Colors.transparent,
+      small: true,
+      key: "folders"
+    ).frame(height: FolderPicker.listHeight)
 
     -- Not where they already are, when moving: nothing would change.
     local already = moving
@@ -130,8 +149,8 @@ export class FolderPicker extends View
     local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 6.0) do
       title.centered().accessibility(role: AccessRole.Heading, label: verb .. " " .. FolderPicker.named(paths), level: 1)
       show(top)
-      here.accessibility(role: AccessRole.Heading, label: Places.title(at), level: 2)
-      ScrollView(child: list).frame(height: FolderPicker.listHeight)
+      Appear(here.accessibility(role: AccessRole.Heading, label: Places.title(at), level: 2), id: at, rise: 0.0)
+      show(folders)
       HStack(alignment: StackAlignment.Center, spacing: 8.0) do
         Spacer()
         Button("Cancel", close)
