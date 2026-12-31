@@ -61,4 +61,20 @@ describe "The settings of what moves" do
     expect(t.has("Reduce motion")).toBeTrue()
     expect(t.has("Animation speed")).toBeFalse()
   end
+
+  test "the Dock's magnification has a switch, and a size while it is on" do
+    local t = open("Desktop & Windows")
+    expect(t.has("Magnification")).toBeTrue()
+    expect(t.has("Magnified size")).toBeTrue()
+    expect(t.has("140%")).toBeTrue()
+    local options = fake!.options()
+    options.dockMagnify = false
+    fake!.apply(options)
+    t = open("Desktop & Windows")
+    expect(t.has("Magnification")).toBeTrue()
+    expect(t.has("Magnified size")).toBeFalse()
+    options.dock = false
+    fake!.apply(options)
+    expect(open("Desktop & Windows").has("Magnification")).toBeFalse()
+  end
 end

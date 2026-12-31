@@ -84,9 +84,22 @@ export class WindowsPane extends View
       options.dockAutohide = on
       changed()
     end)
+    local magnify = Toggle(value: options.dockMagnify, onChanged: fn(on: boolean)
+      options.dockMagnify = on
+      changed()
+    end)
+    -- How large the icon under the pointer is, of its size in the Dock.
+    local magnified = SliderControl(options.dockMagnified * 100.0, 110.0, 200.0, 10.0, "%", fn(v: float)
+      options.dockMagnified = v / 100.0
+      changed()
+    end)
     local dockRows: table<View> = {Row("Show Dock", dock)}
     if options.dock then
       Table.insert(dockRows, Row("Size", dockSize))
+      Table.insert(dockRows, Row("Magnification", magnify))
+      if options.dockMagnify then
+        Table.insert(dockRows, Row("Magnified size", magnified))
+      end
       Table.insert(dockRows, Row("Automatically hide and show the Dock", hide))
     end
 
