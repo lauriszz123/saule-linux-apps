@@ -18,6 +18,9 @@ export class Weather
 
   places: Places
   forecasts: table<string, Forecast> = {}
+  -- One more with everything that comes in for a place, for what is built
+  -- of its forecast to know whether it is still that.
+  arrived: integer = 0
   -- The search typed, and the towns it found.
   query: string = ""
   found: table<Place> = {}
@@ -107,6 +110,7 @@ export class Weather
             self.forecasts[key] = forecast
             self.problem = ""
           end
+          self.arrived += 1
           changed = true
         case Fetched.Failed(why) then
           self.forecastsAsked[key] = nil
@@ -120,6 +124,7 @@ export class Weather
         case Fetched.Arrived(text) then
           self.airAsked[key] = nil
           self.takeAir(key, Json.parseOr(text))
+          self.arrived += 1
           changed = true
         case Fetched.Failed(_) then
           self.airAsked[key] = nil

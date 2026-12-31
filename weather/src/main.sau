@@ -13,6 +13,7 @@ in Fahrenheit, American units.
 ]]
 
 from WeatherApp import WeatherApp
+from uikit import AppLoop
 from "wmapi" import SystemLook, WmApp
 
 class Main
@@ -20,6 +21,9 @@ class Main
     SystemLook.listen(() => nil)
     -- The smallest its window is laid out at as it should be.
     WmApp.minimumSize(720.0, 520.0)
+    -- Each frame paints only what changed in it (uikit's
+    -- `AppLoop.partial`): all of it only where the sky moves.
+    AppLoop.partial = true
     WeatherApp().run()
   end
 end

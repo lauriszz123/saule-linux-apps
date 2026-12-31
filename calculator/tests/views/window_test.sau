@@ -106,6 +106,8 @@ describe "The window" do
 
   test "looks as it did" do
     tapAll({"1", "2", "Plus", "3"})
+    -- The pointer off the keys, which are lighter under it.
+    t!.tapAt(20.0, 20.0)
     t!.snapshot("sum")
   end
 end

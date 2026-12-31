@@ -1,0 +1,116 @@
+-- One key: a word or a sign on a rounded ground. It sinks and darkens as it
+-- is pressed, by the pointer, a finger or its key on the keyboard, and is
+-- lighter under the pointer; all of it drawn, so that a press costs the
+-- same however many there are.
+
+from uikit import *
+from "wmapi" import SystemLook
+
+export class CalculatorKey extends View
+  label: string
+  fill: Color
+  ink: Color
+  onPressed: Action
+
+  -- An operation waiting for its second number.
+  lit: boolean
+
+  -- The keys on the screen, by what is written on them, for those pressed
+  -- on the keyboard (`flash`).
+  static local shown: table<string, Element> = {}
+
+  fn init(label: string, fill: Color, ink: Color, onPressed: Action, lit: boolean = false)
+    self.super(CalculatorKey.named(label))
+    self.lit = lit
+    self.label = label
+    self.fill = fill
+    self.ink = ink
+    self.onPressed = onPressed
+  end
+
+  -- AC and C are one key, which says now one and now the other.
+  static fn named(label: string) -> string
+    if label == "C" then
+      return "key:AC"
+    end
+    return "key:" .. label
+  end
+
+  -- The key labelled `label` seen to be pressed: its key on the keyboard was.
+  static fn flash(label: string) -> nil
+    local el: Element? = CalculatorKey.shown[CalculatorKey.named(label)]
+    if el != nil and el!.isMounted() then
+      GestureArea.flash(el!)
+    end
+  end
+
+  -- Read as what it does, not as its sign; the operation waiting for
+  -- its second number, as chosen.
+  fn semantics(el: Element) -> Semantics?
+    local said = match self.label
+      case "AC" then "All Clear"
+      case "C" then "Clear"
+      case "±" then "Negative"
+      case "%" then "Percent"
+      case "÷" then "Divide"
+      case "×" then "Multiply"
+      case "−" then "Minus"
+      case "+" then "Plus"
+      case "=" then "Equals"
+      case "." then "Decimal Point"
+      case _ then self.label
+    end
+    return Semantics(role: AccessRole.Button, label: said, selected: self.lit)
+  end
+
+  fn mounting(el: Element) -> nil
+    CalculatorKey.shown[CalculatorKey.named(self.label)] = el
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local over = motionOn(bag, "over", bag.inside == true, Durations.hover)
+    local turn = motionIn(bag, "turn", Durations.fast, Easings.fade, 1.0)
+    if stepMotions(el, {over, turn}, dt) then
+      el.markNeedsPaint()
+    end
+  end
+
+  -- Its ground now, on its way from the last colour it had.
+  local fn ground(bag: table) -> Color
+    local turn = motionIn(bag, "turn", Durations.fast, Easings.fade, 1.0).value
+    local fill = ((bag.was as Color?) ?? self.fill).lerp(self.fill, turn)
+    local more = 1.0 + 0.12 * motionIn(bag, "over", Durations.hover).value
+    return Color(Math.min(fill.r * more, 1.0), Math.min(fill.g * more, 1.0), Math.min(fill.b * more, 1.0), fill.a)
+  end
+
+  fn body(context: BuildContext) -> View
+    local bag: table = context.data().scratch
+    -- Lit, or no longer: its colour goes over from the one it had.
+    if bag.lit != nil and bag.lit != self.lit then
+      bag.was = bag.fill
+      motionIn(bag, "turn", Durations.fast, Easings.fade, 1.0).forward()
+    end
+    bag.lit = self.lit
+    bag.fill = self.fill
+    local radius = SystemLook.corner(10.0)
+    -- Its size the calculator's own, as a phone's calculator keeps its
+    -- keys whatever the text chosen: larger would not fit the keys.
+    local text = Text(self.label).font(24.0 / Sizes.grown()).foregroundStyle(self.ink)
+    local face: View = text.centered()
+    if self.key == "key:AC" then
+      face = Appear(face, id: self.label, rise: 0.0)
+    end
+    local ground = LitGround(face, fn() -> Color
+      return self.ground(bag)
+    end, radius)
+    return Pressable(ground, onTap: self.onPressed, radius: radius, onHover: fn(inside: boolean)
+      bag.inside = inside
+      stirred(context)
+    end)
+  end
+end

@@ -6,12 +6,15 @@ Clock: the time and the date, a stopwatch, and a timer.
     Stopwatch, Countdown   what each of them counts, without the window
     ClockWindow            the three views and the bar that chooses one
     ClockFace              the time as a clock's face shows it
+    TimerPane, TimerDial   the timer, and the ring of what it has left
+    Figures                figures that draw themselves as they change
 
 A timer that runs out says so with a notification, through the window
 manager, whether or not the window is in front.
 ]]
 
 from ClockApp import ClockApp
+from uikit import AppLoop
 from "wmapi" import SystemLook, WmApp
 from ClockLook import ClockLook
 
@@ -24,6 +27,10 @@ class Main
     end)
     -- The smallest its window is laid out at as it should be.
     WmApp.minimumSize(300.0, 240.0)
+    -- Each frame paints only what changed in it (uikit's
+    -- `AppLoop.partial`): the figures of a running stopwatch, the end of a
+    -- timer's ring, and not the window round them.
+    AppLoop.partial = true
     ClockApp().run()
   end
 end

@@ -1,0 +1,159 @@
+-- Figures that go on changing while they are looked at: the time, what a
+-- stopwatch has run, what a timer has left. Asked for each frame (`said`)
+-- and drawn again where they changed; nothing is built or laid out for a
+-- second gone by, nor anything but the figures drawn.
+--
+-- A figure that changes gives way to the next: the old one lifts a little
+-- as it fades, the new one comes from under it. Counting down it goes the
+-- other way. With motion reduced they change where they are.
+
+from shine import Graphics, Timer
+from uikit import *
+from Tint import Tint
+
+export class Figures extends View
+  said: fn() -> string
+  style: TextStyle
+  -- Which way a figure goes as it changes: 1 up, -1 down; 0 not at all,
+  -- for one that changes every frame.
+  turns: integer
+  -- How long until they next change, in seconds, or below nothing where
+  -- that is not known: the frame is asked for then, so that a second is
+  -- seen as it begins.
+  within: (fn() -> float)?
+
+  -- How far one moves as it goes, as a share of the line's height.
+  static const travel: float = 0.28
+
+  fn init(
+    said: fn() -> string,
+    style: TextStyle,
+    turns: integer = 0,
+    within: (fn() -> float)? = nil,
+    key: string? = nil
+  )
+    self.super(key)
+    self.said = said
+    -- All as wide as each other, so that they do not shift as they change.
+    self.style = style.tabular()
+    self.turns = turns
+    self.within = within
+  end
+
+  local fn text() -> string
+    local said: fn() -> string = self.said
+    return said()
+  end
+
+  fn semantics(el: Element) -> Semantics?
+    return Semantics(role: AccessRole.Text, label: self.text())
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local now = self.text()
+    local shown = (bag.shown as string?) ?? now
+    local turn = motionIn(bag, "turn", Durations.fast, Easings.enter, 1.0)
+    if now != shown then
+      bag.shown = now
+      if String.len(now) != String.len(shown) then
+        -- Another width: an hour come or gone.
+        bag.last = nil
+        turn.value = 1.0
+        el.markNeedsLayout()
+        el.markNeedsPaint()
+      else
+        bag.last = shown
+        local changed = self.changedFrom(shown, now)
+        bag.changed = changed
+        if self.turns != 0 and not MotionPrefs.reduced then
+          turn.forward()
+        else
+          self.mark(el, changed)
+        end
+      end
+    end
+    if turn.step(dt) then
+      self.mark(el, (bag.changed as integer?) ?? 1)
+    end
+
+    local tint = Tint.on(bag, "tint", self.style.color)
+    if tint.step(dt) then
+      el.markNeedsPaint()
+    end
+
+    local within: (fn() -> float)? = self.within
+    if within != nil then
+      local wait: fn() -> float = within!
+      local left = wait()
+      if left >= 0.0 then
+        Repaint.requestMarkedAt(Timer.getTime() + left)
+      end
+    end
+  end
+
+  -- The first figure that is another now.
+  local fn changedFrom(was: string, now: string) -> integer
+    for i = 1, String.len(now) do
+      if String.sub(now, i, i) != String.sub(was, i, i) then
+        return i
+      end
+    end
+    return String.len(now) + 1
+  end
+
+  -- From the `first` figure that changed to the end, drawn again.
+  local fn mark(el: Element, first: integer) -> nil
+    local left = self.style.measure(String.sub(self.text(), 1, first - 1)).width
+    el.markMovedWithin(left, 0.0, el.size.width, el.size.height, false)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local now = self.text()
+    el.data.scratch.shown = now
+    return constraints.constrain(self.style.measure(now))
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local bag: table = el.data.scratch
+    local now = (bag.shown as string?) ?? self.text()
+    local style = self.style.withColor(Tint.on(bag, "tint", self.style.color).now())
+    local at = motionIn(bag, "turn", Durations.fast, Easings.enter, 1.0).value
+    local last = bag.last as string?
+    if at >= 1.0 or last == nil then
+      style.draw(now, x, y)
+      return
+    end
+
+    -- What stays as it is in as few pieces as it can be, and each figure
+    -- that changed on its own.
+    local far = style.lineHeight() * Figures.travel * (self.turns as float)
+    local count = String.len(now)
+    local i = 1
+    while i <= count do
+      local left = x + style.measure(String.sub(now, 1, i - 1)).width
+      local new = String.sub(now, i, i)
+      local old = String.sub(last!, i, i)
+      if new == old then
+        local j = i
+        while j < count and String.sub(now, j + 1, j + 1) == String.sub(last!, j + 1, j + 1) do
+          j += 1
+        end
+        style.draw(String.sub(now, i, j), left, y)
+        i = j + 1
+      else
+        local was = Graphics.getOpacity()
+        Graphics.setOpacity(was * (1.0 - at))
+        style.draw(old, left, y - far * at)
+        Graphics.setOpacity(was * at)
+        style.draw(new, left, y + far * (1.0 - at))
+        Graphics.setOpacity(was)
+        i += 1
+      end
+    end
+  end
+end

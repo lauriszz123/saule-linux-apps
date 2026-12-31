@@ -7,8 +7,15 @@ export class CalendarEvent
   -- Minutes after midnight, or -1 for an event that lasts all day.
   minutes: integer
   title: string
+  -- Its own while the program runs, whatever is changed of it: a list
+  -- follows its rows by it.
+  id: integer
+
+  static local made: integer = 0
 
   fn init(date: Date, minutes: integer, title: string)
+    CalendarEvent.made += 1
+    self.id = CalendarEvent.made
     self.date = date
     self.minutes = minutes
     self.title = title

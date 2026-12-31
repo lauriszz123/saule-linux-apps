@@ -1,0 +1,133 @@
+-- A small drawing of a few numbers (a bar's ends, where a dot stands, the
+-- way an arrow points) that moves to the new ones when they change, and is
+-- drawn in once as it first comes, where it is told from what. Drawn, never
+-- built, for that; at rest it costs nothing.
+--
+-- It is drawn in once the page it is on has faded in: until then the page
+-- is two pictures, one over the other, and anything moving in them would
+-- have them drawn again for every frame.
+
+from shine import Timer
+from uikit import *
+
+export class Drawn extends View
+  numbers: table<float>
+  -- What they are drawn in from; nil: there at once.
+  begins: table<float>?
+  painter: fn(table<float>, float, float, float, float) -> nil
+  high: float
+  -- Where they go round (an angle's 360), the shorter way is taken.
+  round: float
+
+  fn init(
+    numbers: table<float>,
+    painter: fn(table<float>, float, float, float, float) -> nil,
+    height: float,
+    begins: table<float>? = nil,
+    round: float = 0.0,
+    key: string? = nil
+  )
+    self.super(key)
+    self.numbers = numbers
+    self.painter = painter
+    self.high = height
+    self.begins = begins
+    self.round = round
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.constrain(Size(constraints.maxWidth, self.high))
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  static local fn run(bag: table) -> AnimationController
+    return motionIn(bag, "run", Durations.slow, Easings.enter, 1.0)
+  end
+
+  -- The numbers as they are now.
+  static local fn now(bag: table) -> table<float>
+    local goal = (bag.goal as table<float>?)!
+    local since = (bag.since as table<float>?)!
+    local at = Drawn.run(bag).value
+    if bag.waits != nil then
+      at = 0.0
+    end
+    if at >= 1.0 then
+      return goal
+    end
+    local found: table<float> = {}
+    for i = 1, #goal do
+      Table.insert(found, since[i] + (goal[i] - since[i]) * at)
+    end
+    return found
+  end
+
+  -- What it shows is other numbers than it was: from where they are.
+  local fn follow(bag: table) -> nil
+    if bag.goal == nil then
+      bag.goal = self.numbers
+      bag.since = self.begins ?? self.numbers
+      if self.begins != nil and not MotionPrefs.reduced then
+        bag.waits = Timer.getTime() + MotionPrefs.time(Durations.base)
+        Repaint.requestMarkedAt(Timer.getTime() + MotionPrefs.time(Durations.base))
+      end
+      return
+    end
+    local goal = (bag.goal as table<float>?)!
+    if #goal != #self.numbers then
+      bag.goal = self.numbers
+      bag.since = self.numbers
+      return
+    end
+    for i = 1, #goal do
+      if goal[i] != self.numbers[i] then
+        bag.since = self.near(Drawn.now(bag))
+        bag.goal = self.numbers
+        if bag.waits == nil and not MotionPrefs.reduced then
+          Drawn.run(bag).forward()
+        end
+        return
+      end
+    end
+  end
+
+  -- `now`, each a whole number of turns nearer to where it is to go.
+  local fn near(now: table<float>) -> table<float>
+    if self.round <= 0.0 then
+      return now
+    end
+    local found: table<float> = {}
+    for i = 1, #now do
+      local turns = Math.round((self.numbers[i] - now[i]) / self.round) as float
+      Table.insert(found, now[i] + turns * self.round)
+    end
+    return found
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    self.follow(bag)
+    local waits = bag.waits as float?
+    if waits != nil then
+      if Timer.getTime() < waits! then
+        return
+      end
+      bag.waits = nil
+      Drawn.run(bag).forward()
+    end
+    if stepMotions(el, {Drawn.run(bag)}, dt) then
+      el.markNeedsPaint()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    el.takeNeedsPaint()
+    local bag: table = el.data.scratch
+    self.follow(bag)
+    local draw = self.painter
+    draw(Drawn.now(bag), x, y, el.size.width, el.size.height)
+  end
+end

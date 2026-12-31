@@ -1,6 +1,9 @@
 -- views — Calendar's window and what it is made of.
 
 export from Look import *
+export from MonthMotion import *
+export from MonthPage import *
+export from MonthGrid import *
 export from MonthView import *
 export from DayPanel import *
 export from EventSheet import *

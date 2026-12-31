@@ -1,0 +1,53 @@
+-- A colour on its way to another: where a button turns from green to red,
+-- or a chosen length lights as the last goes out, the ground changes over
+-- rather than switches. Asked for as it is drawn (`now`); nothing is built
+-- for it.
+
+from uikit import AnimationController, Color, Durations, Easings
+
+export class Tint
+  local start: Color
+  local goal: Color
+  local motion: AnimationController
+
+  fn init(colour: Color)
+    self.start = colour
+    self.goal = colour
+    self.motion = AnimationController(duration: Durations.fast, easing: Easings.fade, value: 1.0)
+  end
+
+  -- The one kept under `name`, sent to `colour`; there from the first.
+  static fn on(bag: table, name: string, colour: Color) -> Tint
+    local kept = bag[name] as Tint?
+    if kept != nil then
+      kept!.to(colour)
+      return kept!
+    end
+    local made = Tint(colour)
+    bag[name] = made
+    return made
+  end
+
+  fn to(colour: Color) -> nil
+    local goal = self.goal
+    if colour.r == goal.r and colour.g == goal.g and colour.b == goal.b and colour.a == goal.a then
+      return
+    end
+    self.start = self.now()
+    self.goal = colour
+    self.motion.forward()
+  end
+
+  fn now() -> Color
+    return self.start.lerp(self.goal, self.motion.value)
+  end
+
+  -- A frame on; whether it changed.
+  fn step(dt: float) -> boolean
+    return self.motion.step(dt)
+  end
+
+  fn moving() -> boolean
+    return self.motion.isRunning()
+  end
+end

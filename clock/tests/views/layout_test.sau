@@ -26,4 +26,15 @@ describe "Clock on every device" do
       end)).toEqual({})
     end
   end
+
+  test "the timer's ring fits" do
+    ClockWindow.tab = "timer"
+    ClockWindow.countdown = Countdown(4000)
+    -- Under way, and held still to be looked at.
+    ClockWindow.countdown.start(0.0)
+    ClockWindow.countdown.pause(100.0)
+    expect(Tester.everywhere(fn() -> View
+      return ClockWindow()
+    end)).toEqual({})
+  end
 end

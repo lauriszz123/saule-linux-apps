@@ -77,6 +77,10 @@ export class CalendarWindow extends View
     end
     local month = MonthView(events, showing, refresh, compose)
     local panel = DayPanel(events, showing, refresh)
+    local problem: View? = nil
+    if events.problem != "" then
+      problem = CalendarWindow.notice(events.problem)
+    end
     local window = VStack(alignment: StackAlignment.Fill) do
       CalendarBar(showing, refresh, narrow: narrow)
       if narrow then
@@ -92,9 +96,7 @@ export class CalendarWindow extends View
           panel.frame(width: Look.sideWidth())
         end.expanded()
       end
-      if events.problem != "" then
-        CalendarWindow.notice(events.problem)
-      end
+      Presence(problem, fade: true, grows: true, key: "problem")
     end
 
     local layers: table<View> = {window}
@@ -180,8 +182,8 @@ export class CalendarWindow extends View
     match key
       -- Along the week as it reads: back to the left, or to the right
       -- where the language is written right to left (`along`).
-      case "left" then showing.choose(showing.day.addDays(e.along()))
-      case "right" then showing.choose(showing.day.addDays(e.along()))
+      case "left" then showing.choose(showing.day.addDays(e.along()), true)
+      case "right" then showing.choose(showing.day.addDays(e.along()), true)
       case "up" then showing.choose(showing.day.addDays(-7))
       case "down" then showing.choose(showing.day.addDays(7))
       case "pageup" then showing.turn(-1)

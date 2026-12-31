@@ -31,14 +31,18 @@ export class CalendarBar extends View
     local name = Text(said).role(TextRole.Title3).foregroundStyle(SystemLook.text)
 
     local heading = Date.monthName(month.month) .. " " .. month.year
-    local titled = Clip(child: name.lineLimit(1).centered())
+    -- Another month's name fades into the place of the last.
+    local titled = Clip(child: Appear(name.lineLimit(1).centered(), id: said, rise: 0.0))
       .accessibility(role: AccessRole.Heading, label: heading, level: 1)
     -- Narrow and with larger text, the month's name has a line of its
     -- own under the buttons, as an iPhone's Calendar has it.
     local below = self.narrow and Sizes.grown() > 1.0
     if below then
-      local full = Text(heading).role(TextRole.Title3).bold().foregroundStyle(SystemLook.text)
-        .lineLimit(1)
+      local full = Appear(
+        Text(heading).role(TextRole.Title3).bold().foregroundStyle(SystemLook.text).lineLimit(1),
+        id: heading,
+        rise: 0.0
+      )
         .accessibility(role: AccessRole.Heading, label: heading, level: 1)
       titled = Spacer()
       local bar = Toolbar(windowTitle: false) do
@@ -47,11 +51,11 @@ export class CalendarBar extends View
           refresh()
         end)
         BarButton("Previous Month", fn()
-          showing.turn(-1)
+          showing.turn(-1, true)
           refresh()
         end, icon: Icons.chevronLeft, key: "before")
         BarButton("Next Month", fn()
-          showing.turn(1)
+          showing.turn(1, true)
           refresh()
         end, icon: Icons.chevronRight, key: "after")
         Spacer()
@@ -72,11 +76,11 @@ export class CalendarBar extends View
         refresh()
       end)
       BarButton("Previous Month", fn()
-        showing.turn(-1)
+        showing.turn(-1, true)
         refresh()
       end, icon: Icons.chevronLeft, key: "before")
       BarButton("Next Month", fn()
-        showing.turn(1)
+        showing.turn(1, true)
         refresh()
       end, icon: Icons.chevronRight, key: "after")
       titled.expanded()

@@ -5,7 +5,7 @@ shows it. Opened from the system menu behind the sun.
 It asks the window manager (the `saule.wm` service, saule-wm's `wmapi`).
 ]]
 
-from uikit import App
+from uikit import AppLoop
 from AboutApp import AboutApp
 from "wmapi" import SystemLook
 from AboutView import AboutView
@@ -17,6 +17,9 @@ class Main
     SystemLook.listen(fn()
       -- Nothing to take: every colour is read from the look itself.
     end)
+    -- Each frame paints only what changed in it (uikit's
+    -- `AppLoop.partial`).
+    AppLoop.partial = true
     AboutApp().run()
   end
 end

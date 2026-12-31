@@ -1,0 +1,204 @@
+-- What a timer has left: the figures, and once it has been started a ring
+-- round them, running down evenly to nothing.
+--
+-- The ring opens round the figures as the timer starts and closes as it is
+-- set back, the room it takes with it. It moves by a pixel of the screen
+-- at a time and is drawn again for no less: over five minutes that is
+-- twice a second, and only the ring's end. Filled again (reset, repeated)
+-- it runs back round; paused, it dims.
+
+from shine import Graphics, Timer
+from uikit import *
+from "wmapi" import SystemLook
+from ClockLook import ClockLook
+from Countdown import Countdown
+from Figures import Figures
+from Tint import Tint
+
+export class TimerDial extends View
+  countdown: Countdown
+  figures: View
+
+  -- The most the ring is across, how thick it is, and the room between
+  -- it and the figures at the least.
+  static const widest: float = 230.0
+  static const thick: float = 7.0
+  static const clear: float = 12.0
+
+  fn init(countdown: Countdown, key: string? = nil)
+    self.super(key)
+    self.countdown = countdown
+    local ink = SystemLook.text
+    if countdown.finished then
+      ink = ClockLook.accent
+    end
+    local figures = Figures(
+      fn() -> string
+        return Countdown.said(countdown.remaining(Timer.getTime()))
+      end,
+      TextStyle(ink, 46.0 / Sizes.grown()),
+      turns: -1,
+      within: fn() -> float
+        if not countdown.running then
+          return -1.0
+        end
+        -- To the second below, where a part of one is said as a whole.
+        local left = countdown.remaining(Timer.getTime())
+        return left - (Math.ceil(left) as float) + 1.0
+      end
+    )
+    self.figures = figures
+    ViewBuilder.claim(figures)
+  end
+
+  fn childViews() -> table<View>
+    return {self.figures}
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- How much of the ring is left, 0 to 1.
+  fn share() -> float
+    local whole = Math.max(self.countdown.length as float, 1.0)
+    return Math.clamp(self.countdown.remaining(Timer.getTime()) / whole, 0.0, 1.0)
+  end
+
+  -- What is drawn of it: what is left, and what remains of a jump
+  -- (`gap`), closing.
+  local fn drawn(bag: table) -> float
+    local gap = (bag.gap as float?) ?? 0.0
+    local closing = motionIn(bag, "closing", Durations.slow, Easings.move, 1.0)
+    return Math.clamp(self.share() + gap * (1.0 - closing.value), 0.0, 1.0)
+  end
+
+  local fn colour() -> Color
+    if self.countdown.running then
+      return ClockLook.accent
+    end
+    return ClockLook.accent.withAlpha(ClockLook.accent.a * 0.45)
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local open = motionOn(bag, "open", self.countdown.begun(), Durations.base, Easings.move)
+    if open.step(dt) then
+      el.markNeedsLayout()
+      TimerDial.markRing(el)
+    end
+    if open.value <= 0.0 then
+      bag.last = nil
+      return
+    end
+
+    -- Set back or started again: from where it was drawn.
+    local share = self.share()
+    local last = (bag.last as float?) ?? share
+    local closing = motionIn(bag, "closing", Durations.slow, Easings.move, 1.0)
+    if Math.abs(share - last) > 0.03 and not MotionPrefs.reduced then
+      bag.gap = last + ((bag.gap as float?) ?? 0.0) * (1.0 - closing.value) - share
+      closing.forward()
+    end
+    bag.last = share
+    local tint = Tint.on(bag, "tint", self.colour())
+    local turned = tint.step(dt)
+    if closing.step(dt) or turned then
+      TimerDial.markRing(el)
+      return
+    end
+
+    -- Its end a pixel further on: only there.
+    local r = ((bag.across as float?) ?? 0.0) / 2.0 - TimerDial.thick
+    local round = Math.pi * 2.0 * r * Math.max(Display.scale(), 0.5)
+    if r <= 0.0 or not self.countdown.running then
+      return
+    end
+    local at = self.drawn(bag)
+    local was = (bag.painted as float?) ?? at
+    if Math.abs(at - was) * round >= 1.0 then
+      local box = {Math.huge, Math.huge, -Math.huge, -Math.huge}
+      for end_ in {was, at} do
+        local angle = Math.pi * 2.0 * end_
+        local x = el.size.width / 2.0 + Math.sin(angle) * r
+        local y = el.size.height / 2.0 - Math.cos(angle) * r
+        box = {Math.min(box[1], x), Math.min(box[2], y), Math.max(box[3], x), Math.max(box[4], y)}
+      end
+      local m = TimerDial.thick
+      el.markMovedWithin(box[1] - m, box[2] - m, box[3] + m, box[4] + m, false)
+      was = at
+    end
+    -- Back when it has moved by the next.
+    local each = (self.countdown.length as float) / round
+    Repaint.requestMarkedAt(Timer.getTime() + Math.max(each - Math.abs(at - was) * (self.countdown.length as float), 0.0))
+  end
+
+  -- All of the ring drawn again: more than the view's own box, while that
+  -- opens.
+  static local fn markRing(el: Element) -> nil
+    local half = ((el.data.scratch.across as float?) ?? 0.0) / 2.0
+    local cx = el.size.width / 2.0
+    local cy = el.size.height / 2.0
+    local high = Math.max(half, cy)
+    el.markMovedWithin(cx - half, cy - high, cx + half, cy + high, false)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local bag: table = el.data.scratch
+    local figures = el.childAt(1)!
+    local size = figures.layout(Constraints.loose(constraints.biggest()))
+    local across = Math.min(Math.min(constraints.maxWidth - 24.0, constraints.maxHeight), TimerDial.widest * Sizes.grown())
+    -- No room for a ring round them: the figures alone.
+    if across < size.width + (TimerDial.thick + TimerDial.clear) * 2.0 then
+      across = 0.0
+    end
+    bag.across = across
+    local open = motionOn(bag, "open", self.countdown.begun(), Durations.base, Easings.move).value
+    -- With motion reduced the room is there at once, and the ring fades.
+    if MotionPrefs.reduced then
+      open = 0.0
+      if self.countdown.begun() then
+        open = 1.0
+      end
+    end
+    local tall = size.height + Math.max(across - size.height, 0.0) * open
+    local whole = constraints.constrain(Size(Math.max(across, size.width), tall))
+    figures.offset = Offset((whole.width - size.width) / 2.0, (whole.height - size.height) / 2.0)
+    return whole
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local bag: table = el.data.scratch
+    local open = motionIn(bag, "open", Durations.base).value
+    local across = (bag.across as float?) ?? 0.0
+    if open > 0.0 and across > 0.0 then
+      local was = Graphics.getOpacity()
+      -- Seen once there is room for it: it is over what stands under the
+      -- figures until then.
+      Graphics.setOpacity(was * Math.max(open * 2.0 - 1.0, 0.0))
+      local at = self.drawn(bag)
+      bag.painted = at
+      local r = across / 2.0 - TimerDial.thick
+      -- It comes from a little closer in.
+      r = r - (1.0 - open) * MotionPrefs.travel(r * 0.12)
+      TimerDial.ring(x + el.size.width / 2.0, y + el.size.height / 2.0, r, at, Tint.on(bag, "tint", self.colour()).now())
+      Graphics.setOpacity(was)
+    end
+    el.paintChildren(x, y)
+  end
+
+  -- The ring round (`cx`, `cy`): its track, and `share` of it from the top.
+  static fn ring(cx: float, cy: float, r: float, share: float, colour: Color) -> nil
+    Graphics.setLineWidth(TimerDial.thick)
+    SystemLook.button.apply()
+    Graphics.circle("line", cx, cy, r)
+    colour.apply()
+    if share >= 0.9995 then
+      Graphics.circle("line", cx, cy, r)
+    elseif share > 0.0005 then
+      local top = -Math.pi / 2.0
+      Graphics.arc("line", cx, cy, r, top, top + Math.pi * 2.0 * share, "open")
+    end
+    Graphics.setLineWidth(1.0)
+  end
+end

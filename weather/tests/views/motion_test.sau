@@ -1,0 +1,194 @@
+from shine import Graphics, Headless, Keyboard
+from uikit import *
+from "wmapi" import FakeWm
+from model import Sky, Weather
+from views import Drawn, Reading, SkyView, WeatherLook, WeatherWindow
+from support.Web import Web
+
+-- Something built again each time `next` is called.
+class Held extends View
+  static make: fn() -> View = () => Spacer()
+  static stamp: integer = 0
+
+  static fn next(make: fn() -> View) -> nil
+    Held.make = make
+    Held.stamp += 1
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if (el.data.scratch.stamp as integer?) != Held.stamp then
+      el.data.scratch.stamp = Held.stamp
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    return Held.make()
+  end
+end
+
+describe "What is drawn in" do
+  local t: Tester? = nil
+  local seen: table<float> = {}
+
+  local bar = fn(to: float, first: float?, round: float) -> fn() -> View
+    return fn() -> View
+      local begins: table<float>? = nil
+      if first != nil then
+        begins = {first!}
+      end
+      return Drawn({to}, fn(at: table<float>, x: float, y: float, w: float, h: float)
+        Table.insert(seen, at[1])
+        Graphics.rectangle("fill", x, y, w * 0.5, h)
+      end, height: 10.0, begins: begins, round: round)
+    end
+  end
+
+  before do
+    MotionPrefs.reduced = false
+    seen = {}
+  end
+
+  after do
+    t!.close()
+    MotionPrefs.reduced = false
+  end
+
+  test "a bar runs out once, rests, and goes on from where it is" do
+    Held.next(bar(1.0, 0.0, 0.0))
+    t = Tester(Held(), width: 200, height: 40)
+    t!.wait(1.5)
+    expect(seen[1]).toBe(0.0)
+    expect(seen[#seen]).toBe(1.0)
+    expect(#seen > 10).toBeTrue()
+    for i = 2, #seen do
+      expect(seen[i] >= seen[i - 1]).toBeTrue()
+    end
+    local drawn = #seen
+    t!.pump(60)
+    expect(#seen).toBe(drawn)
+    Held.next(bar(0.5, 0.0, 0.0))
+    t!.wait(1.0)
+    expect(seen[drawn + 2] > 0.5 and seen[drawn + 2] <= 1.0).toBeTrue()
+    expect(seen[#seen]).toBe(0.5)
+  end
+
+  test "an arrow turns the shorter way" do
+    Held.next(bar(350.0, nil, 360.0))
+    t = Tester(Held(), width: 200, height: 40)
+    t!.wait(0.5)
+    seen = {}
+    Held.next(bar(10.0, nil, 360.0))
+    t!.wait(1.0)
+    for at in seen do
+      expect(at >= -10.0 and at <= 10.0).toBeTrue()
+    end
+    expect(#seen > 5).toBeTrue()
+  end
+
+  test "with motion reduced it is there at once" do
+    MotionPrefs.reduced = true
+    Held.next(bar(1.0, 0.0, 0.0))
+    t = Tester(Held(), width: 200, height: 40)
+    t!.wait(1.0)
+    for at in seen do
+      expect(at).toBe(1.0)
+    end
+  end
+
+  test "another reading rises into place, and then nothing moves" do
+    Held.next(() => Reading("12°", WeatherLook.text(28.0, 500)))
+    t = Tester(Held(), width: 200, height: 60)
+    t!.wait(0.5)
+    Held.next(() => Reading("13°", WeatherLook.text(28.0, 500)))
+    local start = Repaint.frame
+    t!.wait(1.0)
+    expect(t!.has("13°")).toBeTrue()
+    expect(Repaint.frame - start > 8).toBeTrue()
+    local frames = Repaint.frame
+    t!.pump(60)
+    expect(Repaint.frame).toBe(frames)
+  end
+
+  test "a sky turns into another" do
+    local red = fn() -> integer
+      local r, g, b = Tester.rgb(t!.pixel(100.0, 4.0))
+      return r
+    end
+    Held.next(() => SkyView(WeatherLook.sky(Sky.Clear, true), Spacer()))
+    t = Tester(Held(), width: 200, height: 100)
+    t!.wait(0.5)
+    local night = red()
+    Held.next(() => SkyView(WeatherLook.sky(Sky.Snow, false), Spacer()))
+    t!.pump(10)
+    local between = red()
+    t!.wait(1.0)
+    local day = red()
+    expect(between > night + 10 and between < day - 10).toBeTrue()
+  end
+end
+
+describe "The window, moving" do
+  local t: Tester? = nil
+
+  before do
+    Fake.home()
+    Fake.clock(1765700000)
+    Web.fake()
+    FakeWm.install()
+    AppLoop.partial = true
+  end
+
+  after do
+    t!.close()
+    AppLoop.partial = false
+    FakeWm.remove()
+  end
+
+  test "a still sky costs nothing at rest" do
+    t = Tester(WeatherWindow(Weather()), width: 1280, height: 800)
+    t!.wait(2.0)
+    local frames = Repaint.frame
+    t!.pump(120)
+    expect(Repaint.frame).toBe(frames)
+  end
+
+  test "a letter typed in the search leaves the forecast as it is built" do
+    t = Tester(WeatherWindow(Weather()), width: 1280, height: 800)
+    t!.tap("Search for a city")
+    t!.typeText("Ta")
+    t!.wait(1.0)
+    LayoutStats.reset()
+    t!.typeText("l")
+    expect(LayoutStats.ran < 250).toBeTrue()
+  end
+
+  test "on a phone the places are under the forecast, which is drawn back" do
+    t = Tester(WeatherWindow(Weather()), width: 390, height: 800, device: Device.phoneUpright())
+    t!.wait(1.0)
+    expect(t!.has("Places", AccessRole.List)).toBeFalse()
+    local x, y = t!.middle("Places", AccessRole.Button)
+    t!.tapAt(x, y, settles: false)
+    t!.pump(6)
+    local on = t!.find("Places", AccessRole.List).frame.x
+    t!.settle()
+    expect(on < t!.find("Places", AccessRole.List).frame.x).toBeTrue()
+    t!.tap("My Location, -3°, Snow", AccessRole.Button)
+    expect(t!.has("Places", AccessRole.List)).toBeFalse()
+    -- A finger from the edge.
+    Headless.moveMouse(4.0, 400.0)
+    Headless.pressMouse(1)
+    t!.pump(2)
+    for i = 1, 12 do
+      Headless.moveMouse(4.0 + 25.0 * (i as float), 400.0)
+      t!.pump()
+    end
+    Headless.releaseMouse(1)
+    t!.settle()
+    expect(t!.has("Places", AccessRole.List)).toBeTrue()
+  end
+end

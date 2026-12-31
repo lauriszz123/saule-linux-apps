@@ -1,5 +1,7 @@
 -- The time as a clock's face shows it: twelve marks round a dial, and
--- three hands.
+-- three hands. It reads the clock itself, and draws no more than what
+-- moved: at each second the hands, and as the second hand swings to its
+-- next mark, as a quartz clock's does, the strip it swings through.
 
 from shine import Graphics
 from uikit import *
@@ -7,79 +9,133 @@ from ClockLook import ClockLook
 from "wmapi" import SystemLook
 
 export class ClockFace extends View
-  hours: integer
-  minutes: integer
-  seconds: integer
-
-  fn init(
-    hours: integer,
-    minutes: integer,
-    seconds: integer,
-    key: string? = nil
-  )
+  fn init(key: string? = nil)
     self.super(key)
-    self.hours = hours
-    self.minutes = minutes
-    self.seconds = seconds
   end
 
-  fn body(context: BuildContext) -> View
-    local hours = self.hours
-    local minutes = self.minutes
-    local seconds = self.seconds
-    local paint = fn(x: float, y: float, width: float, height: float)
-      local size = Math.min(width, height)
-      local cx = x + width / 2.0
-      local cy = y + height / 2.0
-      local r = size / 2.0 - 4.0
-      SystemLook.well.apply()
-      Graphics.circle("fill", cx, cy, r)
-      SystemLook.faintText.apply()
-      Graphics.setLineWidth(1.5)
-      Graphics.circle("line", cx, cy, r)
+  -- The hours, minutes and seconds of the time now.
+  static fn now() -> (integer, integer, integer)
+    local said = Os.date("%H:%M:%S")
+    return (String.sub(said, 1, 2) as integer?) ?? 0,
+      (String.sub(said, 4, 5) as integer?) ?? 0,
+      (String.sub(said, 7, 8) as integer?) ?? 0
+  end
 
-      -- The marks: longer and brighter at each quarter.
-      for i = 0, 11 do
-        local angle = Math.pi * (i as float) / 6.0
-        local inner = r * 0.88
-        if i % 3 == 0 then
-          inner = r * 0.80
-          SystemLook.text.apply()
-          Graphics.setLineWidth(2.5)
-        else
-          SystemLook.dimText.apply()
-          Graphics.setLineWidth(1.5)
-        end
-        Graphics.line(
-          cx + Math.sin(angle) * inner,
-          cy - Math.cos(angle) * inner,
-          cx + Math.sin(angle) * r * 0.94,
-          cy - Math.cos(angle) * r * 0.94
-        )
-      end
+  fn ticks() -> boolean
+    return true
+  end
 
-      -- A hand from the middle, `turn` of the way round, `reach` of the
-      -- way out.
-      local hand = fn(turn: float, reach: float, thick: float)
-        local angle = Math.pi * 2.0 * turn
-        Graphics.setLineWidth(thick)
-        Graphics.line(
-          cx - Math.sin(angle) * r * 0.08,
-          cy + Math.cos(angle) * r * 0.08,
-          cx + Math.sin(angle) * r * reach,
-          cy - Math.cos(angle) * r * reach
-        )
-      end
-      local minute = (minutes as float) + (seconds as float) / 60.0
-      local hour = ((hours % 12) as float) + minute / 60.0
-      SystemLook.text.apply()
-      hand(hour / 12.0, 0.50, 4.5)
-      hand(minute / 60.0, 0.76, 3.0)
-      ClockLook.accent.apply()
-      hand((seconds as float) / 60.0, 0.84, 1.5)
-      Graphics.circle("fill", cx, cy, 4.0)
-      Graphics.setLineWidth(1.0)
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  -- How far from the middle the marks are.
+  static fn radius(el: Element) -> float
+    return Math.min(el.size.width, el.size.height) / 2.0 - 4.0
+  end
+
+  -- The second hand: how many seconds of the day it points to.
+  static local fn swing(bag: table, day: float) -> Snap
+    local swing = snapIn(bag, "swing", day, 0.02)
+    -- Not come from the second before (the clock set, midnight, the
+    -- window waking): simply there.
+    if Math.abs(day - swing.at) > 1.5 or MotionPrefs.reduced then
+      swing = Snap(day, 0.02)
+      bag.swing = swing
     end
-    return Canvas(painter: paint)
+    return swing
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local hours, minutes, seconds = ClockFace.now()
+    local day = hours * 3600 + minutes * 60 + seconds
+    local swing = ClockFace.swing(bag, day as float)
+    if day != (bag.day as integer?) then
+      bag.day = day
+      local r = ClockFace.radius(el) * 0.86
+      ClockFace.mark(el, {-r, -r, r, r})
+    end
+    local was = swing.at
+    if swing.step(dt) then
+      ClockFace.mark(el, ClockFace.reach(ClockFace.radius(el), was, swing.at))
+    end
+  end
+
+  -- The box the second hand goes through from `was` to `now`, round the
+  -- middle.
+  static fn reach(r: float, was: float, now: float) -> table<float>
+    local box = {-5.0, -5.0, 5.0, 5.0}
+    for second in {was, now} do
+      local angle = Math.pi * second / 30.0
+      for far in {-0.08, 0.84} do
+        local x = Math.sin(angle) * r * far
+        local y = -Math.cos(angle) * r * far
+        box = {Math.min(box[1], x), Math.min(box[2], y), Math.max(box[3], x), Math.max(box[4], y)}
+      end
+    end
+    return box
+  end
+
+  -- `box`, round the middle, drawn again.
+  static local fn mark(el: Element, box: table<float>) -> nil
+    local cx = el.size.width / 2.0
+    local cy = el.size.height / 2.0
+    el.markMovedWithin(cx + box[1] - 3.0, cy + box[2] - 3.0, cx + box[3] + 3.0, cy + box[4] + 3.0, false)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local hours, minutes, seconds = ClockFace.now()
+    local swing = ClockFace.swing(el.data.scratch, (hours * 3600 + minutes * 60 + seconds) as float)
+    local cx = x + el.size.width / 2.0
+    local cy = y + el.size.height / 2.0
+    local r = ClockFace.radius(el)
+    SystemLook.well.apply()
+    Graphics.circle("fill", cx, cy, r)
+    SystemLook.faintText.apply()
+    Graphics.setLineWidth(1.5)
+    Graphics.circle("line", cx, cy, r)
+
+    -- The marks: longer and brighter at each quarter.
+    for i = 0, 11 do
+      local angle = Math.pi * (i as float) / 6.0
+      local inner = r * 0.88
+      if i % 3 == 0 then
+        inner = r * 0.80
+        SystemLook.text.apply()
+        Graphics.setLineWidth(2.5)
+      else
+        SystemLook.dimText.apply()
+        Graphics.setLineWidth(1.5)
+      end
+      Graphics.line(
+        cx + Math.sin(angle) * inner,
+        cy - Math.cos(angle) * inner,
+        cx + Math.sin(angle) * r * 0.94,
+        cy - Math.cos(angle) * r * 0.94
+      )
+    end
+
+    -- A hand from the middle, `turn` of the way round, `reach` of the
+    -- way out.
+    local hand = fn(turn: float, reach: float, thick: float)
+      local angle = Math.pi * 2.0 * turn
+      Graphics.setLineWidth(thick)
+      Graphics.line(
+        cx - Math.sin(angle) * r * 0.08,
+        cy + Math.cos(angle) * r * 0.08,
+        cx + Math.sin(angle) * r * reach,
+        cy - Math.cos(angle) * r * reach
+      )
+    end
+    local minute = (minutes as float) + (seconds as float) / 60.0
+    local hour = ((hours % 12) as float) + minute / 60.0
+    SystemLook.text.apply()
+    hand(hour / 12.0, 0.50, 4.5)
+    hand(minute / 60.0, 0.76, 3.0)
+    ClockLook.accent.apply()
+    hand(swing.at / 60.0, 0.84, 1.5)
+    Graphics.circle("fill", cx, cy, 4.0)
+    Graphics.setLineWidth(1.0)
   end
 end

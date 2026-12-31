@@ -4,73 +4,10 @@
 from shine import Clipboard
 from uikit import *
 from Calculator import Calculator
+from CalculatorKey import CalculatorKey
+from Readout import Readout
 from CalculatorMenus import CalculatorMenus
 from "wmapi" import SystemLook
-
--- One key: a word or a sign on a rounded ground, darker while pressed.
-export class CalculatorKey extends View
-  label: string
-  fill: Color
-  ink: Color
-  onPressed: Action
-
-  -- An operation waiting for its second number.
-  lit: boolean
-
-  fn init(label: string, fill: Color, ink: Color, onPressed: Action, lit: boolean = false)
-    self.super("key:" .. label)
-    self.lit = lit
-    self.label = label
-    self.fill = fill
-    self.ink = ink
-    self.onPressed = onPressed
-  end
-
-  -- Read as what it does, not as its sign; the operation waiting for
-  -- its second number, as chosen.
-  fn semantics(el: Element) -> Semantics?
-    local said = match self.label
-      case "AC" then "All Clear"
-      case "C" then "Clear"
-      case "±" then "Negative"
-      case "%" then "Percent"
-      case "÷" then "Divide"
-      case "×" then "Multiply"
-      case "−" then "Minus"
-      case "+" then "Plus"
-      case "=" then "Equals"
-      case "." then "Decimal Point"
-      case _ then self.label
-    end
-    return Semantics(role: AccessRole.Button, label: said, selected: self.lit)
-  end
-
-  fn body(context: BuildContext) -> View
-    local data = context.data()
-    local fill = self.fill
-    if data.pressed then
-      fill = Color(fill.r * 0.75, fill.g * 0.75, fill.b * 0.75, fill.a)
-    elseif data.hovered then
-      fill = Color(
-        Math.min(fill.r * 1.12, 1.0),
-        Math.min(fill.g * 1.12, 1.0),
-        Math.min(fill.b * 1.12, 1.0),
-        fill.a
-      )
-    end
-    -- Its size the calculator's own, as a phone's calculator keeps its
-    -- keys whatever the text chosen: larger would not fit the keys.
-    local label = Text(self.label).font(24.0 / Sizes.grown()).foregroundStyle(self.ink)
-    local face = label.centered().background(fill, SystemLook.corner(10.0))
-    return GestureArea(child: face, onTap: self.onPressed, onTapDown: fn()
-      context.markNeedsBuild()
-    end, onTapUp: fn()
-      context.markNeedsBuild()
-    end, onHover: fn(over: boolean)
-      context.markNeedsBuild()
-    end)
-  end
-end
 
 -- The display over the keys, laid out by the room there is: four keys to
 -- a row across the width, nought two of them and the gap between; a key
@@ -167,18 +104,7 @@ export class CalculatorView extends View
       refresh()
     end
 
-    -- Smaller as the number grows longer, so that nine digits fit.
-    local shown = calculator.shown
-    local size = 64.0
-    if String.len(shown) > 7 then
-      size = 48.0
-    end
-    if String.len(shown) > 9 then
-      size = 36.0
-    end
-    local display = Text(shown).font(size / Sizes.grown()).foregroundStyle(CalculatorView.text)
-    -- Smaller again where the display is short: a phone on its side.
-    local readout = TabularFigures(display.lineLimit(1).minimumScaleFactor(0.35)).aligned(Alignment.bottomRight()).padding(
+    local readout = Readout(calculator.shown, CalculatorView.text).padding(
       insets: EdgeInsets.only(left: 6.0, right: 6.0, bottom: 4.0)
     )
 
@@ -219,6 +145,8 @@ export class CalculatorView extends View
       if what == "" then
         return false
       end
+      -- Its key on the screen is seen to go down as well.
+      CalculatorKey.flash(what)
       press(what)
       return true
     end
@@ -244,9 +172,13 @@ export class CalculatorView extends View
         ink = CalculatorView.operator
       end
     end
-    return CalculatorKey(label, fill, ink, fn()
+    -- Built again only where it changes: a digit typed builds the display,
+    -- not nineteen keys that are as they were.
+    local lit = label == calculator.operation
+    local made = CalculatorKey(label, fill, ink, fn()
       press(label)
-    end, lit: label == calculator.operation)
+    end, lit: lit)
+    return Memo(label .. " " .. tostring(lit), made, key: made.key)
   end
 
   -- Do what the key labelled `what` does.

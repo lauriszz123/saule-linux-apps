@@ -1,0 +1,108 @@
+from shine import Graphics, Keyboard
+from uikit import *
+from "wmapi" import FakeWm
+from Calculator import Calculator
+from CalculatorView import CalculatorView
+
+-- How the keys and the number on the display answer.
+describe "Moving" do
+  local t: Tester? = nil
+
+  -- How light the window is along the display's foot, `left` to `right`
+  -- points across: the figures drawn there.
+  local light = fn(left: float, right: float) -> integer
+    local sum = 0
+    local x = left
+    while x < right do
+      local r, g, b = Tester.rgb(t!.pixel(x, 66.0))
+      sum += r
+      x += 4.0
+    end
+    return sum
+  end
+
+  local key = fn(name: string) -> integer
+    local at = t!.find(name, AccessRole.Button).frame
+    local r, g, b = Tester.rgb(t!.pixel(at.x + 10.0, at.y + at.height / 2.0))
+    return r
+  end
+
+  before do
+    FakeWm.install()
+    MotionPrefs.reduced = false
+    AppLoop.partial = true
+    t = Tester(CalculatorView(Calculator()), width: 280, height: 420)
+  end
+
+  after do
+    t!.close()
+    AppLoop.partial = false
+    MotionPrefs.reduced = false
+    FakeWm.remove()
+  end
+
+  test "a key pressed on the keyboard goes down on the screen" do
+    local rest = key("7")
+    Keyboard.pressKey("7", {})
+    t!.pump(4)
+    expect(key("7") < rest - 5).toBeTrue()
+    expect(key("8")).toBe(rest)
+    expect(t!.has("7", AccessRole.Text)).toBeTrue()
+    t!.settle()
+    expect(key("7")).toBe(rest)
+  end
+
+  test "keys typed a frame apart are all there at once" do
+    for digit in {"1", "2", "3", "4", "5"} do
+      Keyboard.pressKey(digit, {})
+      t!.pump()
+    end
+    expect(t!.has("12345", AccessRole.Text)).toBeTrue()
+  end
+
+  test "a digit typed builds the display and none of the other keys" do
+    t!.press("1")
+    LayoutStats.reset()
+    Keyboard.pressKey("2", {})
+    t!.pump()
+    expect(LayoutStats.ran < 15).toBeTrue()
+  end
+
+  test "a digit comes in as the others move over for it" do
+    t!.press("1")
+    t!.press("8")
+    -- Where the first of three stands, once they have moved.
+    Keyboard.pressKey("8", {})
+    t!.pump(2)
+    local early = light(130.0, 175.0)
+    t!.settle()
+    expect(light(130.0, 175.0) != early).toBeTrue()
+  end
+
+  test "nothing moves with motion reduced, and nothing is left behind" do
+    for reduced in {true, false} do
+      MotionPrefs.reduced = reduced
+      t!.typeText("128+64")
+      t!.press("return")
+      t!.typeText("9")
+      t!.press("backspace")
+      t!.press("escape")
+      t!.typeText("123456789")
+      local part = Os.tmpname() .. ".png"
+      local whole = Os.tmpname() .. ".png"
+      local apart = Os.tmpname() .. ".png"
+      Graphics.captureScreenshot(part)
+      t!.frame.paintWhole()
+      t!.pump()
+      Graphics.captureScreenshot(whole)
+      expect(Graphics.compareImages(part, whole, apart, 2)).toBe(0)
+      for path in {part, whole, apart} do
+        Os.remove(path)
+      end
+    end
+    local owner = t!.frame.rootElement.owner!
+    local frames = Repaint.frame
+    t!.pump(30)
+    expect(Repaint.frame).toBe(frames)
+  end
+end

@@ -116,6 +116,8 @@ describe "The window" do
   end
 
   test "Repeat starts the timer again" do
+    -- Its ring is an end that never stops, over so short a time.
+    t!.moving = true
     ClockWindow.countdown = Countdown(10)
     t!.tap("Timer")
     t!.tap("Start", AccessRole.Button)
@@ -134,6 +136,8 @@ describe "The window" do
     t!.tap("Lap", AccessRole.Button)
     t!.wait(2.0)
     t!.tap("Stop", AccessRole.Button)
+    -- The pointer off the button, which is lighter under it.
+    t!.tapAt(190.0, 400.0)
     t!.snapshot("stopwatch")
   end
 end

@@ -7,6 +7,7 @@ from shine import Graphics
 from uikit import *
 from model import Day, Forecast, Units
 from Card import Card
+from Drawn import Drawn
 from WeatherIcon import WeatherIcon
 from WeatherLook import WeatherLook
 
@@ -71,9 +72,19 @@ export class DailyCard extends View
       chance = Text("${day.rainChance}%", style: style)
       over = Frame(height: style.measure("0%").height)
     end
-    local bar = Canvas(painter: fn(x: float, y: float, width: float, height: float)
-      DailyCard.range(day, coldest, warmest, now, x, y, width, height)
-    end, height: 6.0)
+    -- Its ends along the ten days' span, and today's dot; it runs out from
+    -- the low as the card comes, and to where they are now on a refresh.
+    local span = Math.max(warmest - coldest, 1.0)
+    local low = (day.low - coldest) / span
+    local ends = {low, (day.high - coldest) / span}
+    local begins = {low, low}
+    if now != nil then
+      Table.insert(ends, (Math.clamp(now!, day.low, day.high) - coldest) / span)
+      Table.insert(begins, low)
+    end
+    local bar = Drawn(ends, fn(at: table<float>, x: float, y: float, width: float, height: float)
+      DailyCard.range(day, at, x, y, width, height)
+    end, height: 6.0, begins: begins)
     return HStack(alignment: StackAlignment.Center, spacing: 10.0) do
       Text(name, style: DailyCard.nameStyle()).frame(width: named)
       VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 0.0) do
@@ -91,14 +102,14 @@ export class DailyCard extends View
   end
 
   -- The bar: a dim track for the ten days' whole span, and on it the
-  -- day's own span coloured from cold to warm.
-  static fn range(day: Day, coldest: float, warmest: float, now: float?, x: float, y: float, width: float, height: float) -> nil
-    local span = Math.max(warmest - coldest, 1.0)
+  -- day's own span coloured from cold to warm, between the first two of
+  -- `at` along it; and a dot at the third, where there is one.
+  static fn range(day: Day, at: table<float>, x: float, y: float, width: float, height: float) -> nil
     local radius = height / 2.0
     Graphics.setColor(0.0, 0.0, 0.0, 0.18)
     Graphics.rectangle("fill", x, y, width, height, radius, radius)
-    local start = x + (day.low - coldest) / span * width
-    local finish = x + (day.high - coldest) / span * width
+    local start = x + at[1] * width
+    local finish = x + at[2] * width
     local low = WeatherLook.warmth(day.low)
     local high = WeatherLook.warmth(day.high)
     Graphics.setColor(1.0, 1.0, 1.0, 1.0)
@@ -108,12 +119,12 @@ export class DailyCard extends View
     })
     Graphics.rectangle("fill", start, y, Math.max(finish - start, height), height, radius, radius)
     Graphics.clearGradient()
-    if now != nil then
-      local at = x + (Math.clamp(now!, day.low, day.high) - coldest) / span * width
+    if #at > 2 then
+      local dot = x + at[3] * width
       Graphics.setColor(0.0, 0.0, 0.0, 0.35)
-      Graphics.circle("fill", at, y + radius, radius + 2.0)
+      Graphics.circle("fill", dot, y + radius, radius + 2.0)
       Graphics.setColor(1.0, 1.0, 1.0, 1.0)
-      Graphics.circle("fill", at, y + radius, radius + 1.0)
+      Graphics.circle("fill", dot, y + radius, radius + 1.0)
     end
   end
 end

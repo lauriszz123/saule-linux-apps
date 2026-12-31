@@ -29,17 +29,49 @@ export class SkyView extends View
   end
 
   fn ticks() -> boolean
-    return SkyView.moving()
+    return true
   end
 
-  -- Drawn again each frame while it moves.
+  -- Drawn again each frame while it moves; a still one only as it turns
+  -- into another.
   fn tick(el: Element, dt: float) -> nil
-    el.markNeedsPaint()
+    if SkyView.moving() then
+      SkyView.turn(el.data.scratch).step(dt)
+      el.markNeedsPaint()
+    elseif stepMotions(el, {SkyView.turn(el.data.scratch)}, dt) then
+      el.markNeedsPaint()
+      if SkyView.turn(el.data.scratch).value >= 1.0 then
+        el.markNeedsBuild()
+      end
+    end
+  end
+
+  static local fn turn(bag: table) -> AnimationController
+    return motionIn(bag, "turn", Durations.slow, Easings.fade, 1.0)
+  end
+
+  -- The colours now, on the way from another place's.
+  static local fn now(bag: table) -> SkyColours
+    local to = (bag.colours as SkyColours?)!
+    local was = bag.was as SkyColours?
+    local at = SkyView.turn(bag).value
+    if was == nil or at >= 1.0 then
+      return to
+    end
+    return was!.lerp(to, at)
   end
 
   fn body(context: BuildContext) -> View
-    local colours = self.colours
+    local bag: table = context.data().scratch
+    -- Another sky: this one turns into it.
+    local had = bag.colours as SkyColours?
+    if had != nil and not had!.same(self.colours) then
+      bag.was = SkyView.now(bag)
+      SkyView.turn(bag).forward()
+    end
+    bag.colours = self.colours
     local paint = fn(x: float, y: float, width: float, height: float)
+      local colours = SkyView.now(bag)
       if SkyView.moving() then
         SkyShader.draw(colours, x, y, width, height)
       else
@@ -51,11 +83,23 @@ export class SkyView extends View
     end
     -- Drawn by the processor, a gradient over the window is by far the
     -- most of a frame as the page is scrolled: worked out once, and kept
-    -- as a picture.
-    return ZStack(children: {
-      Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: LazyView(child: Canvas(painter: paint, clip: true))),
-      self.child,
-    })
+    -- as a picture; another sky fades in over it as a second one.
+    local layers: table<View> = {}
+    local was = bag.was as SkyColours?
+    if was != nil and SkyView.turn(bag).value < 1.0 then
+      Table.insert(layers, SkyView.picture(was!, () => 1.0))
+    end
+    Table.insert(layers, SkyView.picture(self.colours, () => SkyView.turn(bag).value))
+    Table.insert(layers, self.child)
+    return ZStack(children: layers)
+  end
+
+  static local fn picture(colours: SkyColours, shown: fn() -> float) -> View
+    local drawn = Canvas(painter: fn(x: float, y: float, width: float, height: float)
+      SkyView.still(colours, x, y, width, height)
+    end, clip: true)
+    local key = "sky ${colours.top.r} ${colours.top.g} ${colours.bottom.r}"
+    return Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, key: key, child: Motion(child: LazyView(child: drawn), opacity: shown))
   end
 
   -- The gradient alone, its corners rounded by `radius`.

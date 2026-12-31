@@ -1,15 +1,17 @@
 -- The month: a row of the days' names, and under it a row a week, each
 -- day with its number and as many of its events as there is room for.
 --
--- It is one view that draws all of it. Forty-two days as views of
--- their own would each be built and laid out to show a number.
+-- The days are drawn by a `MonthPage`, kept as a picture; the months slide
+-- past as those pictures (`MonthMotion`), in a `MonthGrid`, which draws
+-- what answers in them. Here is what moves, and when it is drawn again.
 
-from shine import Graphics
-import shine
+from shine import Mouse, Timer
 from uikit import *
 from model import CalendarEvent, Events, Showing
 from Look import Look
-from "wmapi" import SystemLook
+from MonthGrid import MonthGrid
+from MonthMotion import MonthMotion
+from MonthPage import MonthPage
 
 export class MonthView extends View
   events: Events
@@ -17,37 +19,6 @@ export class MonthView extends View
   -- A day was chosen; a day was asked to have an event written on it.
   onChosen: Action
   onCompose: Action
-
-  -- A finger (or a press) on the month: where it landed, whether it has
-  -- moved off as a swipe (and which way: "x" or "y"), and how far the
-  -- month has gone with it. Let go of far enough, or flicked, the next
-  -- month comes in from where the finger went, as a page does; else
-  -- the month springs back. A press that did not move is a tap.
-  static pressed: boolean = false
-  static startX: float = 0.0
-  static startY: float = 0.0
-  static axis: string = ""
-  static offset: float = 0.0
-  static lastAt: float = 0.0
-  static lastOffset: float = 0.0
-  static speed: float = 0.0
-  -- How far it moves before it is a swipe, and how far, or how fast,
-  -- it is let go of to turn the month.
-  static slop: float = 10.0
-  static enough: float = 0.18
-  static flick: float = 500.0
-  -- A tap, for the next one to be a double tap: when, and where.
-  static tappedAt: float = -10.0
-  static tapX: float = 0.0
-  static tapY: float = 0.0
-  -- The wheel, or two fingers on a touchpad: turned a month for each
-  -- notch, once; the rest of the same turn, until it has been still for
-  -- `rest`, is let go. A trackpad's one swipe is one month, a wheel's
-  -- notches each one.
-  static wheel: float = 0.0
-  static wheelAt: float = -10.0
-  static turnedAt: float = -10.0
-  static rest: float = 0.25
 
   fn init(
     events: Events,
@@ -83,410 +54,187 @@ export class MonthView extends View
     )
   end
 
+  fn body(context: BuildContext) -> View
+    local bag: table = context.data().scratch
+    local events = self.events
+    local motion = MonthMotion.of(bag, self.showing)
+    local goal = motion.goal()
+    motion.follow(self.showing.month, self.showing.sideways)
+    if motion.goal() != goal then
+      -- The day chosen is another month's now: lit there from the start,
+      -- and in the one left until that is gone.
+      bag.litWas = bag.lit
+      bag.litWasIn = goal
+      bag.column = nil
+      bag.row = nil
+    end
+    bag.lit = self.showing.day
+
+    -- The days whose events are not what they were, moving to what they
+    -- are; a change on the way starts from the one before it.
+    local days = events.sorted()
+    local had = bag.days as table<string, table<CalendarEvent>>?
+    if had != nil and bag.revision != events.revision then
+      local moving: table<string, table<CalendarEvent>> = {}
+      local first = self.showing.first()
+      local any = false
+      for i = 0, self.showing.weeks() * 7 - 1 do
+        local day = first.addDays(i).toString()
+        local was: table<CalendarEvent> = had![day] ?? {}
+        if not MonthView.same(was, days[day] ?? {}) then
+          moving[day] = was
+          any = true
+        end
+      end
+      if any then
+        bag.moving = moving
+        motionIn(bag, "settle", Durations.fast, Easings.move, 1.0).forward()
+      end
+    end
+    bag.days = days
+    bag.revision = events.revision
+    if motionIn(bag, "settle", Durations.fast, Easings.move, 1.0).value >= 1.0 then
+      bag.moving = nil
+    end
+
+    local moving = MonthPage.movingIn(bag)
+    local pages: table<View> = {}
+    local slots = motion.slots()
+    bag.slots = MonthView.said(slots)
+    for slot in slots do
+      local month = motion.month(slot)
+      local stamp = MonthPage.stamp(events, month, moving)
+      Table.insert(pages, Memo(stamp, LazyView(MonthPage(events, month, moving)), key: "page " .. slot))
+    end
+    return MonthGrid(events, self.showing, bag, slots, pages, fn(x: float, y: float)
+      self.tapped(bag, x, y)
+    end, self.onChosen)
+  end
+
+  static local fn said(slots: table<integer>) -> string
+    local all: table<string> = {}
+    for slot in slots do
+      Table.insert(all, tostring(slot))
+    end
+    return String.join(" ", all)
+  end
+
+  -- Whether two of a day's lists read the same: an event changed is another
+  -- line even where it is still the same event.
+  static local fn same(a: table<CalendarEvent>, b: table<CalendarEvent>) -> boolean
+    if #a != #b then
+      return false
+    end
+    for i = 1, #a do
+      if a[i] != b[i] then
+        return false
+      end
+    end
+    return true
+  end
+
   fn ticks() -> boolean
     return true
   end
 
-  fn layout(el: Element, constraints: Constraints) -> Size
-    return constraints.biggest()
-  end
-
-  -- Let go of: the month glides to its place.
   fn tick(el: Element, dt: float) -> nil
-    if MonthView.pressed or MonthView.offset == 0.0 then
-      return
+    local bag: table = el.data.scratch
+    local showing = self.showing
+    local motion = MonthMotion.of(bag, showing)
+    local settle = motionIn(bag, "settle", Durations.fast, Easings.move, 1.0)
+    -- All of it while the months turn; else only the days that change.
+    local turned = motion.step(dt)
+    if turned then
+      el.markNeedsPaint()
     end
-    local next = MonthView.offset * Math.max(0.0, 1.0 - Math.min(dt, 0.05) * 14.0)
-    if Math.abs(next) < 0.5 then
-      next = 0.0
-    end
-    MonthView.offset = next
-    el.markNeedsPaint()
-  end
-
-  -- How far a page is along the axis of the swipe.
-  fn page(el: Element) -> float
-    if MonthView.axis == "x" then
-      return el.size.width
-    end
-    return el.size.height
-  end
-
-  fn paint(el: Element, x: float, y: float) -> nil
-    local w = el.size.width
-    local h = el.size.height
-    self.showing.width = w
-    self.showing.height = h
-    local sx, sy, sw, sh = Graphics.getScissor()
-    Graphics.intersectScissor(x, y, w, h)
-    local offset = MonthView.offset
-    local dx = 0.0
-    local dy = 0.0
-    if MonthView.axis == "x" then
-      dx = offset
-    else
-      dy = offset
-    end
-    MonthView.draw(self.events, self.showing, x + dx, y + dy, w, h)
-    -- The month it would go to, beside it.
-    if offset != 0.0 then
-      local other = Showing()
-      local by = 1
-      if offset > 0.0 then
-        by = -1
+    if settle.step(dt) then
+      for said, was in MonthPage.movingIn(bag) do
+        local row, day = MonthPage.cell(showing.month, CalendarEvent.dateOf(said)!)
+        self.mark(el, MonthPage.slot(day) as float, row as float, 0.0, 0.0)
       end
-      other.month = self.showing.month.addMonths(by)
-      other.day = self.showing.day
-      local page = h
-      if MonthView.axis == "x" then
-        page = w
-      end
-      local step = -(by as float) * page
-      if MonthView.axis == "x" then
-        MonthView.draw(self.events, other, x + dx - step, y, w, h)
-      else
-        MonthView.draw(self.events, other, x, y + dy - step, w, h)
+      if settle.value >= 1.0 then
+        el.markNeedsBuild()
       end
     end
-    Graphics.setScissor(sx, sy, sw, sh)
+    -- Another month in sight, or one gone out of it.
+    if MonthView.said(motion.slots()) != (bag.slots as string?) then
+      el.markNeedsBuild()
+    end
+    -- Today, asked for: its mark beats once.
+    local beat = motionIn(bag, "beat", Durations.slow, Easings.move, 1.0)
+    if showing.asked != ((bag.asked as integer?) ?? showing.asked) and not MotionPrefs.reduced then
+      beat.forward()
+    end
+    bag.asked = showing.asked
+    if beat.step(dt) then
+      local row, day = MonthPage.cell(showing.month, Date.today())
+      self.mark(el, MonthPage.slot(day) as float, row as float, 0.0, 0.0)
+    end
+    -- The day chosen, moving from the one before.
+    local row, day = MonthPage.cell(showing.month, showing.day)
+    local column = snapIn(bag, "column", MonthPage.slot(day) as float)
+    local along = snapIn(bag, "row", row as float)
+    local x, y = column.at, along.at
+    -- What is pressed: a finger's after a moment, as it may be the start
+    -- of a swipe; the shortest tap is still seen.
+    local now = Timer.getTime()
+    local waits = 0.0
+    if Mouse.isTouch() then
+      waits = Presses.wait
+    end
+    local lit = now < ((bag.litTill as float?) ?? 0.0)
+    if motion.pressed and not motion.swiping and now - motion.downAt >= waits then
+      lit = true
+    end
+    local over = motionIn(bag, "over", Durations.hover, EasingTypes.OutQuad, 1.0)
+    if stepMotions(el, {pressMotion(bag, lit), over}, dt) then
+      for cell in {bag.pointed as integer?, bag.pointedWas as integer?} do
+        if cell != nil then
+          self.mark(el, (cell! % 7) as float, (cell! / 7) as float, 0.0, 0.0)
+        end
+      end
+    end
+    if stepSnaps(el, {column, along}, {}, dt) then
+      self.mark(el, Math.min(x, column.at), Math.min(y, along.at), Math.abs(column.at - x), Math.abs(along.at - y))
+    end
+    -- They have it rest once their own have: not while another moves.
+    if motion.moving() or motion.pressed or lit or column.moving() or along.moving() or over.isRunning() or pressMotion(bag, lit).isRunning()
+      or settle.isRunning() or beat.isRunning() then
+      el.wake()
+    end
   end
 
-  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
-    match event.kind
-      case PointerKind.Down then
-        if not inside or event.button != 1 then
-          return false
-        end
-        MonthView.pressed = true
-        MonthView.startX = x
-        MonthView.startY = y
-        MonthView.axis = ""
-        MonthView.offset = 0.0
-        MonthView.lastOffset = 0.0
-        MonthView.lastAt = Os.clock()
-        MonthView.speed = 0.0
-        return true
-      case PointerKind.Move then
-        if not MonthView.pressed then
-          return false
-        end
-        local ax = x - MonthView.startX
-        local ay = y - MonthView.startY
-        if MonthView.axis == "" then
-          if Math.abs(ay) > MonthView.slop and Math.abs(ay) >= Math.abs(ax) then
-            MonthView.axis = "y"
-          elseif Math.abs(ax) > MonthView.slop then
-            MonthView.axis = "x"
-          else
-            return true
-          end
-        end
-        local now = Os.clock()
-        local offset = ay
-        if MonthView.axis == "x" then
-          offset = ax
-        end
-        local dt = now - MonthView.lastAt
-        if dt > 0.0 then
-          MonthView.speed = (offset - MonthView.lastOffset) / dt
-        end
-        MonthView.lastAt = now
-        MonthView.lastOffset = offset
-        MonthView.offset = offset
-        el.markNeedsPaint()
-        return true
-      case PointerKind.Up then
-        if not MonthView.pressed then
-          return false
-        end
-        MonthView.pressed = false
-        if MonthView.axis == "" then
-          MonthView.tapped(self, x, y)
-          return true
-        end
-        local page = self.page(el)
-        local offset = MonthView.offset
-        local speed = MonthView.speed
-        if Os.clock() - MonthView.lastAt > 0.1 then
-          speed = 0.0
-        end
-        local by = 0
-        if offset < -page * MonthView.enough or speed < -MonthView.flick then
-          by = 1
-        elseif offset > page * MonthView.enough or speed > MonthView.flick then
-          by = -1
-        end
-        if by != 0 then
-          self.showing.turn(by)
-          -- The new month where the finger left it, gliding in.
-          MonthView.offset = offset + (by as float) * page
-          self.onChosen()
-        end
-        el.markNeedsPaint()
-        return true
-      case PointerKind.Scroll then
-        if not inside then
-          return false
-        end
-        local now = Os.clock()
-        local d = event.scrollY
-        if d == 0.0 then
-          d = event.scrollX
-        end
-        if d == 0.0 then
-          return false
-        end
-        if now - MonthView.wheelAt > MonthView.rest then
-          MonthView.wheel = 0.0
-        end
-        MonthView.wheelAt = now
-        -- One month a turn of the wheel or a swipe of the touchpad: what
-        -- comes after, before it rests, is the same turn.
-        if now - MonthView.turnedAt < MonthView.rest then
-          MonthView.turnedAt = now
-          return true
-        end
-        MonthView.wheel = MonthView.wheel + d
-        if Math.abs(MonthView.wheel) >= 0.5 then
-          local by = 1
-          if MonthView.wheel > 0.0 then
-            by = -1
-          end
-          MonthView.wheel = 0.0
-          MonthView.turnedAt = now
-          self.showing.turn(by)
-          MonthView.axis = "y"
-          MonthView.offset = (by as float) * el.size.height * 0.35
-          self.onChosen()
-        end
-        return true
-      case _ then
-        return false
-    end
+  -- The day `column` and `row` from the first drawn again, and as many
+  -- more as `wide` and `high` say.
+  local fn mark(el: Element, column: float, row: float, wide: float, high: float) -> nil
+    local across = el.size.width / 7.0
+    local tall = (el.size.height - Showing.head) / (self.showing.weeks() as float)
+    local left = column * across - 2.0
+    local top = Showing.head + row * tall - 2.0
+    el.markMovedWithin(left, top, left + (wide + 1.0) * across + 4.0, top + (high + 1.0) * tall + 4.0, false)
   end
 
   -- A press that did not move: the day under it chosen, or, a second
   -- time soon after, an event written on it.
-  static fn tapped(view: MonthView, x: float, y: float) -> nil
-    local now = Os.clock()
-    local again = now - MonthView.tappedAt < 0.4 and Math.abs(x - MonthView.tapX) < 20.0 and Math.abs(y - MonthView.tapY) < 20.0
-    MonthView.tappedAt = now
-    MonthView.tapX = x
-    MonthView.tapY = y
-    local day = view.showing.dayAt(x, y)
+  local fn tapped(bag: table, x: float, y: float) -> nil
+    local now = Timer.getTime()
+    local again = now - ((bag.tappedAt as float?) ?? -10.0) < 0.4
+      and Math.abs(x - ((bag.tapX as float?) ?? 0.0)) < 20.0
+      and Math.abs(y - ((bag.tapY as float?) ?? 0.0)) < 20.0
+    bag.tappedAt = now
+    bag.tapX = x
+    bag.tapY = y
+    local day = self.showing.dayAt(x, y)
     if day == nil then
       return
     end
+    bag.litTill = now + GestureArea.shown()
     if again then
-      MonthView.tappedAt = -10.0
-      view.onCompose()
+      bag.tappedAt = -10.0
+      self.onCompose()
       return
     end
-    view.showing.choose(day!)
-    view.onChosen()
-  end
-
-  -- Where the week's `column`th day stands across the month: from the
-  -- right where the language is written right to left, as its week is.
-  static fn slot(column: integer) -> integer
-    if Locale.rightToLeft() then
-      return 6 - column
-    end
-    return column
-  end
-
-  -- `v` on a whole pixel: text and hairlines drawn between two are
-  -- soft.
-  static fn snap(v: float) -> float
-    return Math.floor(v) as float
-  end
-
-  static fn draw(
-    events: Events,
-    showing: Showing,
-    x: float,
-    y: float,
-    width: float,
-    height: float
-  ) -> nil
-    local head = Showing.head
-    local weeks = showing.weeks()
-    local wide = width / 7.0
-    local tall = (height - head) / (weeks as float)
-    local first = showing.first()
-    local today = Date.today()
-    local names = TextStyle(SystemLook.dimText, 11.0)
-    local number = TextStyle(SystemLook.text, 13.0)
-    local other = TextStyle(SystemLook.faintText, 13.0)
-    local onToday = TextStyle(Color(1.0, 1.0, 1.0), 13.0)
-    local line = TextStyle(SystemLook.text, 11.0)
-    local dim = TextStyle(SystemLook.dimText, 11.0)
-    local lineHeight = Math.floor(line.lineHeight() + 4.0) as float
-
-    -- The days' names, the week's first first; shorter where the
-    -- columns are narrow, measured, so larger text is shorter sooner:
-    -- three letters, or one, as an iPhone's month has them.
-    -- One length for the whole week, the longest that every name fits.
-    local letters = 0
-    for weekday in Look.weekdays do
-      if names.measure(weekday).width + 12.0 > wide then
-        letters = 3
-      end
-    end
-    if letters == 3 then
-      for weekday in Look.weekdays do
-        if names.measure(String.sub(weekday, 1, 3)).width + 12.0 > wide then
-          letters = 1
-        end
-      end
-    end
-    for column = 0, 6 do
-      local name = Look.weekdays[(column + Locale.firstWeekday()) % 7 + 1]
-      if letters > 0 then
-        name = String.sub(name, 1, letters)
-      end
-      local across = names.measure(name).width
-      names.draw(
-        name,
-        MonthView.snap(x + (MonthView.slot(column) as float) * wide + wide - across - 8.0),
-        MonthView.snap(y + (head - names.lineHeight()) / 2.0)
-      )
-    end
-
-    for row = 0, weeks - 1 do
-      local top = MonthView.snap(y + head + (row as float) * tall)
-      for column = 0, 6 do
-        local left = MonthView.snap(x + (MonthView.slot(column) as float) * wide)
-        local date = first.addDays(row * 7 + column)
-        local inMonth = date.month == showing.month.month
-
-        if column >= 5 then
-          Look.weekend.apply()
-          Graphics.rectangle("fill", left, top, wide, tall)
-        end
-        if date.equals(showing.day) then
-          SystemLook.button.apply()
-          Graphics.rectangle("fill", left, top, wide, tall)
-        end
-
-        -- The number, at the top right; today's on a disc.
-        local said = tostring(date.day)
-        local style = number
-        if not inMonth then
-          style = other
-        end
-        local across = style.measure(said).width
-        local nx = left + wide - across - 9.0
-        local ny = top + 6.0
-        if date.equals(today) then
-          SystemLook.accent.apply()
-          local r = Math.max(across, style.lineHeight()) / 2.0 + 3.0
-          Graphics.circle(
-            "fill",
-            nx + across / 2.0,
-            ny + style.lineHeight() / 2.0,
-            r
-          )
-          style = onToday
-        end
-        style.draw(said, MonthView.snap(nx), MonthView.snap(ny))
-
-        -- The day's events: as many lines as fit, the last saying how
-        -- many are left over when not all do.
-        local those = events.on(date)
-        if #those > 0 then
-          local room = Math.floor((tall - 30.0) / lineHeight)
-          local shown = Math.min(#those, room)
-          if #those > room and room > 0 then
-            shown = room - 1
-          end
-          local ey = top + 28.0
-          for i = 1, shown do
-            MonthView.eventLine(
-              those[i],
-              left + 4.0,
-              ey,
-              wide - 8.0,
-              lineHeight,
-              line,
-              dim,
-              inMonth
-            )
-            ey = ey + lineHeight
-          end
-          if #those > shown then
-            local more = (#those - shown) .. " more"
-            if shown == 0 then
-              more = #those .. " events"
-            end
-            if room <= 0 then
-              -- No room for a line: a dot says there is something.
-              SystemLook.accent.apply()
-              Graphics.circle("fill", left + 10.0, top + 14.0, 3.0)
-            else
-              dim.draw(
-                dim.truncated(more, wide - 14.0),
-                left + 8.0,
-                MonthView.snap(ey + 2.0)
-              )
-            end
-          end
-        end
-      end
-    end
-
-    -- The lines between the days.
-    SystemLook.rule.apply()
-    for row = 0, weeks - 1 do
-      local top = MonthView.snap(y + head + (row as float) * tall)
-      Graphics.rectangle("fill", x, top, width, 1.0)
-    end
-    for column = 1, 6 do
-      local left = MonthView.snap(x + (MonthView.slot(column) as float) * wide)
-      Graphics.rectangle("fill", left, y + head, 1.0, height - head)
-    end
-  end
-
-  -- One event in a day of the month: one that lasts all day as a bar
-  -- with its title in it, another as a dot, its time and its title.
-  static fn eventLine(
-    event: CalendarEvent,
-    x: float,
-    y: float,
-    width: float,
-    height: float,
-    line: TextStyle,
-    dim: TextStyle,
-    inMonth: boolean
-  ) -> nil
-    local ty = MonthView.snap(y + (height - line.lineHeight()) / 2.0)
-    local style = line
-    if not inMonth then
-      style = dim
-    end
-    if event.allDay() then
-      Look.tint.apply()
-      Graphics.rectangle("fill", x, y + 1.0, width, height - 2.0, SystemLook.corner(4.0))
-      style.draw(
-        style.truncated(event.title, width - 10.0),
-        MonthView.snap(x + 5.0),
-        ty
-      )
-      return
-    end
-    SystemLook.accent.apply()
-    Graphics.circle("fill", x + 7.0, y + height / 2.0, 3.0)
-    local time = event.time()
-    local tx = x + 14.0
-    -- The time is left out where there is not room for it and a word.
-    if width >= 96.0 then
-      dim.draw(time, MonthView.snap(tx), ty)
-      tx = tx + dim.measure(time).width + 5.0
-    end
-    style.draw(
-      style.truncated(event.title, x + width - tx - 2.0),
-      MonthView.snap(tx),
-      ty
-    )
+    self.showing.choose(day!)
+    self.onChosen()
   end
 end

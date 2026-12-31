@@ -7,12 +7,15 @@ in its basic form.
     Calculator      what is on the display and what has been asked for,
                     without the window
     CalculatorView  the display and the keys
+    Readout         the number shown, its digits moving as they come and go
+    CalculatorKey   one key
 
 The keys of the keyboard work too: digits, + - * /, Enter or = for the
 answer, % , Backspace to take a digit back, Escape or C to clear.
 ]]
 
 from CalculatorApp import CalculatorApp
+from uikit import AppLoop
 from "wmapi" import SystemLook, WmApp
 from CalculatorView import CalculatorView
 
@@ -25,6 +28,9 @@ class Main
     end)
     -- No smaller than its keys take, each a finger's size.
     WmApp.minimumSize(240.0, 360.0)
+    -- Each frame paints only what changed in it (uikit's
+    -- `AppLoop.partial`): the key pressed and the display.
+    AppLoop.partial = true
     CalculatorApp().run()
   end
 end

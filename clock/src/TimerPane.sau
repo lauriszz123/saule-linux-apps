@@ -1,0 +1,139 @@
+-- The timer: what it has left, the lengths to choose from while it has not
+-- been started, and its buttons.
+
+from shine import Timer
+from uikit import *
+from "wmapi" import SystemLook
+from ClockLook import ClockLook
+from Countdown import Countdown
+from Pill import Pill
+from TimerDial import TimerDial
+
+export class TimerPane
+
+  static fn of(countdown: Countdown, refresh: Action) -> View
+    -- What stands under the time: the lengths while it is being set,
+    -- nothing while it runs, and at the end that it has finished. Each
+    -- opens its room and closes it again.
+    local setting: View? = nil
+    if not countdown.begun() then
+      setting = TimerPane.lengths(countdown, refresh)
+    elseif countdown.finished then
+      setting = Text("The timer has finished.", key: "finished").role(TextRole.Body).foregroundStyle(
+        SystemLook.dimText
+      )
+    end
+
+    -- The same two buttons whatever they do now.
+    local second = Pill("Reset", SystemLook.button, fn()
+      countdown.reset()
+      refresh()
+    end, enabled: countdown.begun(), key: "second")
+    local first = Pill("Start", ClockLook.go, fn()
+      countdown.start(Timer.getTime())
+      refresh()
+    end, enabled: countdown.remaining(Timer.getTime()) > 0.0, key: "first")
+    if countdown.running then
+      first = Pill("Pause", ClockLook.stop, fn()
+        countdown.pause(Timer.getTime())
+        refresh()
+      end, key: "first")
+    elseif countdown.begun() and not countdown.finished then
+      first = Pill("Resume", ClockLook.go, fn()
+        countdown.start(Timer.getTime())
+        refresh()
+      end, key: "first")
+    end
+    local buttons = HStack(
+      alignment: StackAlignment.Center,
+      sizing: StackSize.Fit,
+      spacing: 16.0
+    ) do
+      show(second)
+      show(first)
+    end
+    return TimerColumn(TimerDial(countdown), Presence(setting, fade: true, grows: true), buttons)
+  end
+
+  -- Lengths to choose from, and a minute more or less.
+  static local fn lengths(countdown: Countdown, refresh: Action) -> View
+    local choices: table<View> = {}
+    for minutes in {1, 5, 10, 15, 30, 60} do
+      local said = minutes .. " min"
+      local spoken = minutes .. " minutes"
+      if minutes == 1 then
+        spoken = "1 minute"
+      elseif minutes == 60 then
+        said = "1 hr"
+        spoken = "1 hour"
+      end
+      local on = countdown.length == minutes * 60
+      local fill = SystemLook.button
+      if on then
+        fill = SystemLook.buttonOn
+      end
+      Table.insert(choices, Pill(said, fill, fn()
+        countdown.set(minutes * 60)
+        refresh()
+      end, small: true, spoken: Semantics(role: AccessRole.Radio, label: spoken, checked: on)))
+    end
+    local step = fn(sign: string, spoken: string, by: integer) -> View
+      return Pill(sign, SystemLook.button, fn()
+        countdown.set(Math.max(countdown.length + by, 60))
+        refresh()
+      end, small: true, spoken: Semantics(role: AccessRole.Button, label: spoken))
+    end
+    return VStack(
+      alignment: StackAlignment.Center,
+      sizing: StackSize.Fit,
+      spacing: 10.0,
+      key: "lengths"
+    ) do
+      FlowStack(children: choices, spacing: 5.0, runSpacing: 6.0).accessibility(role: AccessRole.RadioGroup, label: "Length")
+      HStack(
+        alignment: StackAlignment.Center,
+        sizing: StackSize.Fit,
+        spacing: 6.0
+      ) do
+        show(step("− 1 min", "A minute less", -60))
+        show(step("+ 1 min", "A minute more", 60))
+      end
+    end
+  end
+end
+
+-- The three one under another, in the middle of the room there is: the
+-- dial takes what the others leave, and a gap closes with what it is for.
+class TimerColumn extends View
+  parts: table<View>
+
+  static const gap: float = 16.0
+
+  fn init(dial: View, setting: View, buttons: View)
+    self.super(nil)
+    self.parts = {dial, setting, buttons}
+  end
+
+  fn childViews() -> table<View>
+    return self.parts
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = constraints.biggest()
+    local gap = TimerColumn.gap
+    local loose = Constraints(0.0, size.width, 0.0, size.height)
+    local setting = el.childAt(2)!.layout(loose)
+    local buttons = el.childAt(3)!.layout(loose)
+    -- As far apart as they are there.
+    local apart = gap * Math.min(setting.height / 20.0, 1.0)
+    local room = size.height - buttons.height - gap * 3.0
+    local dial = el.childAt(1)!.layout(Constraints(0.0, size.width, 0.0, Math.max(room - setting.height - apart, 0.0)))
+    local y = Math.max((size.height - dial.height - apart - setting.height - gap - buttons.height) / 2.0, 0.0)
+    el.childAt(1)!.offset = Offset((size.width - dial.width) / 2.0, y)
+    y += dial.height + apart
+    el.childAt(2)!.offset = Offset((size.width - setting.width) / 2.0, y)
+    y += setting.height + gap
+    el.childAt(3)!.offset = Offset((size.width - buttons.width) / 2.0, y)
+    return size
+  end
+end

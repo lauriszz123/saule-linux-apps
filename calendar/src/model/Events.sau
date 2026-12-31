@@ -13,6 +13,8 @@ export class Events
   -- The events of each day that has any, in the order of the day,
   -- under the day as "2026-11-27".
   local days: table<string, table<CalendarEvent>>
+  -- One more with every change, for whoever keeps what it drew of them.
+  revision: integer = 0
   -- What went wrong saving, or "".
   problem: string
   -- Where they are kept. Another place can be given, for a test.
@@ -48,6 +50,13 @@ export class Events
       Table.sort(those, (a: CalendarEvent, b: CalendarEvent) => a.before(b))
     end
     self.days = days
+    self.revision += 1
+  end
+
+  -- Every day's events, as they are now: a change makes another table,
+  -- so that this one says how they were.
+  fn sorted() -> table<string, table<CalendarEvent>>
+    return self.days
   end
 
   -- The events of `date`, in the order of the day.

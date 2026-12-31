@@ -5,9 +5,8 @@
 
 from uikit import *
 from "wmapi" import SystemLook
-from model import Place, Sky, Units, Weather
-from SkyView import SkyView
-from WeatherLook import WeatherLook
+from model import Place, Weather
+from PlaceCard import PlaceCard
 
 export class PlaceList extends View
   weather: Weather
@@ -66,28 +65,38 @@ export class PlaceList extends View
       end
     end)
 
-    local rows: table<View> = {search, Spacer().frame(height: 6.0)}
+    -- The cards, or what a search has come to, one fading into the other;
+    -- a place added, removed or moved has the other cards move over.
+    local showing = "places"
+    local under: View = PlaceList.note("Search for a city to see its weather.")
     if String.trim(weather.query) != "" then
-      self.addFound(rows)
-    else
+      showing = "found"
+      if weather.searching then
+        showing = "searching"
+      elseif #weather.found == 0 then
+        showing = "nothing"
+      end
+      under = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 8.0, children: self.towns())
+    elseif #weather.places.list > 0 then
+      local cards: table<View> = {}
       for i, place in weather.places.list do
-        Table.insert(rows, self.card(i, place))
+        Table.insert(cards, self.card(i, place))
       end
-      if #weather.places.list == 0 then
-        Table.insert(rows, PlaceList.note("Search for a city to see its weather."))
-      end
+      under = MovingRows(children: cards, spacing: 8.0)
     end
 
-    local list = VStack(alignment: StackAlignment.Fill, spacing: 8.0, children: rows)
-      .accessibility(role: AccessRole.List, label: "Places")
+    local list = VStack(alignment: StackAlignment.Fill, spacing: 22.0) do
+      show(search)
+      Appear(under, id: showing, rise: 0.0)
+    end.accessibility(role: AccessRole.List, label: "Places")
     local inset = EdgeInsets.only(left: 10.0, right: 10.0, top: 14.0 + TitleStrip.clearance(), bottom: 14.0)
     return WindowGlass(StripReach(ScrollView(child: list.padding(insets: inset))), SystemLook.sidebar)
   end
 
   -- The towns a search found, a row each.
-  local fn addFound(rows: table<View>) -> nil
+  local fn towns() -> table<View>
     local weather = self.weather
-    local changed = self.changed
+    local rows: table<View> = {}
     for place in weather.found do
       Table.insert(rows, SourceRow(place.name, fn()
         weather.pick(place)
@@ -99,6 +108,7 @@ export class PlaceList extends View
     elseif #weather.found == 0 then
       Table.insert(rows, PlaceList.note("No Results"))
     end
+    return rows
   end
 
   static local fn note(text: string) -> View
@@ -109,78 +119,18 @@ export class PlaceList extends View
   -- The place at `index`, as a card of its own sky.
   local fn card(index: integer, place: Place) -> View
     local weather = self.weather
-    local changed = self.changed
     local forecast = weather.forecastOf(place)
     local chosen = index == weather.places.chosen
-
-    local name = place.name
-    local under = place.whereabouts()
-    if place.here then
-      name = "My Location"
-      under = place.name
-    end
-    local temperature = "--"
-    local said = ""
-    local highLow = ""
-    local colours = WeatherLook.sky(Sky.Cloudy, false)
-    if forecast != nil then
-      local now = forecast!.now
-      temperature = Units.degrees(now.temperature)
-      said = now.sky.said(now.night)
-      under = forecast!.localTime()
-      if place.here then
-        under = "${place.name}  ${forecast!.localTime()}"
-      end
-      colours = WeatherLook.sky(now.sky, now.night)
-      local today = forecast!.today()
-      if today != nil then
-        highLow = "H:${Units.degrees(today!.high)}  L:${Units.degrees(today!.low)}"
-      end
-    end
-
-    local text = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
-      HStack(alignment: StackAlignment.Leading) do
-        VStack(alignment: StackAlignment.Leading, spacing: 0.0) do
-          Text(name, style: WeatherLook.text(16.0, 700), softWrap: false, maxLines: 1)
-          Text(under, style: WeatherLook.text(11.0, 500), softWrap: false, maxLines: 1)
-        end.expanded()
-        Text(temperature, style: WeatherLook.text(30.0, 300))
-      end
-      Spacer().frame(height: 10.0)
-      HStack(alignment: StackAlignment.Trailing) do
-        Text(said, style: WeatherLook.text(11.0, 500), softWrap: false, maxLines: 1).expanded()
-        Text(highLow, style: WeatherLook.text(11.0, 500))
-      end
-    end.padding(insets: EdgeInsets.only(left: 12.0, right: 12.0, top: 8.0, bottom: 8.0))
-
-    -- The place's sky behind the words, as large as they make the card.
-    local sky = Canvas(painter: fn(x: float, y: float, width: float, height: float)
-      SkyView.still(colours, x, y, width, height, radius: 12.0)
-    end)
-    local card = ZStack(children: {Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: sky), text})
-    local ring = Color(1.0, 1.0, 1.0, 0.0)
-    if chosen then
-      ring = SystemLook.accent
-    end
-    local shown = card.background(radius: 12.0, border: ring, borderWidth: 2.0)
-
-    local remove = fn()
+    local made = PlaceCard(place, forecast, chosen, fn()
+      weather.places.choose(index)
+      self.picked()
+    end, fn()
       weather.remove(index)
-      changed()
-    end
-    local menu = fn() -> table<MenuItem>
-      return {MenuItem("Remove", onSelected: remove, enabled: not place.here, destructive: true)}
-    end
-    return ContextMenu(
-      Pressable(shown, onTap: fn()
-        weather.places.choose(index)
-        self.picked()
-      end, shrink: 0.97, radius: 12.0),
-      items: menu
-    ).accessibility(
-      role: AccessRole.Button,
-      label: "${name}, ${temperature}, ${said}",
-      selected: chosen
-    )
+      self.changed()
+    end)
+    -- Built again only where it would be another: a place chosen is two
+    -- cards, whatever the list holds, and a letter typed is none.
+    local stamp = "${index} ${chosen} ${weather.arrived} ${forecast?.localTime() ?? ""} ${self.wide}"
+    return Memo(stamp, made, key: made.key)
   end
 end

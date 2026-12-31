@@ -40,6 +40,33 @@ export class SkyColours
     self.glow = glow
     self.storm = storm
   end
+
+  -- On the way to `other`, `k` (0 to 1) of it.
+  fn lerp(other: SkyColours, k: float) -> SkyColours
+    local on = fn(a: float, b: float) -> float
+      return a + (b - a) * k
+    end
+    return SkyColours(
+      self.top.lerp(other.top, k),
+      self.bottom.lerp(other.bottom, k),
+      clouds: on(self.clouds, other.clouds),
+      grey: on(self.grey, other.grey),
+      rain: on(self.rain, other.rain),
+      snow: on(self.snow, other.snow),
+      stars: on(self.stars, other.stars),
+      glow: on(self.glow, other.glow),
+      storm: on(self.storm, other.storm)
+    )
+  end
+
+  fn same(other: SkyColours) -> boolean
+    local alike = fn(a: Color, b: Color) -> boolean
+      return a.r == b.r and a.g == b.g and a.b == b.b and a.a == b.a
+    end
+    return alike(self.top, other.top) and alike(self.bottom, other.bottom) and self.clouds == other.clouds
+      and self.grey == other.grey and self.rain == other.rain and self.snow == other.snow
+      and self.stars == other.stars and self.glow == other.glow and self.storm == other.storm
+  end
 end
 
 export class WeatherLook

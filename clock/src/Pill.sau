@@ -1,0 +1,104 @@
+-- A round-ended button with a word on it: Start, Lap, a timer's length.
+--
+-- It is the same button whatever it says now (its `key`): Start turning
+-- into Stop under the finger springs back from the press as it changes
+-- colour, and its word gives way to the other.
+
+from uikit import *
+from "wmapi" import SystemLook
+from Tint import Tint
+
+export class Pill extends View
+  label: string
+  fill: Color
+  onPressed: Action
+  enabled: boolean
+  -- A small one, as wide as its word.
+  small: boolean
+  -- What it is read as, where that is not a button named as it says.
+  spoken: Semantics?
+
+  fn init(
+    label: string,
+    fill: Color,
+    onPressed: Action,
+    enabled: boolean = true,
+    small: boolean = false,
+    spoken: Semantics? = nil,
+    key: string? = nil
+  )
+    self.super(key ?? label)
+    self.label = label
+    self.fill = fill
+    self.onPressed = onPressed
+    self.enabled = enabled
+    self.small = small
+    self.spoken = spoken
+  end
+
+  fn semantics(el: Element) -> Semantics?
+    if self.spoken != nil then
+      return self.spoken
+    end
+    return Semantics(role: AccessRole.Button, label: self.label, disabled: not self.enabled)
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Its ground changing colour, and lighter under the pointer: drawn, not
+  -- built.
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    local tint = Tint.on(bag, "tint", self.ground())
+    local over = motionOn(bag, "over", bag.inside == true and self.enabled, Durations.hover)
+    local turned = tint.step(dt)
+    local moved = over.step(dt)
+    if turned or moved then
+      el.markNeedsPaint()
+    elseif not tint.moving() and not over.isRunning() then
+      el.rest()
+    end
+  end
+
+  local fn ground() -> Color
+    if self.enabled then
+      return self.fill
+    end
+    return SystemLook.button
+  end
+
+  fn body(context: BuildContext) -> View
+    local bag: table = context.data().scratch
+    local tint = Tint.on(bag, "tint", self.ground())
+    local ink = SystemLook.text
+    if not self.enabled then
+      ink = SystemLook.faintText
+    elseif self.fill.a > 0.9 then
+      -- On a colour, the same in light and dark.
+      ink = Color(0.95, 0.95, 0.97)
+    end
+    local grown = Sizes.grown()
+    local face: View = Spacer()
+    local radius = SystemLook.corner(18.0)
+    if self.small then
+      radius = SystemLook.corner(6.0)
+      local label = Text(self.label).role(TextRole.Callout).foregroundStyle(ink)
+      local inset = EdgeInsets.symmetric(horizontal: 8.0, vertical: 5.0)
+      face = Align(alignment: Alignment.center(), child: label, fit: true).padding(insets: inset)
+        .frame(minHeight: Touch.pick(0.0, 36.0))
+    else
+      local label = Text(self.label).role(TextRole.Body).foregroundStyle(ink)
+      face = Appear(label.centered(), id: self.label, rise: 0.0).frame(width: 104.0 * grown, height: 36.0 * grown)
+    end
+    local lit = LitGround(face, fn() -> Color
+      local over = motionIn(bag, "over", Durations.hover).value
+      return PressLight.on(tint.now(), 0.6 * over)
+    end, radius)
+    return Pressable(lit, onTap: self.onPressed, enabled: self.enabled, onHover: fn(inside: boolean)
+      bag.inside = inside
+      stirred(context)
+    end)
+  end
+end

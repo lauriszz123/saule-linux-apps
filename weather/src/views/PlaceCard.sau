@@ -1,0 +1,109 @@
+-- A place in the sidebar, as a small card of its own sky: the name, the
+-- time there, the sky, the temperature, and today's high and low, with a
+-- ring round the one shown.
+
+from uikit import *
+from "wmapi" import SystemLook
+from model import Forecast, Place, Sky, Units
+from Reading import Reading
+from SkyView import SkyView
+from WeatherLook import WeatherLook
+
+export class PlaceCard extends View
+  place: Place
+  forecast: Forecast?
+  chosen: boolean
+  onChosen: Action
+  onRemoved: Action
+
+  fn init(place: Place, forecast: Forecast?, chosen: boolean, onChosen: Action, onRemoved: Action)
+    self.super("place " .. place.key())
+    self.place = place
+    self.forecast = forecast
+    self.chosen = chosen
+    self.onChosen = onChosen
+    self.onRemoved = onRemoved
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- The ring goes from the card left to the one chosen.
+  fn tick(el: Element, dt: float) -> nil
+    if stepMotions(el, {motionOn(el.data.scratch, "chosen", self.chosen, Durations.fast)}, dt) then
+      el.markNeedsPaint()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local bag: table = context.data().scratch
+    local place = self.place
+    local forecast = self.forecast
+    local name = place.name
+    local under = place.whereabouts()
+    if place.here then
+      name = "My Location"
+      under = place.name
+    end
+    local temperature = "--"
+    local said = ""
+    local highLow = ""
+    local colours = WeatherLook.sky(Sky.Cloudy, false)
+    if forecast != nil then
+      local now = forecast!.now
+      temperature = Units.degrees(now.temperature)
+      said = now.sky.said(now.night)
+      under = forecast!.localTime()
+      if place.here then
+        under = "${place.name}  ${forecast!.localTime()}"
+      end
+      colours = WeatherLook.sky(now.sky, now.night)
+      local today = forecast!.today()
+      if today != nil then
+        highLow = "H:${Units.degrees(today!.high)}  L:${Units.degrees(today!.low)}"
+      end
+    end
+
+    local text = VStack(alignment: StackAlignment.Fill, spacing: 0.0) do
+      HStack(alignment: StackAlignment.Leading) do
+        VStack(alignment: StackAlignment.Leading, spacing: 0.0) do
+          Text(name, style: WeatherLook.text(16.0, 700), softWrap: false, maxLines: 1)
+          Text(under, style: WeatherLook.text(11.0, 500), softWrap: false, maxLines: 1)
+        end.expanded()
+        Reading(temperature, WeatherLook.text(30.0, 300))
+      end
+      Spacer().frame(height: 10.0)
+      HStack(alignment: StackAlignment.Trailing) do
+        Text(said, style: WeatherLook.text(11.0, 500), softWrap: false, maxLines: 1).expanded()
+        Text(highLow, style: WeatherLook.text(11.0, 500))
+      end
+    end.padding(insets: EdgeInsets.only(left: 12.0, right: 12.0, top: 8.0, bottom: 8.0))
+
+    -- The place's sky behind the words, as large as they make the card.
+    local sky = Canvas(painter: fn(x: float, y: float, width: float, height: float)
+      SkyView.still(colours, x, y, width, height, radius: 12.0)
+    end)
+    local card = ZStack(children: {Positioned(left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, child: sky), text})
+    local shown = LitGround(card, fn() -> Color
+      return Colors.transparent
+    end, 12.0, edge: fn() -> Color?
+      return SystemLook.accent.withAlpha(motionIn(bag, "chosen", Durations.fast).value)
+    end, edgeWidth: fn() -> float
+      return 2.0
+    end)
+
+    local remove = self.onRemoved
+    local menu = fn() -> table<MenuItem>
+      return {MenuItem("Remove", onSelected: remove, enabled: not place.here, destructive: true)}
+    end
+    return ContextMenu(
+      Pressable(shown, onTap: self.onChosen, shrink: 0.97, radius: 12.0),
+      items: menu
+    ).accessibility(
+      role: AccessRole.Button,
+      label: "${name}, ${temperature}, ${said}",
+      selected: self.chosen
+    )
+  end
+end

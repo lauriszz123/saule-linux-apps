@@ -1,0 +1,142 @@
+-- The number on the display. A digit typed comes in at the right as those
+-- before it move over; taken back, they close up again. Anything else, an
+-- answer or another number, takes the place of what was there: the sum
+-- lifts away as the answer comes up under it, and a clear goes down again.
+--
+-- However fast it is typed the number itself is there at once, whole; only
+-- where it stands is still on its way.
+
+from shine import Graphics
+from uikit import *
+
+export class Readout extends View
+  shown: string
+  colour: Color
+
+  -- How far what comes and goes moves, in points.
+  static const travel: float = 12.0
+
+  fn init(shown: string, colour: Color, key: string? = nil)
+    self.super(key)
+    self.shown = shown
+    self.colour = colour
+  end
+
+  fn semantics(el: Element) -> Semantics?
+    return Semantics(role: AccessRole.Text, label: self.shown)
+  end
+
+  -- Smaller as the number grows longer, so that nine digits fit; and
+  -- smaller again where the display is short, a phone on its side.
+  static fn style(shown: string, colour: Color, room: Size) -> TextStyle
+    local size = 64.0
+    if String.len(shown) > 7 then
+      size = 48.0
+    end
+    if String.len(shown) > 9 then
+      size = 36.0
+    end
+    local style = TextStyle(colour, size / Sizes.grown()).tabular()
+    local natural = style.measure(shown)
+    local share = Math.min(room.width / Math.max(natural.width, 1.0), room.height / Math.max(natural.height, 1.0))
+    if share < 1.0 then
+      style = style.withSize(size / Sizes.grown() * Math.max(share, 0.35))
+    end
+    return style
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    self.follow(el)
+    local slide = snapIn(bag, "slide", 0.0, 0.2)
+    if stepSnaps(el, {slide}, {Readout.turn(bag)}, dt) then
+      el.markNeedsPaint()
+    end
+  end
+
+  static local fn turn(bag: table) -> AnimationController
+    return motionIn(bag, "turn", Durations.fast, Easings.enter, 1.0)
+  end
+
+  -- What it shows is another number than it was: how that comes in.
+  local fn follow(el: Element) -> nil
+    local bag: table = el.data.scratch
+    local was = (bag.shown as string?) ?? self.shown
+    local now = self.shown
+    bag.shown = now
+    if was == now or el.size.width <= 0.0 then
+      return
+    end
+    local style = Readout.style(now, self.colour, el.size)
+    local before = Readout.style(was, self.colour, el.size)
+    local slide = snapIn(bag, "slide", 0.0, 0.2)
+    bag.was = was
+    bag.way = "swap"
+    Readout.turn(bag).forward()
+    -- One more digit, or one less, at the size it had: the others move.
+    if style.size == before.size and String.starts(now, was) and was != "0" then
+      bag.way = "typed"
+    elseif style.size == before.size and String.starts(was, now) and now != "0" then
+      bag.way = "back"
+    elseif now == "0" then
+      bag.way = "clear"
+    end
+    if bag.way == "swap" or bag.way == "clear" or MotionPrefs.reduced then
+      slide.at = 0.0
+    else
+      slide.at += style.measure(now).width - style.measure(was).width
+    end
+    el.markNeedsPaint()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local bag: table = el.data.scratch
+    local room = el.size
+    local right = x + room.width
+    local foot = y + room.height
+    local style = Readout.style(self.shown, self.colour, room)
+    local size = style.measure(self.shown)
+    local at = Readout.turn(bag).value
+    local was = (bag.was as string?) ?? ""
+    local way = (bag.way as string?) ?? ""
+    local slide = snapIn(bag, "slide", 0.0, 0.2).at
+    if at >= 1.0 or was == "" then
+      style.draw(self.shown, right - size.width + slide, foot - size.height)
+      return
+    end
+
+    local faded = Graphics.getOpacity()
+    if way == "typed" then
+      style.draw(was, right - size.width + slide, foot - size.height)
+      -- The digit typed, seen at once and all there soon after.
+      local last = String.sub(self.shown, String.len(was) + 1)
+      Graphics.setOpacity(faded * (0.35 + 0.65 * at))
+      style.draw(last, right - style.measure(last).width + slide, foot - size.height)
+    elseif way == "back" then
+      style.draw(self.shown, right - size.width + slide, foot - size.height)
+      local last = String.sub(was, String.len(self.shown) + 1)
+      Graphics.setOpacity(faded * (1.0 - at))
+      style.draw(last, right + slide, foot - size.height)
+    else
+      local far = MotionPrefs.travel(Readout.travel)
+      if way == "clear" then
+        far = -far
+      end
+      local before = Readout.style(was, self.colour, room)
+      local gone = before.measure(was)
+      Graphics.setOpacity(faded * Math.max(1.0 - at * 1.6, 0.0))
+      before.draw(was, right - gone.width, foot - gone.height - far * at)
+      Graphics.setOpacity(faded * at)
+      style.draw(self.shown, right - size.width, foot - size.height + far * (1.0 - at))
+    end
+    Graphics.setOpacity(faded)
+  end
+end

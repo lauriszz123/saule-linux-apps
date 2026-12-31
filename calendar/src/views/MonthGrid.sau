@@ -1,0 +1,309 @@
+-- The names of the days, and under them the pages in sight. What answers
+-- in a page, the day pointed at, pressed and chosen, and today's mark, is
+-- drawn round its picture and costs a few shapes. What each of them has
+-- come to is in `bag`, stepped by the `MonthView` this is in.
+
+from shine import Graphics, Mouse
+from uikit import *
+from model import CalendarEvent, Events, Showing
+from Look import Look
+from MonthMotion import MonthMotion
+from MonthPage import MonthPage
+from "wmapi" import SystemLook
+
+export class MonthGrid extends View
+  events: Events
+  showing: Showing
+  bag: table
+  slots: table<integer>
+  pages: table<View>
+  -- A press that did not move, and where; another month turned to.
+  onTapped: PointAction
+  onTurned: Action
+
+  fn init(
+    events: Events,
+    showing: Showing,
+    bag: table,
+    slots: table<integer>,
+    pages: table<View>,
+    onTapped: PointAction,
+    onTurned: Action
+  )
+    self.super(nil)
+    self.events = events
+    self.showing = showing
+    self.onTapped = onTapped
+    self.onTurned = onTurned
+    self.bag = bag
+    self.slots = slots
+    self.pages = pages
+  end
+
+  fn childViews() -> table<View>
+    return self.pages
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = constraints.biggest()
+    local page = Constraints.tight(Size(size.width, Math.max(size.height - Showing.head, 0.0)))
+    for i = 1, el.childCount() do
+      el.childAt(i)!.layout(page)
+    end
+    self.showing.width = size.width
+    self.showing.height = size.height
+    return size
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    el.takeNeedsPaint()
+    local bag = self.bag
+    local showing = self.showing
+    local motion = MonthMotion.of(bag, showing)
+    local width = el.size.width
+    local top = y + Showing.head
+    local high = Math.max(el.size.height - Showing.head, 0.0)
+    local wide = width / 7.0
+    MonthGrid.names(x, y, wide)
+
+    local sx, sy, sw, sh = Graphics.getScissor()
+    Graphics.intersectScissor(x, top, width, high)
+    -- The weekend's shade and the lines between the days are the same in
+    -- every month, and stay.
+    Look.weekend.apply()
+    for column = 5, 6 do
+      Graphics.rectangle("fill", x + MonthPage.snap((MonthPage.slot(column) as float) * wide), top, wide, high)
+    end
+    -- Whole pixels apart, so that the pictures land as they were drawn.
+    local density = Display.scale()
+    for i = 1, el.childCount() do
+      local away = ((self.slots[i] as float) - motion.at.at) * motion.page(el.size) * motion.way()
+      away = (Math.round(away * density) as float) / density
+      local dx = 0.0
+      local dy = Showing.head
+      if motion.sideways then
+        dx = away
+      else
+        dy += away
+      end
+      el.childAt(i)!.offset = Offset(dx, dy)
+      self.lit(motion, self.slots[i], x + dx, y + dy, wide, high)
+    end
+
+    -- Moving, a page is kept whole, not the part of it that has come in.
+    local active = PaintClip.active
+    PaintClip.active = active and not motion.moving()
+    el.paintChildren(x, y)
+    PaintClip.active = active
+
+    for i = 1, el.childCount() do
+      local at = el.childAt(i)!.offset
+      self.over(motion.month(self.slots[i]), x + at.dx, y + at.dy, wide, high)
+    end
+    SystemLook.rule.apply()
+    Graphics.rectangle("fill", x, top, width, 1.0)
+    for column = 1, 6 do
+      Graphics.rectangle("fill", x + MonthPage.snap((column as float) * wide), top, 1.0, high)
+    end
+    Graphics.setScissor(sx, sy, sw, sh)
+  end
+
+  -- The days' names, the week's first first; shorter where the columns are
+  -- narrow, measured, so larger text is shorter sooner: three letters, or
+  -- one, as an iPhone's month has them. One length for the whole week, the
+  -- longest that every name fits.
+  static local fn names(x: float, y: float, wide: float) -> nil
+    local names = TextStyle(SystemLook.dimText, 11.0)
+    local letters = 0
+    for weekday in Look.weekdays do
+      if names.measure(weekday).width + 12.0 > wide then
+        letters = 3
+      end
+    end
+    if letters == 3 then
+      for weekday in Look.weekdays do
+        if names.measure(String.sub(weekday, 1, 3)).width + 12.0 > wide then
+          letters = 1
+        end
+      end
+    end
+    for column = 0, 6 do
+      local name = Look.weekdays[(column + Locale.firstWeekday()) % 7 + 1]
+      if letters > 0 then
+        name = String.sub(name, 1, letters)
+      end
+      local left = x + (MonthPage.slot(column) as float) * wide
+      names.draw(
+        name,
+        MonthPage.snap(left + wide - names.measure(name).width - 8.0),
+        MonthPage.snap(y + (Showing.head - names.lineHeight()) / 2.0)
+      )
+    end
+  end
+
+  -- What is lit in the page `slot`, at (`x`, `y`): the day chosen, on its
+  -- way from the one chosen before, and the day pointed at or pressed.
+  local fn lit(motion: MonthMotion, slot: integer, x: float, y: float, wide: float, high: float) -> nil
+    local bag = self.bag
+    local near = Math.max(1.0 - Math.abs((slot as float) - motion.at.at), 0.0)
+    local shown = Graphics.getOpacity()
+    if slot == motion.goal() then
+      local tall = high / (self.showing.weeks() as float)
+      local row, day = MonthPage.cell(self.showing.month, self.showing.day)
+      local column = snapIn(bag, "column", MonthPage.slot(day) as float).at
+      local along = snapIn(bag, "row", row as float).at
+      Graphics.setOpacity(shown * near)
+      SystemLook.button.apply()
+      Graphics.rectangle("fill", x + MonthPage.snap(column * wide), y + MonthPage.snap(along * tall), wide, tall)
+      Graphics.setOpacity(shown)
+
+      -- Not while the months go by under the pointer.
+      if near < 1.0 then
+        return
+      end
+      local over = motionIn(bag, "over", Durations.hover, EasingTypes.OutQuad, 1.0).value
+      local press = motionIn(bag, "press", Durations.press).value
+      self.light(bag.pointed as integer?, Math.max(0.05 * over, PressLight.strength() * press), x, y, wide, tall)
+      self.light(bag.pointedWas as integer?, 0.05 * (1.0 - over), x, y, wide, tall)
+      return
+    end
+    local was = bag.litWas as Date?
+    if was != nil and slot == (bag.litWasIn as integer?) then
+      local tall = high / (Showing.weeksOf(motion.month(slot)) as float)
+      local row, day = MonthPage.cell(motion.month(slot), was!)
+      Graphics.setOpacity(shown * near)
+      SystemLook.button.apply()
+      Graphics.rectangle("fill", x + MonthPage.snap((MonthPage.slot(day) as float) * wide), y + MonthPage.snap((row as float) * tall), wide, tall)
+      Graphics.setOpacity(shown)
+    end
+  end
+
+  -- The day `cell` of the page (its row times seven and its column from the
+  -- left), lit this much.
+  local fn light(cell: integer?, strength: float, x: float, y: float, wide: float, tall: float) -> nil
+    if cell == nil or strength <= 0.0 then
+      return
+    end
+    SystemLook.text.withAlpha(strength).apply()
+    Graphics.rectangle(
+      "fill",
+      x + MonthPage.snap(((cell! % 7) as float) * wide),
+      y + MonthPage.snap(((cell! / 7) as float) * tall),
+      wide,
+      tall
+    )
+  end
+
+  -- Over the page of `month`: today's mark, and the events on their way.
+  local fn over(month: Date, x: float, y: float, wide: float, high: float) -> nil
+    local bag = self.bag
+    local weeks = Showing.weeksOf(month)
+    local tall = high / (weeks as float)
+    local today = Date.today()
+    local row, day = MonthPage.cell(month, today)
+    if row >= 0 and row < weeks then
+      local beat = motionIn(bag, "beat", Durations.slow, Easings.move, 1.0).value
+      MonthPage.today(
+        today,
+        x + MonthPage.snap((MonthPage.slot(day) as float) * wide),
+        y + MonthPage.snap((row as float) * tall),
+        wide,
+        1.0 + 0.16 * Math.sin(Math.pi * beat)
+      )
+    end
+    local settle = motionIn(bag, "settle", Durations.fast, Easings.move, 1.0).value
+    local moving = MonthPage.movingIn(bag)
+    for said, was in moving do
+      local date = CalendarEvent.dateOf(said)!
+      local week, column = MonthPage.cell(month, date)
+      if week >= 0 and week < weeks then
+        MonthPage.changing(
+          was,
+          self.events.on(date),
+          settle,
+          x + MonthPage.snap((MonthPage.slot(column) as float) * wide),
+          y + MonthPage.snap((week as float) * tall),
+          wide,
+          tall,
+          date.month == month.month
+        )
+      end
+    end
+  end
+
+  -- The day under (`x`, `y`) as `light` counts them, or nil.
+  local fn cellAt(x: float, y: float) -> integer?
+    local day = self.showing.dayAt(x, y)
+    if day == nil then
+      return nil
+    end
+    local row, column = MonthPage.cell(self.showing.month, day!)
+    return row * 7 + MonthPage.slot(column)
+  end
+
+  -- The day pointed at now: lit as the one before it goes out.
+  local fn point(el: Element, cell: integer?) -> nil
+    local bag = self.bag
+    if cell != (bag.pointed as integer?) then
+      bag.pointedWas = bag.pointed
+      bag.pointed = cell
+      motionIn(bag, "over", Durations.hover, EasingTypes.OutQuad, 1.0).forward()
+    end
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local motion = MonthMotion.of(self.bag, self.showing)
+    match event.kind
+      case PointerKind.Down then
+        if not inside or event.button != 1 then
+          return false
+        end
+        motion.down(x, y)
+        self.point(el, self.cellAt(x, y))
+        return true
+      case PointerKind.Move then
+        if motion.pressed then
+          if motion.move(x, y, el.size) then
+            self.point(el, nil)
+            el.markNeedsPaint()
+          end
+          return true
+        end
+        if inside and not Mouse.isTouch() then
+          self.point(el, self.cellAt(x, y))
+        else
+          self.point(el, nil)
+        end
+        return false
+      case PointerKind.Up then
+        if not motion.pressed then
+          return false
+        end
+        local swiped = motion.swiping
+        local by = motion.up(el.size)
+        if not swiped then
+          self.onTapped(x, y)
+          return true
+        end
+        if by != 0 then
+          -- On from where the finger left it, at the speed it had.
+          self.showing.turn(by, motion.sideways)
+          self.onTurned()
+        end
+        el.markNeedsPaint()
+        return true
+      case PointerKind.Scroll then
+        if not inside or (event.scrollX == 0.0 and event.scrollY == 0.0) then
+          return false
+        end
+        local by, sideways = motion.scrolled(event.scrollX, event.scrollY)
+        if by != 0 then
+          self.showing.turn(by, sideways)
+          self.onTurned()
+        end
+        return true
+      case _ then
+        return false
+    end
+  end
+end

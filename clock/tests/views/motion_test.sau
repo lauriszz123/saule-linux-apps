@@ -1,0 +1,158 @@
+from shine import Graphics
+from uikit import *
+from "wmapi" import FakeWm
+from ClockWindow import ClockWindow
+from Stopwatch import Stopwatch
+from Countdown import Countdown
+
+-- How the clock, the stopwatch and the timer move, and what they cost
+-- while they run: drawn again where they change, with nothing built.
+describe "Moving" do
+  local t: Tester? = nil
+
+  -- How many views are built and frames painted over `frames`.
+  local cost = fn(frames: integer) -> (integer, integer)
+    local owner = t!.frame.rootElement.owner!
+    local built = owner.generation
+    local painted = Repaint.frame
+    t!.pump(frames)
+    return owner.generation - built, Repaint.frame - painted
+  end
+
+  -- How many pixels differ from the window drawn whole: what a frame that
+  -- painted only a part left behind.
+  local leftOver = fn() -> integer
+    local part = Os.tmpname() .. ".png"
+    local whole = Os.tmpname() .. ".png"
+    local apart = Os.tmpname() .. ".png"
+    Graphics.captureScreenshot(part)
+    t!.frame.paintWhole()
+    t!.pump()
+    Graphics.captureScreenshot(whole)
+    local differing = Graphics.compareImages(part, whole, apart, 2)
+    for path in {part, whole, apart} do
+      Os.remove(path)
+    end
+    return differing
+  end
+
+  local tap = fn(name: string) -> nil
+    local x, y = t!.middle(name, AccessRole.Button)
+    t!.tapAt(x, y, settles: false)
+  end
+
+  before do
+    Fake.clock(1765700000)
+    MotionPrefs.reduced = false
+    ClockWindow.tab = "clock"
+    ClockWindow.stopwatch = Stopwatch()
+    ClockWindow.countdown = Countdown(300)
+    FakeWm.install()
+    AppLoop.partial = true
+    t = Tester(ClockWindow(), width: 380, height: 460)
+  end
+
+  after do
+    t!.close()
+    AppLoop.partial = false
+    MotionPrefs.reduced = false
+    ClockWindow.tab = "clock"
+    FakeWm.remove()
+  end
+
+  test "a second gone by turns the figure and the hand, and builds nothing" do
+    t!.settle()
+    local idle, still = cost(30)
+    expect(still).toBe(0)
+    Fake.clock(1765700001)
+    local built, painted = cost(4)
+    expect(built).toBe(0)
+    expect(painted).toBe(4)
+    expect(t!.has(Os.date("%H:%M:%S"))).toBeTrue()
+    t!.settle()
+    expect(leftOver()).toBe(0)
+  end
+
+  test "with motion reduced a second is one frame" do
+    MotionPrefs.reduced = true
+    t!.settle()
+    Fake.clock(1765700001)
+    local built, painted = cost(30)
+    expect(built).toBe(0)
+    expect(painted).toBe(1)
+  end
+
+  test "a running stopwatch builds nothing, whatever its laps" do
+    t!.moving = true
+    t!.tap("Stopwatch")
+    t!.tap("Start", AccessRole.Button)
+    t!.tap("Lap", AccessRole.Button)
+    local built, painted = cost(60)
+    expect(built).toBe(0)
+    expect(painted).toBe(60)
+    t!.tap("Stop", AccessRole.Button)
+    expect(leftOver()).toBe(0)
+  end
+
+  test "Start turns into Stop, its colour changing over" do
+    t!.moving = true
+    t!.tap("Stopwatch")
+    local at = t!.find("Start", AccessRole.Button).frame
+    local red = fn() -> integer
+      local r, g, b = Tester.rgb(t!.pixel(at.x + 16.0, at.y + at.height / 2.0))
+      return r - g
+    end
+    local go = red()
+    tap("Start")
+    t!.pump(3)
+    local between = red()
+    t!.wait(1.0)
+    local stop = red()
+    expect(between > go + 10).toBeTrue()
+    expect(between < stop - 10).toBeTrue()
+  end
+
+  test "a lap comes in over the last, which moves down for it" do
+    t!.moving = true
+    t!.tap("Stopwatch")
+    t!.tap("Start", AccessRole.Button)
+    t!.tap("Lap", AccessRole.Button)
+    local was = t!.find("Lap 1", AccessRole.ListItem).frame.y
+    tap("Lap")
+    t!.pump(3)
+    local on = t!.find("Lap 1", AccessRole.ListItem).frame.y
+    t!.wait(1.0)
+    local there = t!.find("Lap 1", AccessRole.ListItem).frame.y
+    expect(on > was and on < there).toBeTrue()
+  end
+
+  test "the timer's ring opens as it starts, runs down evenly and closes" do
+    t!.tap("Timer")
+    local time = t!.find("05:00").frame
+    tap("Start")
+    t!.wait(1.0)
+    -- The ring's top, over the figures, in the accent.
+    local top = fn(along: float) -> integer
+      local figures = t!.find("Pause", AccessRole.Button).frame
+      local r, g, b = Tester.rgb(t!.pixel(190.0 + along, figures.y - 16.0 - 230.0 + 7.0))
+      return r - b
+    end
+    expect(top(3.0) > 100).toBeTrue()
+    expect(top(-3.0) > 100).toBeTrue()
+    -- A tenth of it on, the end has left the top's other side.
+    t!.wait(30.0)
+    expect(top(3.0) > 100).toBeTrue()
+    expect(top(-3.0) > 100).toBeFalse()
+    -- By a pixel at a time: a few frames a second and the figures', never
+    -- all of them, and nothing built.
+    local built, painted = cost(60)
+    expect(built).toBe(0)
+    expect(painted > 0 and painted < 20).toBeTrue()
+    t!.tap("Pause", AccessRole.Button)
+    local _, still = cost(60)
+    expect(still).toBe(0)
+    t!.tap("Reset", AccessRole.Button)
+    expect(t!.find("05:00").frame.y).toBe(time.y)
+    expect(leftOver()).toBe(0)
+  end
+end

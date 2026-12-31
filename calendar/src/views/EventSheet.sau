@@ -91,17 +91,21 @@ export class EventSheet extends View
         refresh()
       end
     end
-    local clock = Text(CalendarEvent.clock(draft.minutes)).role(TextRole.Title3)
+    local said = CalendarEvent.clock(draft.minutes)
+    local clock = Text(said).role(TextRole.Title3).foregroundStyle(SystemLook.text).lineLimit(1).centered()
     local time = HStack(
       alignment: StackAlignment.Center,
       sizing: StackSize.Fit,
       spacing: 6.0
     ) do
-      Text("Time").role(TextRole.Body).foregroundStyle(SystemLook.dimText).accessibilityHidden()
-      Spacer().frame(width: 6.0)
+      -- Its word is left out where there is room for the figures alone.
+      if Display.width() >= 380.0 then
+        Text("Time").role(TextRole.Body).foregroundStyle(SystemLook.dimText).accessibilityHidden()
+        Spacer().frame(width: 6.0)
+      end
       show(EventSheet.step("−", shift(-60), "An hour earlier"))
       show(EventSheet.step("‹", shift(-5), "5 minutes earlier"))
-      TabularFigures(clock.foregroundStyle(SystemLook.text).lineLimit(1).centered().frame(minWidth: 58.0))
+      TabularFigures(Appear(clock, id: said, rise: 0.0).frame(minWidth: 58.0))
       show(EventSheet.step("›", shift(5), "5 minutes later"))
       show(EventSheet.step("+", shift(60), "An hour later"))
     end.accessibility(role: AccessRole.Group, label: "Time")
@@ -122,6 +126,11 @@ export class EventSheet extends View
       show(done)
     end
 
+    -- The time, with the room over it, opens and closes with All-day.
+    local timed: View? = nil
+    if not draft.allDay then
+      timed = time.aligned(Alignment.centerLeft()).padding(insets: EdgeInsets.only(top: 10.0))
+    end
     local column = VStack(
       alignment: StackAlignment.Fill,
       sizing: StackSize.Fit,
@@ -130,9 +139,9 @@ export class EventSheet extends View
       show(title)
       day.role(TextRole.Callout).foregroundStyle(SystemLook.dimText)
       show(field)
-      allDay.aligned(Alignment.centerLeft())
-      if not draft.allDay then
-        time.aligned(Alignment.centerLeft())
+      VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: 0.0) do
+        allDay.aligned(Alignment.centerLeft())
+        Presence(timed, fade: true, grows: true, key: "time")
       end
       Spacer().frame(height: 4.0)
       show(buttons)

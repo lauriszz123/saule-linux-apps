@@ -1,0 +1,216 @@
+from shine import Graphics, Headless, Keyboard
+from uikit import *
+from "wmapi" import FakeWm
+from model import Events, Showing
+from views import CalendarWindow, MonthMotion
+
+-- How the months turn and the days answer.
+describe "Moving" do
+  local events: Events? = nil
+  local showing: Showing? = nil
+  local t: Tester? = nil
+
+  local grid = fn() -> Rect
+    return t!.find(nil, AccessRole.Table).frame
+  end
+
+  -- Where today's mark, the only thing in the accent there, is seen along
+  -- the row it is in, or -1.
+  local mark = fn(first: float, to: float, y: float) -> float
+    local x = first
+    while x < to do
+      local r, g, b = Tester.rgb(t!.pixel(x, y))
+      if b > 180 and r < 110 then
+        return x
+      end
+      x += 2.0
+    end
+    return -1.0
+  end
+
+  -- What a frame that painted a part of the window left behind: how many
+  -- pixels are not as in the window drawn whole.
+  local leftOver = fn() -> integer
+    local part = Os.tmpname() .. ".png"
+    local whole = Os.tmpname() .. ".png"
+    local apart = Os.tmpname() .. ".png"
+    Graphics.captureScreenshot(part)
+    t!.frame.paintWhole()
+    t!.pump()
+    Graphics.captureScreenshot(whole)
+    local differing = Graphics.compareImages(part, whole, apart, 2)
+    for path in {part, whole, apart} do
+      Os.remove(path)
+    end
+    return differing
+  end
+
+  local open = fn(width: integer) -> nil
+    t = Tester(CalendarWindow(events!, showing!), width: width, height: 580)
+    t!.settle()
+  end
+
+  before do
+    -- Saturday 12 December 2026, 09:00 in UTC.
+    Fake.clock(1797066000)
+    MotionPrefs.reduced = false
+    AppLoop.partial = true
+    FakeWm.install()
+    events = Events(Fake.home() .. "/calendar.tsv")
+    events!.add(Date.today(), 9 * 60, "Dentist")
+    showing = Showing()
+    open(860)
+  end
+
+  after do
+    t!.close()
+    AppLoop.partial = false
+    MotionPrefs.reduced = false
+    FakeWm.remove()
+  end
+
+  test "Next Month has the month left go to the left, then rests" do
+    local y = 182.0
+    local at = mark(0.0, 619.0, y)
+    expect(at > 0.0).toBeTrue()
+    local x, by = t!.middle("Next Month", AccessRole.Button)
+    t!.tapAt(x, by, settles: false)
+    t!.pump(6)
+    local gone = mark(0.0, 619.0, y)
+    expect(gone > 0.0 and gone < at - 10.0).toBeTrue()
+    t!.settle()
+    expect(mark(0.0, 619.0, y)).toBe(-1.0)
+    local frames = Repaint.frame
+    t!.pump(30)
+    expect(Repaint.frame).toBe(frames)
+    expect(leftOver()).toBe(0)
+  end
+
+  test "Page Down has it go up, and Today comes back sideways" do
+    local x = mark(0.0, 619.0, 182.0) + 4.0
+    Keyboard.pressKey("pagedown", {})
+    t!.pump(6)
+    -- Still in its column, further up.
+    expect(mark(x - 6.0, x + 6.0, 182.0)).toBe(-1.0)
+    expect(showing!.sideways).toBeFalse()
+    t!.press("pagedown")
+    t!.press("pagedown")
+    t!.press("pagedown")
+    Keyboard.pressKey("t", {})
+    t!.pump(6)
+    -- From three months on it is one page away, and comes from the left.
+    local coming = mark(0.0, 619.0, 182.0)
+    t!.settle()
+    local there = mark(0.0, 619.0, 182.0)
+    expect(coming < there - 10.0).toBeTrue()
+    expect(there > 0.0).toBeTrue()
+  end
+
+  test "with motion reduced the month is there at once" do
+    MotionPrefs.reduced = true
+    local x, y = t!.middle("Next Month", AccessRole.Button)
+    t!.tapAt(x, y, settles: false)
+    t!.pump(2)
+    expect(mark(0.0, 619.0, 182.0)).toBe(-1.0)
+  end
+
+  test "a finger takes the month with it, and lets go of it" do
+    local at = mark(0.0, 619.0, 182.0)
+    local start = showing!.month
+    local drag = fn(far: float) -> nil
+      Headless.moveMouse(500.0, 300.0)
+      t!.pump()
+      Headless.pressMouse(1)
+      t!.pump()
+      for i = 1, 10 do
+        Headless.moveMouse(500.0 + far * (i as float) / 10.0, 300.0)
+        t!.pump()
+      end
+      -- Held still, it is let go of with no speed.
+      t!.pump(10)
+    end
+    drag(-60.0)
+    local held = mark(0.0, 619.0, 182.0)
+    expect(Math.abs(at - 60.0 - held) < 4.0).toBeTrue()
+    Headless.releaseMouse(1)
+    t!.settle()
+    expect(showing!.month.equals(start)).toBeTrue()
+    expect(mark(0.0, 619.0, 182.0)).toBe(at)
+    drag(-200.0)
+    Headless.releaseMouse(1)
+    t!.settle()
+    expect(showing!.month.equals(start.addMonths(1))).toBeTrue()
+  end
+
+  test "written from the right, the next month comes from the left" do
+    local motion = MonthMotion(Date(2026, 12, 1))
+    motion.follow(Date(2027, 1, 1), true)
+    expect(motion.way()).toBe(1.0)
+    Locale.setLanguage("ar")
+    local way = motion.way()
+    Locale.setLanguage("en")
+    expect(way).toBe(-1.0)
+  end
+
+  test "months asked for quickly run past, and a far one is one page" do
+    local motion = MonthMotion(Date(2026, 12, 1))
+    motion.follow(Date(2027, 1, 1), true)
+    motion.step(1.0 / 60.0)
+    motion.step(1.0 / 60.0)
+    local at = motion.at.at
+    motion.follow(Date(2027, 2, 1), true)
+    expect(motion.at.at).toBe(at)
+    motion.follow(Date(2031, 2, 1), true)
+    expect((motion.goal() as float) - motion.at.at).toBe(1.0)
+    expect(motion.month(motion.goal() - 1).year).toBe(2026)
+    for i = 1, 200 do
+      motion.step(1.0 / 60.0)
+    end
+    expect(motion.moving()).toBeFalse()
+    expect(#motion.slots()).toBe(1)
+  end
+
+  test "a day pointed at is lit by drawing that day, not the month" do
+    local pictures = LazyView.drawn
+    local area = 0.0
+    AppLoop.frameWatch = fn(x: FrameTimes)
+      if x.drawn != "" then
+        area = Math.max(area, x.area)
+      end
+      x.drawn = ""
+    end
+    Headless.moveMouse(300.0, 480.0)
+    t!.pump(20)
+    AppLoop.frameWatch = nil
+    expect(area > 0.0 and area < 0.1).toBeTrue()
+    expect(LazyView.drawn).toBe(pictures)
+    expect(leftOver()).toBe(0)
+  end
+
+  test "an event added comes in where it goes, and the rest make room" do
+    events!.add(Date.today(), 11 * 60, "Lunch")
+    t!.press("t")
+    local lunch = t!.find("Lunch", AccessRole.ListItem).frame.y
+    events!.add(Date.today(), 10 * 60, "Call")
+    Keyboard.pressKey("t", {})
+    t!.pump(4)
+    local on = t!.find("Lunch", AccessRole.ListItem).frame.y
+    t!.settle()
+    local there = t!.find("Lunch", AccessRole.ListItem).frame.y
+    expect(on > lunch and on < there).toBeTrue()
+    expect(leftOver()).toBe(0)
+  end
+
+  test "All-day closes the time's room, and opens it again" do
+    t!.press("ctrl+n")
+    local add = t!.find("Add", AccessRole.Button).frame.y
+    local x, y = t!.middle("All-day", AccessRole.Toggle)
+    t!.tapAt(x, y, settles: false)
+    t!.pump(4)
+    local on = t!.find("Add", AccessRole.Button).frame.y
+    t!.settle()
+    local there = t!.find("Add", AccessRole.Button).frame.y
+    expect(there < add - 10.0).toBeTrue()
+    expect(on < add and on > there).toBeTrue()
+  end
+end

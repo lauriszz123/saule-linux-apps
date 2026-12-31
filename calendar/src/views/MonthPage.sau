@@ -1,0 +1,265 @@
+-- One month's days: their numbers, their events and the lines between the
+-- weeks. It is drawn once and kept as a picture, which is what moves as
+-- the months turn; what is lit under it and today's mark over it are
+-- `MonthGrid`'s, and change without it.
+--
+-- It is one view that draws all of it. Forty-two days as views of their
+-- own would each be built and laid out to show a number.
+
+from shine import Graphics
+from uikit import *
+from model import CalendarEvent, Events, Showing
+from Look import Look
+from "wmapi" import SystemLook
+
+export class MonthPage extends View
+  events: Events
+  month: Date
+  -- The days whose events are moving just now, as "2026-11-27": drawn by
+  -- `MonthGrid` until they are still.
+  moving: table<string, table<CalendarEvent>>
+
+  -- Where a day's events begin under its top, in points.
+  static const under: float = 28.0
+
+  fn init(events: Events, month: Date, moving: table<string, table<CalendarEvent>>, key: string? = nil)
+    self.super(key)
+    self.events = events
+    self.month = month
+    self.moving = moving
+  end
+
+  -- The days whose events are on their way, and what each had.
+  static fn movingIn(bag: table) -> table<string, table<CalendarEvent>>
+    local had = bag.moving as table<string, table<CalendarEvent>>?
+    if had != nil then
+      return had!
+    end
+    local none: table<string, table<CalendarEvent>> = {}
+    return none
+  end
+
+  -- What it shows, as a string that changes when that does (`Memo`).
+  static fn stamp(events: Events, month: Date, moving: table<string, table<CalendarEvent>>) -> string
+    local days: table<string> = {}
+    for day, was in moving do
+      Table.insert(days, day)
+    end
+    Table.sort(days, (a: string, b: string) => a < b)
+    return events.revision .. " " .. month.toString() .. " " .. Date.today().toString() .. " " .. Locale.firstWeekday() .. " " .. String.join(",", days)
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  -- Where the week's `column`th day stands across the month: from the
+  -- right where the language is written right to left, as its week is.
+  static fn slot(column: integer) -> integer
+    if Locale.rightToLeft() then
+      return 6 - column
+    end
+    return column
+  end
+
+  -- `v` on a whole point: text and hairlines drawn between two are soft.
+  static fn snap(v: float) -> float
+    return Math.floor(v) as float
+  end
+
+  -- The week and the day of it (from 0) `date` is in `month`'s page.
+  static fn cell(month: Date, date: Date) -> (integer, integer)
+    local index = date.epochDay() - Showing.firstOf(month).epochDay()
+    return Math.floor((index as float) / 7.0), (index % 7 + 7) % 7
+  end
+
+  static fn lineHeight() -> float
+    return Math.floor(MonthPage.line().lineHeight() + 4.0) as float
+  end
+
+  static local fn line() -> TextStyle
+    return TextStyle(SystemLook.text, 11.0)
+  end
+
+  static local fn dim() -> TextStyle
+    return TextStyle(SystemLook.dimText, 11.0)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    el.takeNeedsPaint()
+    local width = el.size.width
+    local weeks = Showing.weeksOf(self.month)
+    local wide = width / 7.0
+    local tall = el.size.height / (weeks as float)
+    local first = Showing.firstOf(self.month)
+    local today = Date.today()
+    local number = TextStyle(SystemLook.text, 13.0)
+    local other = TextStyle(SystemLook.faintText, 13.0)
+    for row = 0, weeks - 1 do
+      local top = y + MonthPage.snap((row as float) * tall)
+      for column = 0, 6 do
+        local left = x + MonthPage.snap((MonthPage.slot(column) as float) * wide)
+        local date = first.addDays(row * 7 + column)
+        local inMonth = date.month == self.month.month
+        -- The number, at the top right; today's is drawn on its disc.
+        if not date.equals(today) then
+          local style = number
+          if not inMonth then
+            style = other
+          end
+          MonthPage.number(date, style, left, top, wide)
+        end
+        local those = self.events.on(date)
+        if #those > 0 and self.moving[date.toString()] == nil then
+          MonthPage.settled(those, left, top, wide, tall, inMonth)
+        end
+      end
+    end
+    SystemLook.rule.apply()
+    for row = 1, weeks - 1 do
+      Graphics.rectangle("fill", x, y + MonthPage.snap((row as float) * tall), width, 1.0)
+    end
+  end
+
+  -- Today's number, on its disc, in the day at (`left`, `top`): `scale`
+  -- times its size.
+  static fn today(date: Date, left: float, top: float, wide: float, scale: float) -> nil
+    local style = TextStyle(Color(1.0, 1.0, 1.0), 13.0)
+    local across = style.measure(tostring(date.day)).width
+    SystemLook.accent.apply()
+    local r = Math.max(across, style.lineHeight()) / 2.0 + 3.0
+    Graphics.circle("fill", left + wide - 9.0 - across / 2.0, top + 6.0 + style.lineHeight() / 2.0, r * scale)
+    MonthPage.number(date, style, left, top, wide)
+  end
+
+  static local fn number(date: Date, style: TextStyle, left: float, top: float, wide: float) -> nil
+    local said = tostring(date.day)
+    style.draw(said, MonthPage.snap(left + wide - style.measure(said).width - 9.0), MonthPage.snap(top + 6.0))
+  end
+
+  -- How many of a day's events have a line of their own in a day `tall`
+  -- high, and what is said of the rest: "" where there are none, or no
+  -- room to say it.
+  static local fn fitting(those: table<CalendarEvent>, tall: float) -> (integer, string)
+    local room = Math.floor((tall - 30.0) / MonthPage.lineHeight())
+    if room <= 0 then
+      return 0, ""
+    end
+    if #those <= room then
+      return #those, ""
+    end
+    if room == 1 then
+      return 0, #those .. " events"
+    end
+    return room - 1, (#those - room + 1) .. " more"
+  end
+
+  -- A day's events: as many lines as fit, the last saying how many are
+  -- left over when not all do; a dot where there is no room for a line.
+  static fn settled(those: table<CalendarEvent>, left: float, top: float, wide: float, tall: float, inMonth: boolean) -> nil
+    MonthPage.changing(those, those, 1.0, left, top, wide, tall, inMonth)
+  end
+
+  -- The same, `t` (0 to 1) of the way from the events it had, `was`: those
+  -- kept move to their places, those added fade in and those gone out.
+  static fn changing(
+    was: table<CalendarEvent>,
+    those: table<CalendarEvent>,
+    t: float,
+    left: float,
+    top: float,
+    wide: float,
+    tall: float,
+    inMonth: boolean
+  ) -> nil
+    local high = MonthPage.lineHeight()
+    local seen, more = MonthPage.fitting(those, tall)
+    local had, moreHad = MonthPage.fitting(was, tall)
+    local shown = Graphics.getOpacity()
+    local first = top + MonthPage.under
+
+    local places: table<integer, integer> = {}
+    if was != those then
+      for i = 1, had do
+        places[was[i].id] = i
+      end
+    end
+    for i = 1, seen do
+      local at = (i - 1) as float
+      local before: integer? = places[those[i].id]
+      if before != nil then
+        local start = (before! - 1) as float
+        at = start + (at - start) * t
+        places[those[i].id] = 0
+      elseif was != those then
+        Graphics.setOpacity(shown * t)
+      end
+      MonthPage.eventLine(those[i], left + 4.0, first + at * high, wide - 8.0, high, inMonth)
+      Graphics.setOpacity(shown)
+    end
+    if was != those then
+      Graphics.setOpacity(shown * (1.0 - t))
+      for i = 1, had do
+        if places[was[i].id] != 0 then
+          MonthPage.eventLine(was[i], left + 4.0, first + ((i - 1) as float) * high, wide - 8.0, high, inMonth)
+        end
+      end
+      if more != moreHad or seen != had then
+        MonthPage.rest(moreHad, left, first + (had as float) * high, wide)
+        Graphics.setOpacity(shown * t)
+      else
+        Graphics.setOpacity(shown)
+      end
+    end
+    MonthPage.rest(more, left, first + (seen as float) * high, wide)
+    Graphics.setOpacity(shown)
+
+    -- No room for a line: a dot says there is something.
+    if tall - 30.0 < high and (#those > 0 or #was > 0) then
+      local strong = 1.0
+      if #was == 0 then
+        strong = t
+      elseif #those == 0 then
+        strong = 1.0 - t
+      end
+      Graphics.setOpacity(shown * strong)
+      SystemLook.accent.apply()
+      Graphics.circle("fill", left + 10.0, top + 14.0, 3.0)
+      Graphics.setOpacity(shown)
+    end
+  end
+
+  static local fn rest(said: string, left: float, y: float, wide: float) -> nil
+    if said != "" then
+      local dim = MonthPage.dim()
+      dim.draw(dim.truncated(said, wide - 14.0), left + 8.0, MonthPage.snap(y + 2.0))
+    end
+  end
+
+  -- One event in a day of the month: one that lasts all day as a bar
+  -- with its title in it, another as a dot, its time and its title.
+  static local fn eventLine(event: CalendarEvent, x: float, y: float, width: float, height: float, inMonth: boolean) -> nil
+    local line = MonthPage.line()
+    local dim = MonthPage.dim()
+    local ty = MonthPage.snap(y + (height - line.lineHeight()) / 2.0)
+    local style = line
+    if not inMonth then
+      style = dim
+    end
+    if event.allDay() then
+      Look.tint.apply()
+      Graphics.rectangle("fill", x, y + 1.0, width, height - 2.0, SystemLook.corner(4.0))
+      style.draw(style.truncated(event.title, width - 10.0), MonthPage.snap(x + 5.0), ty)
+      return
+    end
+    SystemLook.accent.apply()
+    Graphics.circle("fill", x + 7.0, y + height / 2.0, 3.0)
+    local tx = x + 14.0
+    -- The time is left out where there is not room for it and a word.
+    if width >= 96.0 then
+      dim.draw(event.time(), MonthPage.snap(tx), ty)
+      tx = tx + dim.measure(event.time()).width + 5.0
+    end
+    style.draw(style.truncated(event.title, x + width - tx - 2.0), MonthPage.snap(tx), ty)
+  end
+end

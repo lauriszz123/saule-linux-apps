@@ -4,6 +4,7 @@
 
 from uikit import *
 from model import Forecast, Place, Units
+from Reading import Reading
 from WeatherLook import WeatherLook
 
 export class Hero extends View
@@ -49,9 +50,9 @@ export class Hero extends View
       Table.insert(rows, Text("${Units.degrees(now.temperature)} | ${said}", style: WeatherLook.text(17.0, 500, WeatherLook.dim)))
       return Hero.column(rows)
     end
-    Table.insert(rows, Text(Units.degrees(now.temperature), style: WeatherLook.text(88.0, 200)))
-    Table.insert(rows, Text(said, style: WeatherLook.text(19.0, 500)))
-    Table.insert(rows, Text(highLow, style: WeatherLook.text(19.0, 500)))
+    Table.insert(rows, Reading(Units.degrees(now.temperature), WeatherLook.text(88.0, 200), rise: 10.0, along: 0.5))
+    Table.insert(rows, Reading(said, WeatherLook.text(19.0, 500), rise: 0.0, along: 0.5))
+    Table.insert(rows, Reading(highLow, WeatherLook.text(19.0, 500), rise: 0.0, along: 0.5))
     return Hero.column(rows)
       .accessibility(role: AccessRole.Group, label: "${name}, ${Units.degrees(now.temperature)}, ${said}, ${highLow}")
   end

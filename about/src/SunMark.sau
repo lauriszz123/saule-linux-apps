@@ -1,6 +1,7 @@
 -- Saule's sun, large, for the top of the window: a white disc with eight
 -- rays on a round tile of the system's warm orange, as the Mac shows its
--- picture of the computer. It fills the square it is given.
+-- picture of the computer. It fills the square it is given. As the window
+-- opens its rays come out of it, one after another round, once.
 
 import shine
 from uikit import *
@@ -14,6 +15,26 @@ export class SunMark extends View
     return constraints.biggest()
   end
 
+  fn ticks() -> boolean
+    return true
+  end
+
+  static local fn shining(bag: table) -> AnimationController
+    if bag.shining == nil then
+      local made = motionIn(bag, "shining", Durations.slow * 1.5, Easings.fade, 1.0)
+      if not MotionPrefs.reduced then
+        made.forward()
+      end
+    end
+    return motionIn(bag, "shining")
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if stepMotions(el, {SunMark.shining(el.data.scratch)}, dt) then
+      el.markNeedsPaint()
+    end
+  end
+
   fn paint(el: Element, x: float, y: float) -> nil
     local s = Math.min(el.size.width, el.size.height)
     local cx = x + el.size.width / 2.0
@@ -25,15 +46,21 @@ export class SunMark extends View
     Graphics.setColor(1.0, 1.0, 1.0)
     Graphics.circle("fill", cx, cy, s * 0.16)
     Graphics.setLineWidth(s * 0.05)
+    local shining = SunMark.shining(el.data.scratch).value
     for i = 0, 7 do
       local angle = Math.pi * (i as float) / 4.0
       local dx = Math.cos(angle)
       local dy = Math.sin(angle)
       local near = s * 0.25
-      local far = s * 0.36
+      -- Each half as long coming out as all of them, the last starting
+      -- as the first is there.
+      local out = Math.clamp(shining * 2.0 - (i as float) / 7.0, 0.0, 1.0)
+      local far = near + s * 0.11 * out
       local x1 = cx + dx * near
       local y1 = cy + dy * near
-      Graphics.line(x1, y1, cx + dx * far, cy + dy * far)
+      if out > 0.0 then
+        Graphics.line(x1, y1, cx + dx * far, cy + dy * far)
+      end
     end
   end
 end

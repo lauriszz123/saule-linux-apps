@@ -70,6 +70,19 @@ describe "The window" do
     expect(showing!.month.equals(start)).toBeTrue()
   end
 
+  -- It had no room left for the figures in the narrowest window.
+  test "the sheet shows the event's time in a narrow window" do
+    t!.close()
+    t = Tester(CalendarWindow(events!, showing!), width: 320, height: 580)
+    t!.press("ctrl+n")
+    t!.settle()
+    local earlier = t!.find("5 minutes earlier", AccessRole.Button).frame
+    local later = t!.find("5 minutes later", AccessRole.Button).frame
+    local hour = t!.find("An hour later", AccessRole.Button).frame
+    expect(later.x - (earlier.x + earlier.width) >= 58.0).toBeTrue()
+    expect(hour.x + hour.width <= 304.0).toBeTrue()
+  end
+
   test "adds an event, written in the sheet" do
     t!.press("ctrl+n")
     expect(t!.has("New Event", AccessRole.Heading)).toBeTrue()
@@ -136,6 +149,8 @@ describe "The window" do
 
   test "looks as it did" do
     t!.tap("Dentist", AccessRole.ListItem)
+    -- The pointer off it: a row is a little lighter under it.
+    t!.tapAt(760.0, 500.0)
     t!.snapshot("december")
   end
 end

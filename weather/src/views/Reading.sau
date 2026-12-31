@@ -1,0 +1,69 @@
+-- A reading (a temperature, a speed) as text, which rises into the place of
+-- the last when it is another: that lifts away as this comes. An `Appear`
+-- of one line, without the views one is made of, as a page has a dozen.
+
+from shine import Graphics
+from uikit import *
+
+export class Reading extends SingleChildView
+  said: string
+  style: TextStyle
+  rise: float
+  -- Where the one going stands along the box: 0 its left, 0.5 its middle.
+  along: float
+
+  fn init(said: string, style: TextStyle, rise: float = 6.0, along: float = 0.0, key: string? = nil)
+    self.super(Text(said, style: style), key)
+    self.said = said
+    self.style = style
+    self.rise = rise
+    self.along = along
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  static local fn run(bag: table) -> AnimationController
+    return motionIn(bag, "run", Durations.base, Easings.enter, 1.0)
+  end
+
+  -- Asked before it is drawn as well: the new one is never seen in place
+  -- before it has risen there.
+  local fn follow(bag: table) -> nil
+    local had = bag.said as string?
+    if had != nil and had != self.said then
+      bag.was = had
+      Reading.run(bag).forward()
+    end
+    bag.said = self.said
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag: table = el.data.scratch
+    self.follow(bag)
+    if stepMotions(el, {Reading.run(bag)}, dt) then
+      el.markNeedsPaint()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    el.takeNeedsPaint()
+    local bag: table = el.data.scratch
+    self.follow(bag)
+    local at = Reading.run(bag).value
+    local was = bag.was as string?
+    if at >= 1.0 or was == nil then
+      el.paintChildren(x, y)
+      return
+    end
+    local far = MotionPrefs.travel(self.rise)
+    local shown = Graphics.getOpacity()
+    Graphics.setOpacity(shown * (1.0 - at))
+    local left = x + (el.size.width - self.style.measure(was!).width) * self.along
+    self.style.draw(was!, left, y - far * at)
+    Graphics.setOpacity(shown * at)
+    el.paintChildren(x, y + far * (1.0 - at))
+    Graphics.setOpacity(shown)
+  end
+end

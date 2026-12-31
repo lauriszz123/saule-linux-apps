@@ -2,7 +2,31 @@ from shine import Clipboard
 from uikit import *
 from "wmapi" import FakeWm, SystemInfo, WmSettings
 from AboutView import AboutView
+from SunMark import SunMark
 from SystemWatch import SystemWatch
+
+-- The mark, shown once asked for.
+class Opening extends View
+  static shown: boolean = false
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if Opening.shown and el.data.scratch.shown != true then
+      el.data.scratch.shown = true
+      el.markNeedsBuild()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    if Opening.shown then
+      return SunMark()
+    end
+    return Spacer()
+  end
+end
 
 describe "The window" do
   local wm: FakeWm? = nil
@@ -75,6 +99,25 @@ describe "The window" do
     wm!.choose("Edit", "Copy")
     t!.settle()
     expect(Clipboard.get()).toContain("Kernel: 6.18.64-saule")
+  end
+
+  test "the sun's rays come out once, and then nothing is drawn" do
+    t!.close()
+    Opening.shown = false
+    t = Tester(Opening(), width: 100, height: 100)
+    -- Where the ray to the left ends: the fifth of the eight.
+    local ray = fn() -> integer
+      local r, g, b = Tester.rgb(t!.pixel(16.0, 50.0))
+      return b
+    end
+    Opening.shown = true
+    t!.pump(6)
+    expect(ray() < 150).toBeTrue()
+    t!.settle()
+    expect(ray() > 200).toBeTrue()
+    local frames = Repaint.frame
+    t!.pump(60)
+    expect(Repaint.frame).toBe(frames)
   end
 
   test "looks as it did" do

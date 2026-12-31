@@ -15,52 +15,10 @@ from ClockLook import ClockLook
 from ClockFace import ClockFace
 from Stopwatch import Stopwatch
 from Countdown import Countdown
+from Figures import Figures
+from Pill import Pill
+from TimerPane import TimerPane
 from ClockMenus import ClockMenus
-
--- A round-ended button with a word on it.
-export class Pill extends View
-  label: string
-  fill: Color
-  onPressed: Action
-  enabled: boolean
-
-  fn init(
-    label: string,
-    fill: Color,
-    onPressed: Action,
-    enabled: boolean = true,
-    key: string? = nil
-  )
-    self.super(key ?? label)
-    self.label = label
-    self.fill = fill
-    self.onPressed = onPressed
-    self.enabled = enabled
-  end
-
-  fn semantics(el: Element) -> Semantics?
-    return Semantics(role: AccessRole.Button, label: self.label, disabled: not self.enabled)
-  end
-
-  fn body(context: BuildContext) -> View
-    local ink = SystemLook.text
-    local fill = self.fill
-    if not self.enabled then
-      ink = Color(1.0, 1.0, 1.0, 0.3)
-      fill = SystemLook.button
-    end
-    local label = Text(self.label).role(TextRole.Body).foregroundStyle(ink)
-    local grown = Sizes.grown()
-    local face = label.centered().frame(width: 104.0 * grown, height: 36.0 * grown).background(
-      fill,
-      SystemLook.corner(18.0)
-    )
-    if not self.enabled then
-      return face
-    end
-    return GestureArea(child: face, onTap: self.onPressed)
-  end
-end
 
 export class ClockWindow extends View
   -- What the window shows and counts, kept for as long as the app runs.
@@ -104,28 +62,13 @@ export class ClockWindow extends View
       el.markNeedsBuild()
     end
 
-    -- What moves is drawn again as it moves: a running stopwatch every
-    -- frame, the clock when its second changes, and a running timer when
-    -- the time it shows does, which is not when the clock's second does.
-    local tab = ClockWindow.tab
-    if tab == "stopwatch" and ClockWindow.stopwatch.running then
+    -- What moves draws itself as it moves (`Figures`, `ClockFace`,
+    -- `TimerDial`); the window is built again for a new day alone.
+    local today = Os.date("%d")
+    if today != ((bag.today as string?) ?? today) then
       el.markNeedsBuild()
-      return
     end
-    local second = Os.date("%S")
-    if second != (bag.second as string?) then
-      bag.second = second
-      if tab == "clock" then
-        el.markNeedsBuild()
-      end
-    end
-    if ClockWindow.countdown.running then
-      local left = Countdown.said(ClockWindow.countdown.remaining(now))
-      if left != (bag.left as string?) then
-        bag.left = left
-        el.markNeedsBuild()
-      end
-    end
+    bag.today = today
   end
 
   fn body(context: BuildContext) -> View
@@ -153,7 +96,7 @@ export class ClockWindow extends View
     if ClockWindow.tab == "stopwatch" then
       content = ClockWindow.stopwatchPane(refresh)
     elseif ClockWindow.tab == "timer" then
-      content = ClockWindow.timerPane(refresh)
+      content = TimerPane.of(ClockWindow.countdown, refresh)
     end
 
     -- Each view arrives as it is chosen, rather than replacing the last.
@@ -174,20 +117,23 @@ export class ClockWindow extends View
 
   -- The time now: on a face, in figures, and the day.
   static fn clock() -> View
-    local hours = (Os.date("%H") as integer?) ?? 0
-    local minutes = (Os.date("%M") as integer?) ?? 0
-    local seconds = (Os.date("%S") as integer?) ?? 0
     -- The figures the clock's own size, as a phone's clock keeps them
-    -- whatever the text chosen; all as wide as each other, so that they
-    -- do not shift as they change.
-    local time = TabularFigures(Text(Os.date("%H:%M:%S")).font(34.0 / Sizes.grown()).foregroundStyle(
-      SystemLook.text
-    ))
+    -- whatever the text chosen.
+    local time = Figures(
+      fn() -> string
+        return Os.date("%H:%M:%S")
+      end,
+      TextStyle(SystemLook.text, 34.0 / Sizes.grown()),
+      turns: 1,
+      within: fn() -> float
+        return ((1000 - Os.timeMillis() % 1000) as float) / 1000.0
+      end
+    )
     local today = Date.today()
     local said = ClockLook.weekdays[today.weekday() + 1] .. ", " .. today.describe()
     local day = Text(said).role(TextRole.Body).foregroundStyle(SystemLook.dimText)
     return VStack(alignment: StackAlignment.Center, spacing: 6.0) do
-      ClockFace(hours, minutes, seconds).padding(18.0).accessibilityHidden().expanded()
+      ClockFace().padding(18.0).accessibilityHidden().expanded()
       show(time)
       show(day)
       Spacer().frame(height: 18.0)
@@ -196,29 +142,31 @@ export class ClockWindow extends View
 
   static fn stopwatchPane(refresh: Action) -> View
     local stopwatch = ClockWindow.stopwatch
-    local now = Timer.getTime()
-    local elapsed = stopwatch.elapsed(now)
-    local time = TabularFigures(Text(Stopwatch.said(elapsed)).font(46.0 / Sizes.grown()).foregroundStyle(
-      SystemLook.text
-    ))
+    local time = Figures(
+      fn() -> string
+        return Stopwatch.said(stopwatch.elapsed(Timer.getTime()))
+      end,
+      TextStyle(SystemLook.text, 46.0 / Sizes.grown())
+    )
 
+    -- The same two buttons whatever they do now.
     local second = Pill("Reset", SystemLook.button, fn()
       stopwatch.reset()
       refresh()
-    end, enabled: elapsed > 0.0)
+    end, enabled: stopwatch.elapsed(Timer.getTime()) > 0.0, key: "second")
     local first = Pill("Start", ClockLook.go, fn()
       stopwatch.start(Timer.getTime())
       refresh()
-    end)
+    end, key: "first")
     if stopwatch.running then
       second = Pill("Lap", SystemLook.button, fn()
         stopwatch.lap(Timer.getTime())
         refresh()
-      end)
+      end, key: "second")
       first = Pill("Stop", ClockLook.stop, fn()
         stopwatch.stop(Timer.getTime())
         refresh()
-      end)
+      end, key: "first")
     end
     local buttons = HStack(
       alignment: StackAlignment.Center,
@@ -229,29 +177,14 @@ export class ClockWindow extends View
       show(first)
     end
 
-    -- The laps, the latest first.
+    -- The laps, the latest first: one taken comes in at the top as the
+    -- others move down for it.
     local rows: table<View> = {}
     for i = #stopwatch.laps, 1, -1 do
-      local name = Text("Lap " .. i).role(TextRole.Body).foregroundStyle(
-        SystemLook.dimText
-      ).accessibilityHidden()
-      local lapped = Stopwatch.said(stopwatch.lapTime(i))
-      local took = Text(lapped).role(TextRole.Body)
-      local fill: Color? = nil
-      if i % 2 == 0 then
-        fill = SystemLook.stripe
-      end
-      Table.insert(rows, TabularFigures(HStack(alignment: StackAlignment.Center) do
-        show(name)
-        Spacer()
-        took.foregroundStyle(SystemLook.text).accessibilityHidden()
-      end.padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 5.0)).background(
-        fill,
-        SystemLook.corner(5.0)
-      )).accessibility(role: AccessRole.ListItem, label: "Lap " .. i, value: lapped))
+      Table.insert(rows, LapRow(i, Stopwatch.said(stopwatch.lapTime(i))))
     end
     local laps = ScrollView(
-      child: VStack(alignment: StackAlignment.Fill, children: rows).accessibility(role: AccessRole.List, label: "Laps").padding(
+      child: MovingRows(children: rows).accessibility(role: AccessRole.List, label: "Laps").padding(
         insets: EdgeInsets.symmetric(horizontal: 20.0)
       )
     )
@@ -261,128 +194,6 @@ export class ClockWindow extends View
       time.centered()
       buttons.centered()
       laps.expanded()
-    end
-  end
-
-  static fn timerPane(refresh: Action) -> View
-    local countdown = ClockWindow.countdown
-    local now = Timer.getTime()
-    local left = countdown.remaining(now)
-    local ink = SystemLook.text
-    if countdown.finished then
-      ink = ClockLook.accent
-    end
-    local time = TabularFigures(Text(Countdown.said(left)).font(46.0 / Sizes.grown()).foregroundStyle(ink))
-
-    -- Set, while it has not been started: lengths to choose from, and
-    -- a minute more or less.
-    local setting: View = Spacer().frame(height: 30.0)
-    if not countdown.begun() then
-      local lengths: table<integer> = {1, 5, 10, 15, 30, 60}
-      local choices: table<View> = {}
-      for minutes in lengths do
-        local said = minutes .. " min"
-        if minutes == 60 then
-          said = "1 hr"
-        end
-        local on = countdown.length == minutes * 60
-        local fill = SystemLook.button
-        if on then
-          fill = SystemLook.buttonOn
-        end
-        local label = Text(said).role(TextRole.Callout).foregroundStyle(SystemLook.text)
-        local inset = EdgeInsets.symmetric(horizontal: 7.0, vertical: 5.0)
-        local spoken = minutes .. " minutes"
-        if minutes == 1 then
-          spoken = "1 minute"
-        elseif minutes == 60 then
-          spoken = "1 hour"
-        end
-        Table.insert(
-          choices,
-          GestureArea(
-            child: Align(alignment: Alignment.center(), child: label, fit: true).padding(insets: inset).frame(minHeight: Touch.pick(0.0, 36.0)).background(fill, SystemLook.corner(6.0)),
-            onTap: fn()
-              countdown.set(minutes * 60)
-              refresh()
-            end,
-            key: said
-          ).accessibility(role: AccessRole.Radio, label: spoken, checked: on)
-        )
-      end
-      local step = fn(by: integer) -> View
-        local sign = "+ 1 min"
-        local spoken = "A minute more"
-        if by < 0 then
-          sign = "− 1 min"
-          spoken = "A minute less"
-        end
-        local label = Text(sign).role(TextRole.Callout).foregroundStyle(SystemLook.text)
-        local inset = EdgeInsets.symmetric(horizontal: 9.0, vertical: 5.0)
-        return GestureArea(
-          child: Align(alignment: Alignment.center(), child: label, fit: true).padding(insets: inset).frame(minHeight: Touch.pick(0.0, 36.0)).background(SystemLook.button, SystemLook.corner(6.0)),
-          onTap: fn()
-            countdown.set(Math.max(countdown.length + by, 60))
-            refresh()
-          end,
-          key: sign
-        ).accessibility(role: AccessRole.Button, label: spoken)
-      end
-      setting = VStack(
-        alignment: StackAlignment.Center,
-        sizing: StackSize.Fit,
-        spacing: 10.0
-      ) do
-        FlowStack(children: choices, spacing: 5.0, runSpacing: 6.0).accessibility(role: AccessRole.RadioGroup, label: "Length")
-        HStack(
-          alignment: StackAlignment.Center,
-          sizing: StackSize.Fit,
-          spacing: 6.0
-        ) do
-          show(step(-60))
-          show(step(60))
-        end
-      end
-    elseif countdown.finished then
-      setting = Text("The timer has finished.").role(TextRole.Body).foregroundStyle(
-        SystemLook.dimText
-      )
-    end
-
-    local second = Pill("Reset", SystemLook.button, fn()
-      countdown.reset()
-      refresh()
-    end, enabled: countdown.begun())
-    local first = Pill("Start", ClockLook.go, fn()
-      countdown.start(Timer.getTime())
-      refresh()
-    end, enabled: left > 0.0)
-    if countdown.running then
-      first = Pill("Pause", ClockLook.stop, fn()
-        countdown.pause(Timer.getTime())
-        refresh()
-      end)
-    elseif countdown.begun() and not countdown.finished then
-      first = Pill("Resume", ClockLook.go, fn()
-        countdown.start(Timer.getTime())
-        refresh()
-      end)
-    end
-    local buttons = HStack(
-      alignment: StackAlignment.Center,
-      sizing: StackSize.Fit,
-      spacing: 16.0
-    ) do
-      show(second)
-      show(first)
-    end
-
-    return VStack(alignment: StackAlignment.Center, spacing: 16.0) do
-      Spacer()
-      show(time)
-      show(setting)
-      show(buttons)
-      Spacer()
     end
   end
 
@@ -435,5 +246,40 @@ export class ClockWindow extends View
       return true
     end
     return false
+  end
+end
+
+-- One lap: which it was, and how long it took.
+class LapRow extends View
+  number: integer
+  took: string
+
+  fn init(number: integer, took: string)
+    self.super("lap " .. number)
+    self.number = number
+    self.took = took
+  end
+
+  fn semantics(el: Element) -> Semantics?
+    return Semantics(role: AccessRole.ListItem, label: "Lap " .. self.number, value: self.took)
+  end
+
+  fn body(context: BuildContext) -> View
+    local name = Text("Lap " .. self.number).role(TextRole.Body).foregroundStyle(
+      SystemLook.dimText
+    ).accessibilityHidden()
+    local took = Text(self.took).role(TextRole.Body)
+    local fill: Color? = nil
+    if self.number % 2 == 0 then
+      fill = SystemLook.stripe
+    end
+    return TabularFigures(HStack(alignment: StackAlignment.Center) do
+      show(name)
+      Spacer()
+      took.foregroundStyle(SystemLook.text).accessibilityHidden()
+    end.padding(insets: EdgeInsets.symmetric(horizontal: 12.0, vertical: 5.0)).background(
+      fill,
+      SystemLook.corner(5.0)
+    ))
   end
 end

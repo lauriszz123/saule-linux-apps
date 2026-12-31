@@ -70,25 +70,34 @@ export class WeatherWindow extends View
       revision.set(revision.int(0) + 1)
     end
     WeatherMenus.give(weather)
-    local wide = (context.data().scratch.wide as boolean?) ?? (Display.width() >= WeatherWindow.wideFrom)
-    local side = (context.data().scratch.side as boolean?) ?? (Display.width() >= WeatherWindow.sideFrom)
+    local bag: table = context.data().scratch
+    local wide = (bag.wide as boolean?) ?? (Display.width() >= WeatherWindow.wideFrom)
+    local side = (bag.side as boolean?) ?? (Display.width() >= WeatherWindow.sideFrom)
     local listing = context.state("listing", false)
 
-    local layout: View = HStack(alignment: StackAlignment.Fill) do
-      PlaceList(weather, changed).frame(width: PlaceList.width)
-      self.page(wide).expanded()
-    end
-    if not side and listing.flag(false) then
-      layout = PlaceList(weather, changed, chosen: fn()
+    local layout: View = Spacer()
+    if side then
+      layout = HStack(alignment: StackAlignment.Fill) do
+        PlaceList(weather, changed).frame(width: PlaceList.width)
+        self.page(wide, bag).expanded()
+      end
+    else
+      -- The list is under the forecast, which is pushed in over it.
+      local list = PlaceList(weather, changed, chosen: fn()
         listing.set(false)
       end, wide: Display.width(), key: "places page")
-    elseif not side then
-      layout = ZStack(children: {
-        self.page(false),
-        Positioned(left: 12.0, top: TitleStrip.clearance() + 10.0, child: WeatherWindow.placesButton(fn()
-          listing.set(true)
-        end)),
-      })
+      local over: View? = nil
+      if not listing.flag(false) then
+        over = ZStack(children: {
+          self.page(false, bag),
+          Positioned(left: 12.0, top: TitleStrip.clearance() + 10.0, child: WeatherWindow.placesButton(fn()
+            listing.set(true)
+          end)),
+        })
+      end
+      layout = NavigationStack(root: list, top: over, page: "forecast", onBack: fn()
+        listing.set(true)
+      end, key: "stack")
     end
     return KeyboardListener(child: layout, onKeyDown: fn(e: KeyEvent) -> boolean
       local taken = WeatherWindow.key(weather, e)
@@ -99,23 +108,34 @@ export class WeatherWindow extends View
     end)
   end
 
-  -- The place chosen, over its sky.
-  local fn page(wide: boolean) -> View
+  -- The place chosen, over its sky: another place, or its forecast once it
+  -- has come, rises into the place of what was there, as the sky behind
+  -- turns into its own.
+  local fn page(wide: boolean, bag: table) -> View
     local weather = self.weather
     local place = weather.current()
     if place == nil then
-      return WeatherWindow.empty(weather)
+      return SkyView(WeatherLook.sky(Sky.PartlyCloudy, false), Appear(WeatherWindow.empty(weather), id: "none " .. weather.problem))
     end
     local forecast = weather.forecastOf(place!)
     if forecast == nil then
-      local rows: table<View> = {Hero(place!, nil)}
+      local problem: View? = nil
       if weather.problem != "" and not weather.waitingFor(place!) then
-        Table.insert(rows, Text(weather.problem, style: WeatherLook.text(13.0, 500, WeatherLook.dim), align: TextAlign.Center))
+        problem = Text(weather.problem, style: WeatherLook.text(13.0, 500, WeatherLook.dim), align: TextAlign.Center)
       end
-      return WeatherWindow.over(WeatherLook.sky(Sky.PartlyCloudy, false), VStack(alignment: StackAlignment.Fill, children: rows))
+      local rows: table<View> = {Hero(place!, nil), Presence(problem, fade: true, grows: true, key: "problem")}
+      -- Under the sky that was there, until its own is known.
+      return WeatherWindow.over(
+        (bag.sky as SkyColours?) ?? WeatherLook.sky(Sky.PartlyCloudy, false),
+        VStack(alignment: StackAlignment.Fill, children: rows),
+        "waiting " .. place!.key()
+      )
     end
 
     local now = forecast!.now
+    -- What is built again only when it would be another: not as a town is
+    -- typed in the list beside it.
+    local stamp = "${weather.arrived} ${wide} ${forecast!.localTime()}"
     local sections: table<View> = {Hero(place!, forecast!), HourlyCard(forecast!)}
     if wide then
       Table.insert(sections, HStack(alignment: StackAlignment.Leading, spacing: 10.0) do
@@ -127,16 +147,18 @@ export class WeatherWindow extends View
       Table.insert(sections, Tiles(forecast!, columns: 2))
     end
     local column = VStack(alignment: StackAlignment.Fill, spacing: 10.0, children: sections)
-    return WeatherWindow.over(WeatherLook.sky(now.sky, now.night), column, key: place!.key())
+    local colours = WeatherLook.sky(now.sky, now.night)
+    bag.sky = colours
+    return WeatherWindow.over(colours, Memo(stamp, column), place!.key())
   end
 
-  -- `content` scrolling over a sky of `colours`, from under the window's
-  -- strip, the strip moving the window where nothing is on it.
-  static fn over(colours: SkyColours, content: View, key: string? = nil) -> View
+  -- `content`, known as `id`, scrolling over a sky of `colours`, from under
+  -- the window's strip, the strip moving the window where nothing is on it.
+  static fn over(colours: SkyColours, content: View, id: string) -> View
     local clearance = TitleStrip.clearance()
     local inset = EdgeInsets.only(left: 20.0, right: 20.0, top: clearance, bottom: 20.0)
-    local scroll = ScrollView(child: content.padding(insets: inset), key: key)
-    local layers: table<View> = {scroll}
+    local scroll = ScrollView(child: content.padding(insets: inset), key: id)
+    local layers: table<View> = {Appear(scroll, id: id)}
     if clearance > 0.0 then
       Table.insert(layers, Positioned(left: 0.0, top: 0.0, right: 0.0, height: clearance, child: StripGrip()))
     end
@@ -158,11 +180,10 @@ export class WeatherWindow extends View
     if weather.problem != "" then
       said = weather.problem
     end
-    local note = VStack(alignment: StackAlignment.Center, spacing: 6.0) do
+    return VStack(alignment: StackAlignment.Center, spacing: 6.0) do
       Text("No Location", style: WeatherLook.text(22.0, 600))
       Text(said, style: WeatherLook.text(13.0, 500, WeatherLook.dim))
     end.centered()
-    return SkyView(WeatherLook.sky(Sky.PartlyCloudy, false), note)
   end
 
   -- A key from the menus (`WeatherMenus`). True when it was the

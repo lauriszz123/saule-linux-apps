@@ -57,6 +57,11 @@ export class Showing
   -- The event chosen in the day's list, if one is.
   event: CalendarEvent?
   draft: Draft?
+  -- Whether the month shown was last changed sideways, as the bar's arrows
+  -- point, or up and down, as the weeks go: the way it is seen to move.
+  sideways: boolean = false
+  -- How often Today was asked for: its mark answers.
+  asked: integer = 0
   -- How large the month was last drawn, for finding the day under a
   -- click.
   width: float
@@ -79,17 +84,26 @@ export class Showing
   -- where the person chose it: uikit's `Locale`) on or before the first
   -- of the month.
   fn first() -> Date
-    return self.month.addDays(-Locale.intoWeek(self.month))
+    return Showing.firstOf(self.month)
+  end
+
+  static fn firstOf(month: Date) -> Date
+    return month.addDays(-Locale.intoWeek(month))
   end
 
   -- How many weeks the month takes: four to six.
   fn weeks() -> integer
-    local into = Locale.intoWeek(self.month)
-    return (into + self.month.daysInMonth() + 6) / 7
+    return Showing.weeksOf(self.month)
   end
 
-  -- Choose `date`, and show its month.
-  fn choose(date: Date) -> nil
+  static fn weeksOf(month: Date) -> integer
+    return (Locale.intoWeek(month) + month.daysInMonth() + 6) / 7
+  end
+
+  -- Choose `date`, and show its month: gone to `sideways`, or as a week
+  -- further on is, down.
+  fn choose(date: Date, sideways: boolean = false) -> nil
+    self.sideways = sideways
     self.day = date
     self.month = date.startOfMonth()
     self.event = nil
@@ -97,12 +111,13 @@ export class Showing
 
   -- The month after (1) or before (-1); the day chosen goes with it,
   -- to the same day of that month or its last.
-  fn turn(by: integer) -> nil
-    self.choose(self.day.addMonths(by))
+  fn turn(by: integer, sideways: boolean = false) -> nil
+    self.choose(self.day.addMonths(by), sideways)
   end
 
   fn today() -> nil
-    self.choose(Date.today())
+    self.asked += 1
+    self.choose(Date.today(), true)
   end
 
   -- The day under a point of the month as last drawn, or nil over the

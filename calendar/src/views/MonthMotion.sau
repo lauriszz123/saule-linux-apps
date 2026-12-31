@@ -1,0 +1,262 @@
+-- Where the months are as they turn: a strip of them, a page each, of which
+-- `at` is in the window, counted in months. Asked for the next, it is thrown
+-- there on a spring from wherever it is, so that months asked for quickly
+-- run past; a finger holds it, and lets go of it at the speed it had.
+
+from shine import Timer
+from uikit import *
+from model import Showing
+
+export class MonthMotion
+  at: Spring
+  -- Along the strip the months stand beside each other, or under.
+  sideways: boolean = false
+
+  -- Far from where it was (Today, from another year), it goes one page all
+  -- the same: the month left, drawn as if it stood beside the new one.
+  local left: Date? = nil
+  local leftAt: integer = 0
+
+  -- A press on the month: where it landed, whether it has moved off as a
+  -- swipe, where the strip was then, and the finger's speed, in months a
+  -- second. A press that did not move is a tap.
+  pressed: boolean = false
+  swiping: boolean = false
+  startX: float = 0.0
+  startY: float = 0.0
+  downAt: float = 0.0
+  local begun: float = 0.0
+  local lastAt: float = 0.0
+  local speed: float = 0.0
+
+  -- The wheel, or two fingers on a touchpad: turned a month for each
+  -- notch, once; the rest of the same turn, until it has been still for
+  -- `rest`, is let go. A trackpad's one swipe is one month, a wheel's
+  -- notches each one.
+  local wheel: float = 0.0
+  local wheelAt: float = -10.0
+  local turnedAt: float = -10.0
+  static const rest: float = 0.25
+
+  -- How far a finger moves before it is a swipe, and how far (of a page),
+  -- or how fast (points a second), it is let go of to turn the month.
+  static const slop: float = 10.0
+  static const enough: float = 0.18
+  static const flick: float = 500.0
+
+  fn init(month: Date)
+    self.at = Spring(MonthMotion.index(month) as float, 0.38)
+  end
+
+  -- The one kept in `bag`, a view's own.
+  static fn of(bag: table, showing: Showing) -> MonthMotion
+    local had = bag.motion as MonthMotion?
+    if had != nil then
+      return had!
+    end
+    local made = MonthMotion(showing.month)
+    bag.motion = made
+    return made
+  end
+
+  static fn index(month: Date) -> integer
+    return month.year * 12 + month.month - 1
+  end
+
+  -- The month of the page `slot` along the strip.
+  fn month(slot: integer) -> Date
+    if self.left != nil and slot == self.leftAt then
+      return self.left!
+    end
+    return Date(slot / 12, slot % 12 + 1, 1)
+  end
+
+  fn goal() -> integer
+    return Math.round(self.at.target)
+  end
+
+  -- Which way a page further on is: to the left where the language is
+  -- written right to left.
+  fn way() -> float
+    if self.sideways and Locale.rightToLeft() then
+      return -1.0
+    end
+    return 1.0
+  end
+
+  -- `month` is the one shown now: gone to, if it was another.
+  fn follow(month: Date, sideways: boolean) -> nil
+    local goal = MonthMotion.index(month)
+    if goal == self.goal() then
+      return
+    end
+    -- Still on its way, it keeps to the way it goes.
+    if self.at.resting() then
+      self.sideways = sideways
+      self.at.begin()
+    end
+    if Math.abs((goal as float) - self.at.at) > 2.0 then
+      local by = 1
+      if (goal as float) < self.at.at then
+        by = -1
+      end
+      self.left = self.month(Math.round(self.at.at))
+      self.leftAt = goal - by
+      self.at.at = self.leftAt as float
+      self.at.speed = 0.0
+    end
+    self.at.target = goal as float
+    if MotionPrefs.reduced then
+      self.at.snap(goal as float)
+    end
+  end
+
+  -- A frame on; whether it moved.
+  fn step(dt: float) -> boolean
+    if self.swiping then
+      return false
+    end
+    local moved = self.at.step(dt, 0.0008)
+    if self.at.resting() then
+      self.left = nil
+    end
+    return moved
+  end
+
+  fn moving() -> boolean
+    return self.swiping or not self.at.resting()
+  end
+
+  -- The pages in sight, and the one it goes to, which is drawn before it
+  -- is seen.
+  fn slots() -> table<integer>
+    local low = Math.min(Math.floor(self.at.at), self.goal())
+    local high = Math.max(Math.ceil(self.at.at), self.goal())
+    local found: table<integer> = {}
+    for slot = low, high do
+      if Math.abs((slot as float) - self.at.at) < 1.0 or slot == self.goal() then
+        Table.insert(found, slot)
+      end
+    end
+    return found
+  end
+
+  -- ------------------------------------------------------------------------
+  -- The finger, and the wheel
+  -- ------------------------------------------------------------------------
+
+  fn down(x: float, y: float) -> nil
+    self.pressed = true
+    self.swiping = false
+    self.startX = x
+    self.startY = y
+    self.downAt = Timer.getTime()
+  end
+
+  -- The pointer is at (`x`, `y`) in a month `size` large. Whether the
+  -- months moved with it.
+  fn move(x: float, y: float, size: Size) -> boolean
+    local ax = x - self.startX
+    local ay = y - self.startY
+    if not self.swiping then
+      if Math.max(Math.abs(ax), Math.abs(ay)) <= MonthMotion.slop then
+        return false
+      end
+      if self.at.resting() then
+        self.sideways = Math.abs(ax) > Math.abs(ay)
+      end
+      self.swiping = true
+      self.begun = self.at.at
+      self.speed = 0.0
+      self.lastAt = Timer.getTime()
+    end
+    local now = Timer.getTime()
+    local goal = self.goal() as float
+    local to = Math.clamp(self.begun - self.way() * self.along(ax, ay) / self.page(size), goal - 1.0, goal + 1.0)
+    if now > self.lastAt then
+      self.speed = self.speed * 0.4 + (to - self.at.at) / (now - self.lastAt) * 0.6
+      self.lastAt = now
+    end
+    self.at.at = to
+    return true
+  end
+
+  -- Let go of: how many months on it goes, 1, -1 or 0 (it springs back).
+  fn up(size: Size) -> integer
+    self.pressed = false
+    if not self.swiping then
+      return 0
+    end
+    self.swiping = false
+    if Timer.getTime() - self.lastAt > 0.1 then
+      self.speed = 0.0
+    end
+    self.at.speed = self.speed
+    self.at.begin()
+    local gone = self.at.at - (self.goal() as float)
+    local flick = MonthMotion.flick / self.page(size)
+    if gone > MonthMotion.enough or (self.speed > flick and gone > 0.0) then
+      return 1
+    elseif gone < -MonthMotion.enough or (self.speed < -flick and gone < 0.0) then
+      return -1
+    end
+    if MotionPrefs.reduced then
+      self.at.snap(self.at.target)
+    end
+    return 0
+  end
+
+  -- Turned by the wheel, or on a touchpad, `x` and `y`: how many months on,
+  -- and whether that is sideways.
+  fn scrolled(x: float, y: float) -> (integer, boolean)
+    local now = Timer.getTime()
+    local sideways = y == 0.0
+    local d = y
+    if sideways then
+      d = x * MonthMotion.turning()
+    end
+    if now - self.wheelAt > MonthMotion.rest then
+      self.wheel = 0.0
+    end
+    self.wheelAt = now
+    -- One month a turn of the wheel or a swipe of the touchpad: what
+    -- comes after, before it rests, is the same turn.
+    if now - self.turnedAt < MonthMotion.rest then
+      self.turnedAt = now
+      return 0, sideways
+    end
+    self.wheel += d
+    if Math.abs(self.wheel) < 0.5 then
+      return 0, sideways
+    end
+    local by = 1
+    if self.wheel > 0.0 then
+      by = -1
+    end
+    self.wheel = 0.0
+    self.turnedAt = now
+    return by, sideways
+  end
+
+  static local fn turning() -> float
+    if Locale.rightToLeft() then
+      return -1.0
+    end
+    return 1.0
+  end
+
+  -- How far apart two pages are, and how far along (`x`, `y`) goes.
+  fn page(size: Size) -> float
+    if self.sideways then
+      return Math.max(size.width, 1.0)
+    end
+    return Math.max(size.height - Showing.head, 1.0)
+  end
+
+  local fn along(x: float, y: float) -> float
+    if self.sideways then
+      return x
+    end
+    return y
+  end
+end

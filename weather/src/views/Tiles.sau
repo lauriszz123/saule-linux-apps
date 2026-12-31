@@ -5,6 +5,8 @@ from shine import Graphics
 from uikit import *
 from model import Day, Forecast, Units
 from Card import Card
+from Drawn import Drawn
+from Reading import Reading
 from WeatherLook import WeatherLook
 
 export class Tiles extends View
@@ -37,7 +39,7 @@ export class Tiles extends View
   -- A tile: its caption, a large reading, what is drawn under it, and a
   -- word on it at the foot.
   local fn tile(caption: string, reading: string, words: string, drawn: View? = nil) -> View
-    local rows: table<View> = {Text(reading, style: WeatherLook.text(28.0, 500))}
+    local rows: table<View> = {Reading(reading, WeatherLook.text(28.0, 500))}
     if drawn != nil then
       Table.insert(rows, drawn!)
     end
@@ -119,9 +121,11 @@ export class Tiles extends View
   local fn wind() -> View
     local now = self.forecast.now
     local source = now.windFrom
-    local compass = Canvas(painter: fn(x: float, y: float, width: float, height: float)
-      Tiles.compass(source, x, y, width, height)
-    end, height: 64.0)
+    -- The wind turned, the arrow swings to where it blows now, the shorter
+    -- way round.
+    local compass = Drawn({source}, fn(at: table<float>, x: float, y: float, width: float, height: float)
+      Tiles.compass(at[1], x, y, width, height)
+    end, height: 64.0, round: 360.0)
     local words = "From the ${Units.compass(now.windFrom)}, gusts ${Units.speed(now.gusts)}."
     return self.tile("Wind", Units.speed(now.wind), words, compass)
   end
@@ -148,8 +152,8 @@ export class Tiles extends View
         reading = Forecast.clock(tomorrow!.sunrise)
       end
     end
-    local curve = Canvas(painter: fn(x: float, y: float, width: float, height: float)
-      Tiles.daylight(rise, set, now, x, y, width, height)
+    local curve = Drawn({now as float}, fn(at: table<float>, x: float, y: float, width: float, height: float)
+      Tiles.daylight(rise, set, at[1], x, y, width, height)
     end, height: 40.0)
     return self.tile(caption, reading, words, curve)
   end
@@ -192,13 +196,13 @@ export class Tiles extends View
 
   -- A bar coloured along `stops`, a dot at `fraction` of the way along.
   static fn scale(fraction: float, stops: table<float>) -> View
-    return Canvas(painter: fn(x: float, y: float, width: float, height: float)
+    return Drawn({Math.clamp(fraction, 0.0, 1.0)}, fn(along: table<float>, x: float, y: float, width: float, height: float)
       local middle = y + height / 2.0
       Graphics.setColor(1.0, 1.0, 1.0, 1.0)
       Graphics.setLinearGradient(x, middle, x + width, middle, stops)
       Graphics.rectangle("fill", x, middle - 2.5, width, 5.0, 2.5, 2.5)
       Graphics.clearGradient()
-      local at = x + Math.clamp(fraction, 0.0, 1.0) * width
+      local at = x + along[1] * width
       Graphics.setColor(0.0, 0.0, 0.0, 0.35)
       Graphics.circle("fill", at, middle, 5.0)
       Graphics.setColor(1.0, 1.0, 1.0, 1.0)
@@ -244,7 +248,7 @@ export class Tiles extends View
 
   -- The sun's path over the day: a wave that is above the horizon
   -- between sunrise and sunset, the sun on it now.
-  static fn daylight(rise: integer, set: integer, now: integer, x: float, y: float, width: float, height: float) -> nil
+  static fn daylight(rise: integer, set: integer, now: float, x: float, y: float, width: float, height: float) -> nil
     local horizon = y + height * 0.62
     local lift = height * 0.55
     local noon = ((rise + set) as float) / 2.0
@@ -265,8 +269,8 @@ export class Tiles extends View
     Graphics.setLineWidth(1.5)
     Graphics.polyline(points)
     Graphics.setLineWidth(1.0)
-    local sx = x + width * (now as float) / 1440.0
-    local sy = horizon - (wave(now as float) - rest) * lift / (1.0 - rest + 0.0001)
+    local sx = x + width * now / 1440.0
+    local sy = horizon - (wave(now) - rest) * lift / (1.0 - rest + 0.0001)
     Graphics.setColor(1.0, 1.0, 1.0, 1.0)
     Graphics.circle("fill", sx, sy, 4.0)
   end

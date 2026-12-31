@@ -227,14 +227,19 @@ export class AboutView extends View
   -- the middle on, dim, on two lines at most.
   static fn fact(label: string, value: string) -> View
     local name = Text(label).role(TextRole.Subheadline).foregroundStyle(SystemLook.text)
-    local said = Text(AboutView.dash(value)).role(TextRole.Subheadline).lineLimit(2)
+    local shown = AboutView.dash(value)
+    local said: View = Text(shown).role(TextRole.Subheadline).lineLimit(2).foregroundStyle(SystemLook.dimText)
+    -- What becomes another while the window is open fades into it.
+    if label == "Storage" or label == "Display" then
+      said = Appear(said, id: shown, rise: 0.0)
+    end
     -- Against the middle: on the right of its column, or on the left
     -- where the language is written right to left.
     local right = name.multilineTextAlignment(TextAlign.Trailing)
     -- Read as one: the fact's name, then its value.
     return HStack(alignment: StackAlignment.Leading, spacing: 8.0) do
       right.frame(width: AboutView.names * Sizes.grown()).accessibilityHidden()
-      said.foregroundStyle(SystemLook.dimText).frame(width: AboutView.values * Sizes.grown()).accessibilityHidden()
+      said.frame(width: AboutView.values * Sizes.grown()).accessibilityHidden()
     end.accessibility(role: AccessRole.Text, label: label, value: AboutView.dash(value))
   end
 
