@@ -175,6 +175,12 @@ export class FileDownload
       download.done = 1.0
       download.rate = 0.0
       download.state = "done"
+      -- Downloaded again to the same place, it is the one file.
+      for index = #list, 1, -1 do
+        if list[index]!.path == path and list[index]!.id != download.id then
+          Table.remove(list, index)
+        end
+      end
     elseif what == "download-paused" then
       local download = FileDownload.of(list, (parts[2] as integer?) ?? 0)
       download.state = "paused"
@@ -239,14 +245,20 @@ export class FileDownload
     return rows
   end
 
-  -- The downloads `rows` keeps (`kept`), as the list had them.
+  -- The downloads `rows` keeps (`kept`), as the list had them, each file
+  -- once.
   static fn restored(rows: table<table<string>>) -> table<FileDownload>
     local list: table<FileDownload> = {}
+    local seen: table<string, boolean> = {}
     for row in rows do
       local state = row[4] ?? ""
-      if state == "done" or state == "failed" then
+      local path = row[1] ?? ""
+      if (state == "done" or state == "failed") and seen[path] == nil then
+        if path != "" then
+          seen[path] = true
+        end
         local download = FileDownload(0)
-        download.path = row[1] ?? ""
+        download.path = path
         download.name = row[2] ?? ""
         download.received = (row[3] as float?) ?? 0.0
         download.done = 1.0

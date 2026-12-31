@@ -78,4 +78,28 @@ describe "Downloads" do
     expect(back[2].path).toBe("/home/me/Downloads/a.zip")
     expect(back[2].said()).toBe("Done")
   end
+
+  test "a file downloaded again to the same place is in the list once, the newest" do
+    local list: table<FileDownload> = {}
+    heard(list, "downloaded\t/home/me/Downloads/a.zip\t1")
+    heard(list, "downloaded\t/home/me/Downloads/b.zip\t2")
+    heard(list, "downloading\t3\t0.5\t500\t1000\ta.zip")
+    expect(#list).toBe(3)
+    heard(list, "downloaded\t/home/me/Downloads/a.zip\t3")
+    expect(#list).toBe(2)
+    expect(list[1].id).toBe(3)
+    expect(list[2].name).toBe("b.zip")
+
+    -- A list kept from before, with one in it twice.
+    local back = FileDownload.restored({
+      {"/home/me/Downloads/a.zip", "a.zip", "10", "done"},
+      {"/home/me/Downloads/b.zip", "b.zip", "10", "done"},
+      {"/home/me/Downloads/a.zip", "a.zip", "10", "done"},
+      {"", "c.zip", "10", "failed"},
+      {"", "d.zip", "10", "failed"},
+    })
+    expect(#back).toBe(4)
+    expect(back[1].name).toBe("a.zip")
+    expect(back[4].name).toBe("d.zip")
+  end
 end
