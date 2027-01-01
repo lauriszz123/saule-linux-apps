@@ -1,0 +1,25 @@
+from uikit import *
+from "wmapi" import FakeWm
+from StoreApp import StoreApp
+
+-- An app's file opened with App Store while it runs, or let go over it.
+describe "A package opened in App Store" do
+  after do
+    FakeWm.remove()
+  end
+
+  test "is asked about, other files are not taken" do
+    local home = Fake.home()
+    local path = home .. "/tool.deb"
+    Io.open(path, IoMode.Write)!.close()
+    local wm = FakeWm.install()
+    local app = StoreApp()
+    expect(wm.carry({home .. "/notes.txt"}, 10.0, 10.0)).toBe("")
+    wm.carryOff()
+    wm.letGo({path}, 10.0, 10.0)
+    expect(app.store.file).toBe(path)
+    app.store.file = ""
+    wm.open({path})
+    expect(app.store.file).toBe(path)
+  end
+end

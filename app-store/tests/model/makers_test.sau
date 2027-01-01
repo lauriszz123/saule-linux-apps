@@ -1,0 +1,71 @@
+from "wmapi" import InstalledApp, WmSettings
+from Parts import Parts
+from Store import Store
+from support.Service import app, makers, service
+
+-- Apps installed from their makers' own packages.
+describe "An app from its maker" do
+  local found = fn(store: Store, id: string, name: string, entry: string) -> string
+    return store.catalog.listed(app(id, name, entry))?.id ?? ""
+  end
+
+  test "is the one the catalog has" do
+    makers()
+    local store = Store("", service())
+    expect(found(store, "deb:discord", "Discord", "discord.desktop")).toBe("com.discordapp.Discord")
+    expect(found(store, "deb:google-chrome-stable", "Google Chrome", "google-chrome.desktop")).toBe("com.google.Chrome")
+    expect(found(store, "deb:google-chrome-stable", "Chrome", "com.google.Chrome.desktop")).toBe("com.google.Chrome")
+    expect(found(store, "deb:signal-desktop", "Signal", "signal-desktop.desktop")).toBe("org.signal.Signal")
+    expect(found(store, "deb:zoom", "Zoom Workplace", "Zoom.desktop")).toBe("us.zoom.Zoom")
+    expect(found(store, "deb:gimp", "GIMP", "gimp.desktop")).toBe("org.gimp.GIMP")
+    expect(found(store, "flatpak:org.gimp.GIMP", "Anything", "x")).toBe("org.gimp.GIMP")
+  end
+
+  test "is not another with its name, or a part of it" do
+    makers()
+    local store = Store("", service())
+    expect(found(store, "deb:radio-tool", "Signal", "radio.desktop")).toBe("")
+    expect(found(store, "deb:discord-helper", "Discord Helper", "helper.desktop")).toBe("")
+    expect(found(store, "deb:zoomer", "Zoom Player", "zoomer.desktop")).toBe("")
+    expect(found(store, "flatpak:org.other.Discord", "Discord", "x")).toBe("")
+  end
+
+  test "is installed there, as the App Store's own where both are" do
+    makers()
+    local discord = app("deb:discord", "Discord", "discord.desktop")
+    local store = Store("", service({discord}))
+    local listed = store.catalog.app("com.discordapp.Discord")!
+    expect(store.installedFor(listed)?.id).toBe("deb:discord")
+    expect(store.installedFor(store.catalog.app("com.google.Chrome")!)).toBeNil()
+    local own = app("flatpak:com.discordapp.Discord", "Discord", "com.discordapp.Discord.desktop")
+    store = Store("", service({discord, own}))
+    expect(store.installedFor(listed)?.id).toBe("flatpak:com.discordapp.Discord")
+  end
+
+  test "is updated through pkg, and waits until it is" do
+    makers({"google-chrome-stable"})
+    local chrome = app("deb:google-chrome-stable", "Google Chrome", "google-chrome.desktop")
+    local wm: WmSettings = service({chrome})
+    local store = Store("", wm)
+    expect(store.outdated(chrome.id)).toBeTrue()
+    store.update(chrome)
+    expect(Mock.calls(wm, "installApp")).toEqual({{"google-chrome-stable"}})
+    -- Being installed already does not mean it is done.
+    store.refresh()
+    expect(store.working(chrome.id)).toBeTrue()
+    expect(store.jobFor(store.catalog.app("com.google.Chrome")!)?.id).toBe(chrome.id)
+    makers()
+    store.refresh()
+    expect(store.working(chrome.id)).toBeFalse()
+    expect(store.outdated(chrome.id)).toBeFalse()
+  end
+
+  test "says so where nothing updates it" do
+    makers({}, {"deb:signal-desktop", "appimage:Tool"})
+    local store = Store("", service({app("deb:signal-desktop", "Signal", "signal-desktop.desktop")}))
+    expect(Parts.kind(store, app("deb:signal-desktop", "Signal", "signal-desktop.desktop"))).toBe("No automatic updates")
+    expect(Parts.kind(store, app("appimage:Tool", "Tool", "tool.desktop"))).toBe("No automatic updates")
+    expect(Parts.kind(store, app("deb:google-chrome-stable", "Google Chrome", "google-chrome.desktop"))).toBe("From the developer")
+    expect(Parts.kind(store, app("deb:claude-desktop", "Claude", "claude.desktop"))).toBe("Linux app")
+  end
+end

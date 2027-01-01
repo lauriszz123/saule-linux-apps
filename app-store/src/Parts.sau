@@ -34,6 +34,32 @@ export class Parts
     return String.upper(String.sub(name, 1, 1))
   end
 
+  -- A picture that is a file, or the tile where there is none (yet).
+  static fn picture(path: string, name: string, size: float) -> View
+    local there = path != "" and Images.has(path)
+    local shown: View? = nil
+    if there then
+      shown = Image(path: path, width: size, height: size, fit: ContentMode.Contain)
+    else
+      shown = Parts.tile(name, size)
+    end
+    return Arriving(shown!, there, Parts.colour(name), size * 0.23, Parts.letter(name)).accessibilityHidden()
+  end
+
+  -- Where the Linux apps' own icons are, drawn for the Dock by the bridge
+  -- (saule-linux's `wayland/src/icons.rs`).
+  static icons: string = "/tmp/saule-linux-icons"
+
+  -- An installed app's own icon, for one the catalog does not have.
+  static fn ownIcon(app: InstalledApp, size: float) -> View
+    local entry, _ = String.gsub(app.entry, "%.desktop$", "")
+    local path = Parts.icons .. "/" .. entry .. ".png"
+    if not Os.exists(path) then
+      path = ""
+    end
+    return Parts.picture(path, app.name, size)
+  end
+
   static fn tile(name: string, size: float) -> View
     local text = Text(Parts.letter(name)).font(size * 0.45).foregroundStyle(Color(1.0, 1.0, 1.0))
     return text.centered().frame(width: size, height: size).background(Parts.colour(name), size * 0.23).accessibilityHidden()
@@ -63,6 +89,11 @@ export class Parts
     local installed = store.installedFor(app)
     if installed != nil then
       local each = installed!
+      if store.outdated(each.id) then
+        return GetButton("Update", fn()
+          store.update(each)
+        end, name: app.name, key: "get " .. app.id)
+      end
       return GetButton("Open", fn()
         store.open(each)
       end, name: app.name, key: "get " .. app.id)
@@ -210,12 +241,20 @@ export class Parts
   end
 
   -- Where an installed app came from, in a word.
-  static fn kind(app: InstalledApp) -> string
-    if String.starts(app.id, "appimage:") then
+  static fn kind(store: Store, app: InstalledApp) -> string
+    if store.updates(app.id) == "never" then
+      return "No automatic updates"
+    elseif String.starts(app.id, "appimage:") then
       return "AppImage"
     elseif String.starts(app.id, "flatpak:") then
       return "Flathub"
     end
-    return "Ubuntu"
+    local listed = store.catalog.listed(app)
+    if listed == nil then
+      return "Linux app"
+    elseif "deb:" .. listed!.deb == app.id then
+      return "Ubuntu"
+    end
+    return "From the developer"
   end
 end

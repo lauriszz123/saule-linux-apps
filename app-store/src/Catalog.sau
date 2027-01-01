@@ -11,6 +11,8 @@
 -- How the catalog stands is in `statusFile` (`state`, `updated`, `apps`).
 -- Read again whenever the system says it has made it again.
 
+from "wmapi" import InstalledApp
+
 export class CatalogApp
   id: string
   name: string
@@ -102,6 +104,11 @@ export class Catalog
   updated: integer = 0
   -- The catalog's apps by category, made once a catalog is read.
   local sorted: table<string, table<CatalogApp>> = {}
+  -- And by Ubuntu's package, by its id in small letters, and by its name
+  -- in small letters: what an installed app is found by (`listed`).
+  local byDeb: table<string, CatalogApp> = {}
+  local byKey: table<string, CatalogApp> = {}
+  local byName: table<string, table<CatalogApp>> = {}
 
   fn init()
     self.load()
@@ -162,7 +169,18 @@ export class Catalog
     self.apps = apps
     self.byId = byId
     self.sorted = {}
+    self.byDeb = {}
+    self.byKey = {}
+    self.byName = {}
     for app in apps do
+      if app.deb != "" and self.byDeb[app.deb] == nil then
+        self.byDeb[app.deb] = app
+      end
+      self.byKey[String.lower(app.id)] = app
+      local name = String.lower(app.name)
+      local named = self.byName[name] ?? {}
+      Table.insert(named, app)
+      self.byName[name] = named
       local into = self.sorted[app.category] ?? {}
       Table.insert(into, app)
       self.sorted[app.category] = into
@@ -199,6 +217,46 @@ export class Catalog
     return self.byId[id]
   end
 
+  -- The app here that an installed one is, whatever it was installed
+  -- from: a maker's own `.deb` (Discord's, Chrome's) or AppImage is the
+  -- same app as Flathub's. It is where its desktop entry goes by the id
+  -- here, or where both the name is the same and the id has the package's
+  -- name in it (`com.discordapp.Discord`, of `discord`): another app may
+  -- have the same name.
+  fn listed(app: InstalledApp) -> CatalogApp?
+    if String.starts(app.id, "flatpak:") then
+      return self.byId[String.sub(app.id, 9)]
+    end
+    local package = String.sub(app.id, (String.indexOf(app.id, ":") ?? 0) + 1)
+    if String.starts(app.id, "deb:") and self.byDeb[package] != nil then
+      return self.byDeb[package]
+    end
+    local entry, _ = String.gsub(String.lower(app.entry), "%.desktop$", "")
+    if self.byKey[entry] != nil then
+      return self.byKey[entry]
+    end
+    local word = String.match(String.lower(package), "^[a-z0-9]+")?[1] ?? ""
+    if String.len(word) < 3 then
+      return nil
+    end
+    -- "Zoom Workplace" is Zoom, its package `zoom`.
+    local name = String.lower(app.name)
+    local first = String.split(name, " ")[1] ?? name
+    for each in self.byName[name] ?? {} do
+      if String.contains(String.lower(each.id), word) then
+        return each
+      end
+    end
+    if first == word and String.lower(package) == word then
+      for each in self.byName[first] ?? {} do
+        if String.ends(String.lower(each.id), "." .. word) then
+          return each
+        end
+      end
+    end
+    return nil
+  end
+
   -- The apps in `category`, most installed first.
   fn inCategory(category: string) -> table<CatalogApp>
     return self.sorted[category] ?? {}
@@ -229,9 +287,9 @@ export class Catalog
   end
 
   -- The apps a search finds, each having every word of it ("photo
-  -- editor" finds an app that edits photos): those whose name starts
-  -- with it first, then those whose name has it, then the rest; each most
-  -- installed first.
+  -- editor" finds an app that edits photos): the one of that very name
+  -- first, then those whose name starts with it, then those whose name has
+  -- it, then the rest; each most installed first.
   fn search(query: string, most: integer = 200) -> table<CatalogApp>
     local wanted = String.lower(String.trim(query))
     if wanted == "" then
@@ -243,6 +301,7 @@ export class Catalog
         Table.insert(words, word)
       end
     end
+    local exact: table<CatalogApp> = {}
     local starts: table<CatalogApp> = {}
     local named: table<CatalogApp> = {}
     local rest: table<CatalogApp> = {}
@@ -255,7 +314,9 @@ export class Catalog
       end
       if all then
         local name = String.lower(app.name)
-        if String.starts(name, wanted) then
+        if name == wanted then
+          Table.insert(exact, app)
+        elseif String.starts(name, wanted) then
           Table.insert(starts, app)
         elseif String.contains(name, wanted) then
           Table.insert(named, app)
@@ -265,7 +326,7 @@ export class Catalog
       end
     end
     local out: table<CatalogApp> = {}
-    for part in {starts, named, rest} do
+    for part in {exact, starts, named, rest} do
       for app in part do
         if #out < most then
           Table.insert(out, app)

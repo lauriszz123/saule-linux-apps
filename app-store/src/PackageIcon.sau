@@ -1,0 +1,76 @@
+-- The name and picture of the app in a downloaded `.deb`, for asking
+-- whether to install it: got out of the package by `pkg face` while the
+-- window goes on, as a large one takes a while to read through.
+
+from PackageFacts import PackageFacts
+from Pictures import Pictures
+
+export class PackageIcon
+  static local file: string = ""
+  static local process: Process? = nil
+  static local said: table<bytes> = {}
+  static local out: string = ""
+
+  -- The app's own name, and its picture's file; "" until they are known,
+  -- and where the package has none.
+  static name: string = ""
+  static path: string = ""
+
+  -- Asked for, the first time `file` is shown.
+  static fn want(file: string) -> nil
+    if file == PackageIcon.file then
+      return
+    end
+    PackageIcon.stop()
+    PackageIcon.file = file
+    if not String.ends(String.lower(file), ".deb") or not Os.exists(PackageFacts.pkg) then
+      return
+    end
+    local folder = Pictures.folder .. "/package"
+    Os.mkdir(folder, true)
+    -- A name of its own each time: a picture is kept by its file's.
+    PackageIcon.out = folder .. "/" .. tostring(Os.time()) .. "-" .. tostring(Math.random(1, 1000000)) .. ".png"
+    PackageIcon.process = Os.spawn(PackageFacts.pkg, {"face", file, PackageIcon.out})
+  end
+
+  -- The file was installed or turned down.
+  static fn stop() -> nil
+    if PackageIcon.process != nil then
+      PackageIcon.process!.kill()
+      PackageIcon.process = nil
+    end
+    if PackageIcon.out != "" then
+      Os.remove(PackageIcon.out)
+      Os.remove(PackageIcon.out .. ".part")
+    end
+    PackageIcon.out = ""
+    PackageIcon.file = ""
+    PackageIcon.name = ""
+    PackageIcon.path = ""
+    PackageIcon.said = {}
+  end
+
+  -- Whether it came since the last poll.
+  static fn poll() -> boolean
+    local process = PackageIcon.process
+    if process == nil then
+      return false
+    end
+    Table.insert(PackageIcon.said, process!.read())
+    local ended = process!.poll()
+    if ended == nil then
+      return false
+    end
+    Table.insert(PackageIcon.said, process!.read())
+    PackageIcon.process = nil
+    if ended != 0 then
+      return false
+    end
+    local text = Bytes.toString(Bytes.concat(...PackageIcon.said)) ?? ""
+    PackageIcon.name = String.split(text, "\n")[1] ?? ""
+    if Os.exists(PackageIcon.out) then
+      PackageIcon.path = PackageIcon.out
+    end
+    return true
+  end
+end

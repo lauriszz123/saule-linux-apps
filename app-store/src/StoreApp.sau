@@ -2,7 +2,7 @@
 -- it asks to install that file first.
 
 from uikit import *
-from "wmapi" import WmApp
+from "wmapi" import Carried, TakesFiles, WmApp
 from Store import Store
 from StoreView import StoreView
 from Style import Style
@@ -15,6 +15,28 @@ export class StoreApp extends App
     self.super()
     self.store = Store(Os.args()[1] ?? "")
     WmApp.describe("App Store", Project.version, "Apps to download and install.")
+    -- An app's file opened while it runs (on a tablet it runs once), or let
+    -- go over its window: asked about as when started with it.
+    local store = self.store
+    WmApp.onOpen(fn(arguments: table<string>)
+      StoreApp.ask(store, arguments[1] ?? "")
+    end)
+    WmApp.onDrag(TakesFiles(StoreApp.takes, fn(files: Carried)
+      StoreApp.ask(store, files.paths[1]!)
+    end))
+  end
+
+  static fn takes(path: string) -> boolean
+    local lower = String.lower(path)
+    return String.ends(lower, ".deb") or String.ends(lower, ".appimage")
+  end
+
+  static local fn ask(store: Store, path: string) -> nil
+    -- One being asked about is answered first.
+    if store.file == "" and StoreApp.takes(path) and Os.exists(path) then
+      store.file = path
+      store.dirty = true
+    end
   end
 
   fn body() -> Scene

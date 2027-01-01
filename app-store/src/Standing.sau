@@ -1,0 +1,40 @@
+-- How the installed apps stand as to updates, as the system says it
+-- (saule-linux's `system/src/{apps,packages}.rs`): those of them that have
+-- a newer version to be installed, and those nothing updates, having come
+-- from a downloaded file that no archive has.
+
+export class Standing
+  static folder: string = Os.getenv("SAULE_SYSTEM") ?? "/run/saule/system"
+
+  -- Each by the app's id (`deb:code`).
+  outdated: table<string, boolean> = {}
+  still: table<string, boolean> = {}
+
+  static fn read() -> Standing
+    local said = Standing()
+    for line in Standing.lines("packages") do
+      local parts = String.split(line, "\t")
+      -- `-` for what the apps need now and do not have.
+      if parts[1] == "update" and (parts[3] ?? "-") != "-" then
+        said.outdated["deb:" .. (parts[2] ?? "")] = true
+      end
+    end
+    for line in Standing.lines("apps") do
+      local parts = String.split(line, "\t")
+      if parts[1] == "still" then
+        said.still[parts[2] ?? ""] = true
+      end
+    end
+    return said
+  end
+
+  static local fn lines(name: string) -> table<string>
+    local file = Io.open(Standing.folder .. "/" .. name, IoMode.Read)
+    if file == nil then
+      return {}
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    return String.split(text, "\n")
+  end
+end

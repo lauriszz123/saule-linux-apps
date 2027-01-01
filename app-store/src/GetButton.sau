@@ -29,7 +29,7 @@ export class GetButton extends View
   tint: Color?
 
   -- The pill's size, and the circle's.
-  static width: float = Touch.pick(72.0, 80.0)
+  static width: float = Touch.pick(72.0, 92.0)
   static height: float = Touch.pick(28.0, 32.0)
 
   fn init(label: string, onTap: Action, getting: boolean = false, fraction: float = -1.0,

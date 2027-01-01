@@ -4,49 +4,46 @@
 
 from uikit import *
 from "wmapi" import InstalledApp, SystemLook
-from Catalog import Catalog, CatalogApp
+from Catalog import Catalog
 from Parts import Parts
 from Store import Store
 from Style import Style
 
 export class MinePages
-  -- The catalog's app an installed app is, if it is one.
-  static fn listed(store: Store, app: InstalledApp) -> CatalogApp?
-    if String.starts(app.id, "flatpak:") then
-      return store.catalog.app(String.sub(app.id, 9))
-    end
-    if String.starts(app.id, "deb:") then
-      local package = String.sub(app.id, 5)
-      for each in store.catalog.apps do
-        if each.deb == package then
-          return each
-        end
-      end
-    end
-    return nil
-  end
-
   -- An installed app: its icon (the catalog's, if it is there), name,
-  -- a word under it, and what can be done.
-  static fn row(store: Store, app: InstalledApp, under: string, control: View) -> View
-    local listed = MinePages.listed(store, app)
+  -- a word under it, and what can be done: `below` them where a phone has
+  -- no room for it beside.
+  static fn row(store: Store, app: InstalledApp, under: string, control: View, below: boolean = false) -> View
+    local listed = store.catalog.listed(app)
     local spot = "mine " .. app.id
     local icon: View? = nil
     if listed != nil then
       icon = Parts.icon(listed!, Style.icon, spot)
     else
-      icon = Parts.tile(app.name, Style.icon)
+      icon = Parts.ownIcon(app, Style.icon)
     end
     local words = VStack(alignment: StackAlignment.Leading, spacing: 2.0) do
-      Text(app.name).role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(1).accessibilityHidden()
-      Text(under).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(1).accessibilityHidden()
+      Text(app.name).role(TextRole.Body).foregroundStyle(SystemLook.text).lineLimit(2).accessibilityHidden()
+      Text(under).role(TextRole.Subheadline).foregroundStyle(SystemLook.dimText).lineLimit(2).accessibilityHidden()
     end.accessibility(role: AccessRole.Text, label: app.name, value: under)
-    local row: View = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
-      show(icon!)
-      words.expanded()
-      show(control)
+    local row: View? = nil
+    if below then
+      local both = VStack(alignment: StackAlignment.Leading, spacing: 8.0, sizing: StackSize.Fit) do
+        show(words)
+        show(control)
+      end
+      row = HStack(alignment: StackAlignment.Leading, spacing: 12.0) do
+        show(icon!)
+        show(both.expanded())
+      end
+    else
+      row = HStack(alignment: StackAlignment.Center, spacing: 12.0) do
+        show(icon!)
+        words.expanded()
+        show(control)
+      end
     end
-    local shown = row.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0)).frame(minHeight: Style.rowHeight)
+    local shown = row!.padding(insets: EdgeInsets.symmetric(horizontal: 14.0, vertical: 8.0)).frame(minHeight: Style.rowHeight)
     if listed != nil then
       local id = listed!.id
       shown = Pressable.row(shown, onTap: fn()
@@ -74,7 +71,10 @@ export class MinePages
     return Group(heading, {MovingRows(lined)}, prominent: prominent)
   end
 
-  static fn installed(store: Store) -> View
+  -- Narrower than this, Open and Delete stand under an app's name.
+  static besideFrom: float = 480.0
+
+  static fn installed(store: Store, width: float) -> View
     local items: table<View> = {}
     if not TitleStrip.on then
       Table.insert(items, Parts.title("Installed"))
@@ -87,16 +87,14 @@ export class MinePages
         control = Parts.progress(store, each.id)
       else
         control = HStack(spacing: 8.0, sizing: StackSize.Fit) do
-          Parts.pill("Open", fn()
-            store.open(each)
-          end)
+          show(MinePages.use(store, each))
           Parts.pill("Delete", fn()
             store.askRemove(each.id)
           end, false, SystemLook.danger)
         end
       end
       local held = Appear(control!, id: tostring(store.working(each.id)), rise: 0.0)
-      Table.insert(rows, MinePages.row(store, each, Parts.kind(each), held))
+      Table.insert(rows, MinePages.row(store, each, Parts.kind(store, each), held, below: width < MinePages.besideFrom))
     end
     local shown: View? = nil
     if #rows == 0 then
@@ -108,33 +106,62 @@ export class MinePages
     return MinePages.column(store, "installed", items)
   end
 
-  static fn updates(store: Store) -> View
+  -- Update where there is a newer version, Open otherwise.
+  static fn use(store: Store, app: InstalledApp) -> View
+    if store.outdated(app.id) then
+      return Parts.pill("Update", fn()
+        store.update(app)
+      end)
+    end
+    return Parts.pill("Open", fn()
+      store.open(app)
+    end)
+  end
+
+  static fn updates(store: Store, width: float) -> View
+    -- One button has room beside a name on all but the smallest phones.
+    local below = width < 360.0
     local items: table<View> = {}
     if not TitleStrip.on then
       Table.insert(items, Parts.title("Updates"))
     end
     Table.insert(items, Parts.note("Apps update automatically in the background while the computer is plugged in."))
+    local waiting: table<View> = {}
+    for app in store.machine.installedApps do
+      if store.outdated(app.id) then
+        local control = MinePages.use(store, app)
+        if store.working(app.id) then
+          control = Parts.progress(store, app.id)
+        end
+        Table.insert(waiting, MinePages.row(store, app, "Update available", control, below: below))
+      end
+    end
+    if #waiting > 0 then
+      Table.insert(items, MinePages.card("Available", waiting, prominent: true))
+    end
     local rows: table<View> = {}
     local now = Os.time()
     for each in store.catalog.updates() do
       local id = each[1]!
       local at = Catalog.whole(each[2]!)
       for app in store.machine.installedApps do
-        if app.id == id then
+        if app.id == id and not store.outdated(app.id) then
           local open = app
           Table.insert(rows, MinePages.row(store, app, MinePages.said(at, now), Parts.pill("Open", fn()
             store.open(open)
-          end)))
+          end), below: below))
         end
       end
     end
     local shown: View? = nil
     if #rows > 0 then
       shown = MinePages.card("Recently Updated", rows, prominent: true)
-    else
+    elseif #waiting == 0 then
       shown = Parts.note("No apps have been updated yet.")
     end
-    Table.insert(items, Appear(shown!, id: tostring(#rows == 0)))
+    if shown != nil then
+      Table.insert(items, Appear(shown!, id: tostring(#rows == 0)))
+    end
     return MinePages.column(store, "updates", items)
   end
 

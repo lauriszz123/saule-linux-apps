@@ -21,10 +21,15 @@ export class AppPage
   static fn page(store: Store, app: CatalogApp, width: float) -> View
     local details = store.catalog.details(app.id)
     local facts: AppFacts? = nil
-    if app.prefer == "flatpak" then
+    local source = AppPage.source(store, app)
+    if String.starts(source, "Flathub") then
       facts = Permissions.of(app.id)
     end
     local items: table<View> = {AppPage.header(store, app, width)}
+    local note = AppPage.still(store, app)
+    if note != "" then
+      Table.insert(items, Parts.note(note))
+    end
     if #details.screenshots > 0 then
       Table.insert(items, AppPage.screenshots(store, details))
     end
@@ -37,15 +42,27 @@ export class AppPage
     elseif app.summary != "" then
       Table.insert(items, Text(app.summary).role(TextRole.Body).foregroundStyle(SystemLook.text))
     end
-    Table.insert(items, AppPage.information(app, details, facts))
+    Table.insert(items, AppPage.information(app, details, facts, source))
     local asked = ""
     if facts != nil then
       asked = facts!.state
     end
-    Table.insert(items, Appear(AppPage.permissions(app, facts), id: asked, rise: 0.0))
+    Table.insert(items, Appear(AppPage.permissions(source, facts), id: asked, rise: 0.0))
     local column = VStack(alignment: StackAlignment.Fill, spacing: 22.0, children: items)
     return ScrollView(child: column.padding(insets: EdgeInsets.only(left: Style.padding, right: Style.padding, top: 8.0, bottom: 28.0)))
       .accessibility(role: AccessRole.Group, label: app.name)
+  end
+
+  static note: string = "This app was installed from a downloaded file and doesn't update automatically. To receive updates, delete it in Installed and get it here."
+
+  -- Installed from a file nothing updates, while it could be had from
+  -- here: said, and what to do about it. "" otherwise.
+  static fn still(store: Store, app: CatalogApp) -> string
+    local installed = store.installedFor(app)
+    if installed == nil or store.updates(installed!.id) != "never" then
+      return ""
+    end
+    return AppPage.note
   end
 
   -- Its icon, name, what it is and who made it, with Get.
@@ -132,7 +149,27 @@ export class AppPage
       .frame(height: AppPage.shot + 14.0)
   end
 
-  static fn information(app: CatalogApp, details: AppDetails, facts: AppFacts?) -> View
+  -- Where the app came from, if it is installed, and where it will come
+  -- from otherwise.
+  static fn source(store: Store, app: CatalogApp) -> string
+    local installed = store.installedFor(app)
+    local flathub = app.prefer == "flatpak"
+    if installed != nil then
+      local id = installed!.id
+      flathub = String.starts(id, "flatpak:")
+      if not flathub and id != "deb:" .. app.deb then
+        return "Downloaded file"
+      end
+    end
+    if not flathub then
+      return "Ubuntu"
+    elseif app.verified then
+      return "Flathub, verified"
+    end
+    return "Flathub"
+  end
+
+  static fn information(app: CatalogApp, details: AppDetails, facts: AppFacts?, source: string) -> View
     local rows: table<View> = {}
     if app.developer != "" then
       Table.insert(rows, Row.value("Developer", app.developer))
@@ -149,13 +186,6 @@ export class AppPage
     end
     if details.license != "" then
       Table.insert(rows, Row.value("License", AppPage.license(details.license)))
-    end
-    local source = "Ubuntu"
-    if app.prefer == "flatpak" then
-      source = "Flathub"
-      if app.verified then
-        source = "Flathub, verified"
-      end
     end
     Table.insert(rows, Row.value("Source", source))
     if details.homepage != "" then
@@ -175,9 +205,12 @@ export class AppPage
     return spdx
   end
 
-  -- What it may reach, or that an Ubuntu app reaches everything.
-  static fn permissions(app: CatalogApp, facts: AppFacts?) -> View
-    if facts == nil then
+  -- What it may reach, or that an app from elsewhere than Flathub
+  -- reaches everything.
+  static fn permissions(source: string, facts: AppFacts?) -> View
+    if facts == nil and source != "Ubuntu" then
+      return AppPage.said("Permissions", "This app isn't sandboxed. It can open all files and use every device.")
+    elseif facts == nil then
       return AppPage.said("Permissions", "Apps from Ubuntu aren't sandboxed. They can open all files and use every device.")
     end
     local known = facts!

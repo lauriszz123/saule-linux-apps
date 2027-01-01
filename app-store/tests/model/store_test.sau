@@ -205,9 +205,10 @@ describe "Getting an app" do
   end
 
   test "says where an installed app came from" do
-    expect(Parts.kind(app("appimage:/x/Tool.AppImage", "Tool", "t"))).toBe("AppImage")
-    expect(Parts.kind(app("deb:vlc", "VLC", "v"))).toBe("Ubuntu")
-    expect(Parts.kind(app("flatpak:org.videolan.VLC", "VLC", "v"))).toBe("Flathub")
+    local store = Store("", service())
+    expect(Parts.kind(store, app("appimage:/x/Tool.AppImage", "Tool", "t"))).toBe("AppImage")
+    expect(Parts.kind(store, app("deb:vlc", "VLC", "v"))).toBe("Ubuntu")
+    expect(Parts.kind(store, app("flatpak:org.videolan.VLC", "VLC", "v"))).toBe("Flathub")
   end
 end
 

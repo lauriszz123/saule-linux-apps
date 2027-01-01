@@ -159,7 +159,7 @@ describe "The window" do
     Os.mkdir(folder)
     local said = folder .. "/pkg"
     local script = Io.open(said, IoMode.Write)!
-    script.write("#!/bin/sh\nprintf 'Package: stremio\\nVersion: 4.4.168-1\\nMaintainer: Smart Code <ivo@strem.io>\\nInstalled-Size: 204800\\nHomepage: https://www.stremio.com\\nDescription: Watch videos, movies and series\\n Stremio brings videos from many places together.\\n'\n")
+    script.write("#!/bin/sh\n[ $1 = about ] || exit 1\nprintf 'Package: stremio\\nVersion: 4.4.168-1\\nMaintainer: Smart Code <ivo@strem.io>\\nInstalled-Size: 204800\\nHomepage: https://www.stremio.com\\nDescription: Watch videos, movies and series\\n Stremio brings videos from many places together.\\n'\n")
     script.close()
     Os.execute("chmod +x '" .. said .. "'")
     local file = folder .. "/stremio_4.4.168-1_amd64.deb"

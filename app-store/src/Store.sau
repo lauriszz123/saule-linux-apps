@@ -15,6 +15,8 @@ from "wmapi" import AppJob, InstalledApp, MachineInfo, WmService, WmSettings
 from log import Logger
 from Arriving import Flight
 from Catalog import Catalog, CatalogApp
+from PackageIcon import PackageIcon
+from Standing import Standing
 from uikit import ScrollController
 
 export class Store
@@ -68,6 +70,10 @@ export class Store
   -- The system's jobs and those waiting here, together: what is shown.
   -- The system's own word (`machine`) is left as it said it.
   jobs: table<AppJob> = {}
+  -- How the installed apps stand as to updates.
+  standing: Standing = Standing()
+  -- The installed apps that are the catalog's, by its ids (`pair`).
+  local matched: table<string, InstalledApp> = {}
   -- How many apps there were, and what had gone wrong last, as each was
   -- asked: an app more, or another failure, is its answer.
   local countAt: table<string, integer> = {}
@@ -96,6 +102,8 @@ export class Store
         self.wm = self.given ?? WmSettings.connect(WmService.name)
       end
       self.machine = self.wm!.machine()
+      self.standing = Standing.read()
+      self.pair()
       self.warned = false
       self.keepWaiting()
     catch e: Error
@@ -105,6 +113,19 @@ export class Store
         self.warned = true
       end
     end
+  end
+
+  -- Which of the catalog's apps are installed, each once: as the App
+  -- Store installs it before its maker's own, where both are.
+  fn pair() -> nil
+    local matched: table<string, InstalledApp> = {}
+    for each in self.machine.installedApps do
+      local app = self.catalog.listed(each)
+      if app != nil and (matched[app!.id] == nil or each.id == app!.installedId()) then
+        matched[app!.id] = each
+      end
+    end
+    self.matched = matched
   end
 
   -- What was asked and not yet heard of, put with the system's jobs;
@@ -124,7 +145,7 @@ export class Store
         end
       end
       for app in self.machine.installedApps do
-        if app.id == job.id and job.phase != "removing" then
+        if app.id == job.id and job.phase != "removing" and not self.outdated(app.id) then
           heard = true
         end
       end
@@ -172,7 +193,7 @@ export class Store
       Table.insert(parts, job.id .. ":" .. job.phase .. ":" .. tostring(job.percent))
     end
     for app in self.machine.installedApps do
-      Table.insert(parts, app.id .. "=" .. app.entry)
+      Table.insert(parts, app.id .. "=" .. app.entry .. self.updates(app.id))
     end
     return String.join("\n", parts)
   end
@@ -203,15 +224,32 @@ export class Store
     return nil
   end
 
-  -- The app from the catalog, as it is installed, if it is: from Flathub
-  -- or from Ubuntu, whichever this computer installed it from.
+  -- The app from the catalog, as it is installed, if it is: from Flathub,
+  -- from Ubuntu or from its maker's own file.
   fn installedFor(app: CatalogApp) -> InstalledApp?
-    for each in self.machine.installedApps do
-      if each.id == "flatpak:" .. app.id or (app.deb != "" and each.id == "deb:" .. app.deb) then
-        return each
-      end
+    return self.matched[app.id]
+  end
+
+  -- A newer version of the installed app `id` is there to be installed.
+  fn outdated(id: string) -> boolean
+    return self.standing.outdated[id] == true
+  end
+
+  -- How the installed app `id` is updated: "now" (it can be), "never"
+  -- (it came from a file no archive has), or "" (by itself).
+  fn updates(id: string) -> string
+    if self.outdated(id) then
+      return "now"
     end
-    return nil
+    if self.standing.still[id] == true then
+      return "never"
+    end
+    return ""
+  end
+
+  -- The installed app brought up to date: pkg installs its newer version.
+  fn update(app: InstalledApp) -> nil
+    self.install(String.sub(app.id, 5))
   end
 
   -- The job of the app from the catalog being installed, if it is.
@@ -219,6 +257,11 @@ export class Store
     local found = self.job("flatpak:" .. app.id)
     if found == nil and app.deb != "" then
       found = self.job("deb:" .. app.deb)
+    end
+    -- The update of its maker's own package.
+    local installed = self.installedFor(app)
+    if found == nil and installed != nil then
+      found = self.job(installed!.id)
     end
     if found != nil and found!.phase == "removing" then
       return nil
@@ -375,6 +418,13 @@ export class Store
       self.facts = PackageFacts.read(self.file)
     end
     return self.facts!
+  end
+
+  -- The file answered: App Store as it is without one.
+  fn endFile() -> nil
+    self.file = ""
+    PackageIcon.stop()
+    self.dirty = true
   end
 
   fn fileName() -> string

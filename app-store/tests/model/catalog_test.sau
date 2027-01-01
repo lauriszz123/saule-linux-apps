@@ -38,6 +38,11 @@ describe "Searching" do
     expect(editors[1]!.name).toBe("010 Editor")
   end
 
+  test "puts the app of that very name before those that only start with it" do
+    Catalog.folder = folderWith("SAULE-STORE 1\nzgui\tWineZGUI\ncharm\tWineCharm\nwine\tWine\n")
+    expect(Catalog().search("wine")[1]!.id).toBe("wine")
+  end
+
   test "takes what is typed as it is, signs too" do
     local apps = Catalog()
     expect(#apps.search("c++")).toBe(0)

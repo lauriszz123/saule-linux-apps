@@ -13,6 +13,7 @@ from DiscoverPage import DiscoverPage
 from FileSheet import FileSheet
 from ListPage import ListPage
 from MinePages import MinePages
+from PackageIcon import PackageIcon
 from Parts import Parts
 from Permissions import Permissions
 from Pictures import Pictures
@@ -43,12 +44,16 @@ export class StoreView extends View
       waited = 0.0
       local before = store.said()
       store.refresh()
-      if store.said() != before or store.catalog.load() then
+      if store.catalog.load() then
+        store.pair()
+        store.dirty = true
+      end
+      if store.said() != before then
         store.dirty = true
       end
     end
     bag.waited = waited
-    if Pictures.poll() or Permissions.poll() then
+    if Pictures.poll() or Permissions.poll() or PackageIcon.poll() then
       store.dirty = true
     end
     if el.size.width > 0.0 and el.size.width != store.width then
@@ -234,8 +239,8 @@ export class StoreView extends View
   static fn page(store: Store, tab: string, width: float) -> View
     return match tab
       case "discover" then DiscoverPage.page(store, width)
-      case "updates" then MinePages.updates(store)
-      case "installed" then MinePages.installed(store)
+      case "updates" then MinePages.updates(store, width)
+      case "installed" then MinePages.installed(store, width)
       case _ then ListPage.page(store, tab, width)
     end
   end

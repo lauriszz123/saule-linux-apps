@@ -1,0 +1,112 @@
+from uikit import *
+from "wmapi" import FakeWm, InstalledApp, WmSettings
+from AppPage import AppPage
+from PackageFacts import PackageFacts
+from PackageIcon import PackageIcon
+from Store import Store
+from StoreView import StoreView
+from Style import Style
+from support.Service import app, makers, service
+
+-- Discord and Signal from files nothing updates, Chrome with a newer
+-- version, and Claude, which the catalog does not have.
+describe "Apps from their makers" do
+  local wm: WmSettings? = nil
+  local apps: table<InstalledApp> = {
+    app("deb:discord", "Discord", "discord.desktop"),
+    app("deb:google-chrome-stable", "Google Chrome", "google-chrome.desktop"),
+    app("deb:signal-desktop", "Signal", "signal-desktop.desktop"),
+    app("deb:claude-desktop", "Claude", "com.anthropic.Claude.desktop"),
+  }
+
+  before do
+    FakeWm.install()
+    makers({"google-chrome-stable"}, {"deb:discord", "deb:signal-desktop"})
+    wm = service(apps)
+  end
+
+  after do
+    PackageIcon.stop()
+    FakeWm.remove()
+  end
+
+  test "say Open and Update, not Get" do
+    local t = Tester(StoreView(Store("", wm!)), width: 1280, height: 800)
+    t.wait(0.1)
+    t.tap("Search", AccessRole.TextField)
+    t.typeText("discord")
+    expect(t.has("Open Discord", AccessRole.Button)).toBeTrue()
+    expect(t.has("Get Discord", AccessRole.Button)).toBeFalse()
+    t.tap("Discord", AccessRole.Button)
+    t.wait(0.6)
+    expect(t.has(AppPage.note)).toBeTrue()
+    -- Not what Flathub's would be held to.
+    expect(t.has("This app isn't sandboxed. It can open all files and use every device.")).toBeTrue()
+    t.close()
+  end
+
+  test "say Update in a list" do
+    local t = Tester(StoreView(Store("", wm!)), width: 1280, height: 800)
+    t.wait(0.1)
+    t.tap("Search", AccessRole.TextField)
+    t.typeText("chrome")
+    expect(t.has("Update Google Chrome", AccessRole.Button)).toBeTrue()
+    t.close()
+  end
+
+  test "are updated from Updates" do
+    local t = Tester(StoreView(Store("", wm!)), width: 1280, height: 800)
+    t.wait(0.1)
+    t.tap("Updates")
+    t.wait(0.6)
+    expect(t.has("Available", AccessRole.Heading)).toBeTrue()
+    t.moving = true
+    t.tap("Update", AccessRole.Button)
+    expect(Mock.calls(wm!, "installApp")).toEqual({{"google-chrome-stable"}})
+    t.wait(0.3)
+    expect(t.has("Update", AccessRole.Button)).toBeFalse()
+    t.close()
+  end
+
+  test "show the icon and the name their package has" do
+    local folder = Os.tmpname() .. "-deb"
+    Os.mkdir(folder)
+    local said = folder .. "/pkg"
+    local script = Io.open(said, IoMode.Write)!
+    script.write("#!/bin/sh\nif [ $1 = face ]; then cp 'tests/fixtures/pictures/https___dl.flathub.org_media_com_valvesoftware_Steam_71bd4338705ac5f74c133bfbaacaa3d8_icons_128x128_com.valvesoftware.Steam.png' \"$3\"; echo Discord; else printf 'Package: discord\\nVersion: 1.0\\n'; fi\n")
+    script.close()
+    Os.execute("chmod +x '" .. said .. "'")
+    local file = folder .. "/discord-1.0.deb"
+    Io.open(file, IoMode.Write)!.close()
+    local kept = PackageFacts.pkg
+    PackageFacts.pkg = said
+    local store = Store(file, wm!)
+    local t = Tester(StoreView(store), width: 1280, height: 800)
+    Os.execute("sleep 0.5")
+    t.wait(1.0)
+    expect(t.has("Install “Discord”?")).toBeTrue()
+    local path = PackageIcon.path
+    expect(Images.has(path)).toBeTrue()
+    t.tap("Cancel", AccessRole.Button)
+    -- Nothing is left of it.
+    expect(Os.exists(path)).toBeFalse()
+    t.close()
+    PackageFacts.pkg = kept
+  end
+
+  test "fit on every screen" do
+    for tab in {"installed", "updates", "app:com.discordapp.Discord"} do
+      expect(Tester.everywhere(fn() -> View
+        Style.fit()
+        local store = Store("", wm!)
+        if String.starts(tab, "app:") then
+          store.choose("discover")
+          store.show(String.sub(tab, 5), "")
+        else
+          store.choose(tab)
+        end
+        return StoreView(store)
+      end)).toEqual({})
+    end
+  end
+end

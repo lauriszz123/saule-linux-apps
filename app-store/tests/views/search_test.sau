@@ -1,0 +1,51 @@
+from shine import Graphics, Keyboard
+from uikit import Tester
+from "wmapi" import FakeWm
+from Catalog import Catalog
+from Store import Store
+from StoreView import StoreView
+
+-- What a search finds, as it is typed.
+describe "A search in App Store" do
+  after do
+    FakeWm.remove()
+  end
+
+  test "shows what it finds, and nothing of the search before" do
+    FakeWm.install()
+    local home = Fake.home()
+    local file = Io.open(home .. "/apps", IoMode.Write)!
+    file.write("SAULE-STORE 1\n")
+    for i = 1, 40 do
+      file.write("org.example.Dig" .. tostring(i) .. "\tDigger " .. tostring(i) .. "\tDigs\tGames\t\tapp/x\t\tflatpak\t1\t9\tA\t\n")
+    end
+    file.write("org.example.Whale\tDizzy Whale\tSwims\tGames\t\tapp/x\t\tflatpak\t1\t1\tA\t\n")
+    file.close()
+    Catalog.folder = home
+    local store = Store("")
+    store.catalog.load()
+    local t = Tester(StoreView(store), width: 1280, height: 800)
+    t.tap("Search")
+    t.typeText("di")
+    expect(t.has("Digger 1")).toBe(true)
+    -- Typed at once: several letters between two frames.
+    Keyboard.typeText("zzy whale")
+    t.settle()
+    Graphics.captureScreenshot(home .. "/seen.png")
+    local seen = Graphics.loadImage(home .. "/seen.png")!
+    local marks = 0
+    for y = 330, 780 do
+      for x = 240, 1270 do
+        if seen.getPixel(x, y) != seen.getPixel(1270, 790) then
+          marks = marks + 1
+        end
+      end
+    end
+    expect(marks).toBe(0)
+    expect(t.has("1 app")).toBe(true)
+    expect(t.has("Dizzy Whale")).toBe(true)
+    expect(t.has("Digger 1")).toBe(false)
+    expect(t.has("Digger 5")).toBe(false)
+    t.close()
+  end
+end

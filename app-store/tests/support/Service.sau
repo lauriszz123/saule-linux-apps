@@ -3,8 +3,10 @@
 
 from "wmapi" import AppJob, InstalledApp, MachineInfo, WmSettings
 from Catalog import Catalog
+from PackageIcon import PackageIcon
 from Permissions import Permissions
 from Pictures import Pictures
+from Standing import Standing
 
 export fn app(id: string, name: string, entry: string) -> InstalledApp
   local app = InstalledApp()
@@ -49,4 +51,53 @@ export fn catalog(state: string = "idle") -> nil
   Pictures.online = false
   Pictures.folder = "tests/fixtures/pictures"
   Permissions.online = false
+  PackageIcon.stop()
+  Standing.folder = "tests/fixtures/none"
+end
+
+-- The catalog with three apps more, whose makers have a `.deb` of their
+-- own, and what the system says of the installed ones: those with a newer
+-- version, and those nothing updates.
+export fn makers(outdated: table<string> = {}, still: table<string> = {}) -> nil
+  catalog()
+  local folder = Os.tmpname() .. "-store"
+  Os.mkdir(folder)
+  local write = fn(name: string, text: string)
+    local file = Io.open(folder .. "/" .. name, IoMode.Write)!
+    file.write(text)
+    file.close()
+  end
+  local read = fn(name: string) -> string
+    local file = Io.open("tests/fixtures/store/" .. name, IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    return text
+  end
+  local more = {
+    "com.discordapp.Discord\tDiscord\tVoice, video and text chat\tSocial Networking\t\tapp/com.discordapp.Discord/x86_64/stable\t\tflatpak\t0\t900000\tDiscord Inc.\tchat",
+    "com.google.Chrome\tGoogle Chrome\tThe web browser from Google\tUtilities\t\tapp/com.google.Chrome/x86_64/stable\t\tflatpak\t0\t800000\tGoogle\tweb",
+    "org.signal.Signal\tSignal\tPrivate messenger\tSocial Networking\t\tapp/org.signal.Signal/x86_64/stable\t\tflatpak\t0\t700000\tSignal Foundation\tchat",
+    "us.zoom.Zoom\tZoom\tVideo meetings\tSocial Networking\t\tapp/us.zoom.Zoom/x86_64/stable\t\tflatpak\t0\t600000\tZoom\tcall",
+  }
+  write("apps", read("apps") .. String.join("\n", more) .. "\n")
+  write("lists", read("lists"))
+  write("updated", read("updated"))
+  Catalog.folder = folder
+  local lines: table<string> = {"state idle"}
+  for name in outdated do
+    Table.insert(lines, "update\t" .. name .. "\t1.0\t2.0\t1000\tAn app")
+  end
+  -- What an app needs now and does not have is no update of its own.
+  Table.insert(lines, "update\tlibnew\t-\t2.0\t1000\tA library")
+  Os.mkdir(folder .. "/system")
+  write("system/packages", String.join("\n", lines) .. "\n")
+  lines = {"state idle"}
+  for id in still do
+    Table.insert(lines, "still\t" .. id)
+  end
+  write("system/apps", String.join("\n", lines) .. "\n")
+  Standing.folder = folder .. "/system"
 end

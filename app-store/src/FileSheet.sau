@@ -5,6 +5,7 @@
 from uikit import *
 from "wmapi" import InstalledApp, SystemLook
 from PackageFacts import PackageFacts
+from PackageIcon import PackageIcon
 from Parts import Parts
 from Store import Store
 
@@ -16,6 +17,10 @@ export class FileSheet
     if facts.name != "" then
       name = facts.name
     end
+    PackageIcon.want(store.file)
+    if PackageIcon.name != "" then
+      name = PackageIcon.name
+    end
     local state = store.machine.appsState
     -- Which of its steps it shows: each fades over the last.
     local step = "asking"
@@ -25,8 +30,7 @@ export class FileSheet
     local asking = not store.fileAsked
     local buttons: table<View> = {
       Parts.wideButton("Cancel", SystemLook.buttonOn, fn()
-        store.file = ""
-        store.dirty = true
+        store.endFile()
       end),
       Parts.wideButton("Install", SystemLook.accent, fn()
         store.installFile()
@@ -47,8 +51,7 @@ export class FileSheet
         said = store.machine.appsDetail
         step = "failed"
         buttons = {Parts.wideButton("Done", SystemLook.buttonOn, fn()
-          store.file = ""
-          store.dirty = true
+          store.endFile()
         end)}
       else
         title = "“" .. name .. "” is installed"
@@ -56,21 +59,19 @@ export class FileSheet
         said = "Open it here, from the home screen, or with Spotlight."
         local newest: InstalledApp? = store.machine.installedApps[#store.machine.installedApps]
         buttons = {Parts.wideButton("Done", SystemLook.buttonOn, fn()
-          store.file = ""
-          store.dirty = true
+          store.endFile()
         end)}
         if newest != nil then
           local app = newest!
           Table.insert(buttons, Parts.wideButton("Open", SystemLook.accent, fn()
             store.open(app)
-            store.file = ""
-            store.dirty = true
+            store.endFile()
           end))
         end
       end
     end
     local items: table<View> = {
-      Parts.tile(name, 72.0),
+      Parts.picture(PackageIcon.path, name, 72.0),
       Text(title).role(TextRole.Title2).foregroundStyle(SystemLook.text).multilineTextAlignment(TextAlign.Center).lineLimit(2)
         .accessibility(role: AccessRole.Heading, label: title, level: 1),
       Text(said).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).multilineTextAlignment(TextAlign.Center).lineLimit(3),
