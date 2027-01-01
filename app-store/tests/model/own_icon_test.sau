@@ -1,0 +1,31 @@
+from Catalog import CatalogApp
+from Parts import Parts
+from support.Service import app
+
+-- The icon of an app installed, where the catalog has no picture of it.
+describe "The icon of an installed app" do
+  local folder = Os.tmpname()
+  local kept = Parts.icons
+
+  before do
+    Os.remove(folder)
+    Os.mkdir(folder, true)
+    Parts.icons = folder
+  end
+
+  after do
+    Os.remove(folder .. "/galculator.png")
+    Os.remove(folder)
+    Parts.icons = kept
+  end
+
+  test "is the one it brought, and the catalog's or a letter without one" do
+    local listed = CatalogApp({"galculator", "Galculator"})
+    local mine = app("deb:galculator", "Galculator", "galculator")
+    expect(Parts.showsListed(listed, mine)).toBeTrue()
+    local file = Io.open(folder .. "/galculator.png", IoMode.Write)!
+    file.write("x")
+    file.close()
+    expect(Parts.showsListed(listed, mine)).toBeFalse()
+  end
+end

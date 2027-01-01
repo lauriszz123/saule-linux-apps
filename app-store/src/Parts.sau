@@ -52,12 +52,24 @@ export class Parts
 
   -- An installed app's own icon, for one the catalog does not have.
   static fn ownIcon(app: InstalledApp, size: float) -> View
+    return Parts.picture(Parts.ownPath(app), app.name, size)
+  end
+
+  static local fn ownPath(app: InstalledApp) -> string
     local entry, _ = String.gsub(app.entry, "%.desktop$", "")
     local path = Parts.icons .. "/" .. entry .. ".png"
-    if not Os.exists(path) then
-      path = ""
+    if Os.exists(path) then
+      return path
     end
-    return Parts.picture(path, app.name, size)
+    return ""
+  end
+
+  -- Whether the icon of the catalog's app `listed` is to be shown for it
+  -- installed (`app`): not where the catalog has no picture of it, or not
+  -- yet, while the app brought one.
+  static fn showsListed(listed: CatalogApp, app: InstalledApp) -> boolean
+    local path = Pictures.path(listed.icon)
+    return (path != nil and Images.has(path!)) or Parts.ownPath(app) == ""
   end
 
   static fn tile(name: string, size: float) -> View

@@ -17,7 +17,7 @@ export class MinePages
     local listed = store.catalog.listed(app)
     local spot = "mine " .. app.id
     local icon: View? = nil
-    if listed != nil then
+    if listed != nil and Parts.showsListed(listed!, app) then
       icon = Parts.icon(listed!, Style.icon, spot)
     else
       icon = Parts.ownIcon(app, Style.icon)
