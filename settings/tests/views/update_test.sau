@@ -66,7 +66,7 @@ describe "Software Update" do
     expect(t!.has("Fixed")).toBeFalse()
     t!.tap("Show More", AccessRole.Button)
     expect(t!.has("Fixed")).toBeTrue()
-    expect(t!.has("• Scrolling sideways no longer scrolls down.")).toBeTrue()
+    expect(t!.has("Scrolling sideways no longer scrolls down.")).toBeTrue()
     t!.tap("Show Less", AccessRole.Button)
     expect(t!.has("Show More", AccessRole.Button)).toBeTrue()
   end
@@ -140,6 +140,19 @@ describe "Software Update" do
     Style.follow()
     expect(far).toEqual({})
     expect(problems).toEqual({})
+  end
+
+  test "headings in bold, and a long bullet's lines under its words" do
+    machine!.latestNotes = "# Saule Linux 1\n\n**Desktop**\n- Desktops work as on a Mac: add them in **Mission Control**, go between them with Control and the arrow keys or three fingers on the touchpad, and move windows between them.\n- Screen recording.\n\n**Web**\n- Tabs come back.\n- A video's own full-screen button works."
+    local notes = machine!.latestNotes
+    available()
+    machine!.latestNotes = notes
+    expect(String.starts(SystemUpdateCard.summary(notes), "• Desktops work as on a Mac: add them in Mission Control,")).toBeTrue()
+    open()
+    t!.tap("Show More", AccessRole.Button)
+    expect(t!.has("Desktop")).toBeTrue()
+    expect(t!.has("**Desktop**")).toBeFalse()
+    t!.snapshot("software update headings")
   end
 
   test "the notes as plain lines" do

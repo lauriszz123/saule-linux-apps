@@ -44,17 +44,36 @@ export class SystemUpdateCard extends View
     return String.format("%d KB", Math.max(1, Math.floor((bytes as float) / 1000.0)))
   end
 
+  -- The words of a heading, written "## Web" or "**Web**"; nil for any
+  -- other line, and for the version's own title.
+  static fn title(line: string) -> string?
+    if String.starts(line, "##") then
+      local words, _ = String.gsub(line, "^#+", "")
+      return String.trim(words)
+    elseif #line > 4 and String.starts(line, "**") and String.sub(line, -2) == "**" then
+      return String.sub(line, 3, #line - 2)
+    end
+    return nil
+  end
+
+  -- Words without the marks of bold and code.
+  static fn unmarked(words: string) -> string
+    local plain, _ = String.gsub(words, "%*%*", "")
+    local out, _ = String.gsub(plain, "`", "")
+    return out
+  end
+
   -- The notes as plain lines, without Markdown's marks: headings and
   -- the version's own title left out, a list's dash made a bullet.
   static fn lines(notes: string) -> table<string>
     local out: table<string> = {}
     for line in String.split(notes, "\n") do
       local plain = String.trim(line)
-      if plain != "" and not String.starts(plain, "#") then
+      if plain != "" and not String.starts(plain, "#") and SystemUpdateCard.title(plain) == nil then
         if String.starts(plain, "- ") or String.starts(plain, "* ") then
           plain = "• " .. String.sub(plain, 3)
         end
-        Table.insert(out, plain)
+        Table.insert(out, SystemUpdateCard.unmarked(plain))
       end
     end
     return out
@@ -67,13 +86,20 @@ export class SystemUpdateCard extends View
     local plain = String.trim(text)
     if plain == "" or String.starts(plain, "# ") then
       return nil
-    elseif String.starts(plain, "#") then
-      local words, _ = String.gsub(plain, "^#+", "")
-      return Text(String.trim(words)).role(TextRole.Headline).foregroundStyle(SystemLook.text)
-    elseif String.starts(plain, "- ") or String.starts(plain, "* ") then
-      plain = "• " .. String.sub(plain, 3)
     end
-    return Text(plain).role(TextRole.Body).foregroundStyle(SystemLook.text)
+    local title = SystemUpdateCard.title(plain)
+    if title != nil then
+      -- Apart from the lines above it, near the ones it heads.
+      return Text(title!).role(TextRole.Headline).foregroundStyle(SystemLook.text).padding(insets: EdgeInsets.only(top: 8.0))
+    elseif String.starts(plain, "- ") or String.starts(plain, "* ") then
+      -- The lines of a long one under its words, not under its bullet.
+      local words = SystemUpdateCard.unmarked(String.sub(plain, 3))
+      return HStack(alignment: StackAlignment.Leading, spacing: 8.0) do
+        Text("•").role(TextRole.Body).foregroundStyle(SystemLook.text)
+        Text(words).role(TextRole.Body).foregroundStyle(SystemLook.text).expanded()
+      end
+    end
+    return Text(SystemUpdateCard.unmarked(plain)).role(TextRole.Body).foregroundStyle(SystemLook.text)
   end
 
   -- All of the notes, one line under another.
