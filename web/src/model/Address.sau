@@ -6,6 +6,8 @@
 --   "http://x.local/a"   as it is
 --   "saule linux"        https://www.google.com/search?q=saule+linux
 
+from "wmapi" import Clipping
+
 export class Address
   static searchPrefix: string = "https://www.google.com/search?q="
 
@@ -38,8 +40,28 @@ export class Address
         return false
       end
     end
-    -- "localhost:8080" is a site and a port, not a scheme.
-    return scheme != "localhost"
+    -- "localhost:8080" and "nas.local:5000/a" are a site and a port, not
+    -- a scheme.
+    local after = String.sub(text, at! + 1, at! + 1)
+    local port = after >= "0" and after <= "9"
+    return scheme != "localhost" and not (port and String.contains(scheme, "."))
+  end
+
+  -- The address of the file at `path`, or where it says a link goes (a
+  -- .webloc); an address as it is.
+  static fn file(path: string) -> string
+    if not String.starts(path, "/") then
+      return path
+    end
+    local link = Clipping.link(path)
+    if link != nil then
+      return link!
+    end
+    local steps: table<string> = {}
+    for step in String.split(path, "/") do
+      Table.insert(steps, String.replace(Address.encode(step), "+", "%20"))
+    end
+    return "file://" .. String.join("/", steps)
   end
 
   -- For a search's query: letters, digits and "-_.~" as they are, a
@@ -68,8 +90,12 @@ export class Address
   end
 
   -- The site an address is on, as the address field shows it while it
-  -- is not being typed in: "en.wikipedia.org".
+  -- is not being typed in: "en.wikipedia.org"; of a file, its name.
   static fn site(address: string) -> string
+    if String.starts(address, "file://") then
+      local steps = String.split(address, "/")
+      return Address.decode(String.replace(steps[#steps]!, "+", "%2B"))
+    end
     local rest = address
     local at = String.indexOf(rest, "://")
     if at != nil then

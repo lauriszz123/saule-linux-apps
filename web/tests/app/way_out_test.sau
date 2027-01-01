@@ -1,0 +1,34 @@
+from uikit import *
+from "wmapi" import FakeWm
+from WebApp import WebApp
+from model import Browser
+
+-- A browser that counts how often the page was asked out of full screen.
+class Asked extends Browser
+  times: integer = 0
+
+  fn leaveFullscreen() -> nil
+    self.times += 1
+  end
+end
+
+-- A video filling the screen, and Mission Control's way out of it.
+describe "A video that fills the screen" do
+  after do
+    FakeWm.remove()
+  end
+
+  test "is left as the window manager says so, and only then" do
+    Fake.home()
+    local wm = FakeWm.install()
+    local asked = Asked()
+    WebApp(asked)
+    wm.fullScreen(false)
+    expect(asked.times).toBe(0)
+    asked.fullscreen = true
+    wm.fullScreen(true)
+    expect(asked.times).toBe(0)
+    wm.fullScreen(false)
+    expect(asked.times).toBe(1)
+  end
+end

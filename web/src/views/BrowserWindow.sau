@@ -40,6 +40,15 @@ export class BrowserWindow extends View
     return true
   end
 
+  -- A finger held on the page and moved on takes what it is held on along
+  -- (`PageView.finger`), from under a link's menu too.
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    if event.kind == PointerKind.Move or event.kind == PointerKind.Up then
+      PageView.finger(self.browser, event.x, event.y, event.kind == PointerKind.Up)
+    end
+    return false
+  end
+
   fn tick(el: Element, dt: float) -> nil
     local browser = self.browser
     browser.turn()
@@ -229,6 +238,16 @@ export class BrowserWindow extends View
 
     local column: table<View> = {}
     local phone = Look.phone()
+    if browser.fullscreen then
+      -- The strip stays the window's own with no bar drawn: with none to
+      -- have it, the kit put one with the title over the page, which was
+      -- that much shorter, and a video in it smaller than the screen.
+      local high = Look.barHeight
+      if phone then
+        high = 0.0
+      end
+      Table.insert(column, StripClaim(Frame(height: 0.0), high, key: "strip"))
+    end
     if not browser.fullscreen and not phone then
       Table.insert(column, WebBar(browser, width, fn()
         BrowserWindow.pageMenu(context, browser, width)
@@ -424,7 +443,9 @@ export class BrowserWindow extends View
         end),
       }
       local x = origin.dx + context.element().size.width / 2.0 - 110.0
-      showMenu(context, x, origin.dy + Look.barHeight * 2.0, items: items, width: 220.0)
+      local y = origin.dy + Look.barHeight * 2.0
+      PageView.menuOf = showMenu(context, x, y, items: items, width: 220.0)
+      PageView.menuAt = Rect(x, y, 220.0, MenuRow.inset * 2.0 + MenuRow.height() * 3.0)
     end
   end
 

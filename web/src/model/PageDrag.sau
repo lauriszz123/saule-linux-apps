@@ -1,0 +1,79 @@
+-- Something dragged out of a page: a picture, a link or chosen text. The
+-- engine makes a file of it (`dragged PATH NAME`) and the window manager
+-- carries that; the page meanwhile carries on the same drag inside itself,
+-- so a page that moves its own things about still does.
+--
+-- With a mouse it is carried as soon as it is made. A finger scrolls the
+-- page: held still on something it has it made ready, and moved on it
+-- takes it along, as on an iPad.
+
+import webengine
+from shine import Mouse
+from "wmapi" import Clipping, WmApp
+from Tab import Tab
+
+export class PageDrag
+  -- What is carried, from its page, until the press ends; "" for nothing.
+  path: string = ""
+  -- Whether it is over this window, and whether the page takes it there.
+  over: boolean = false
+  takes: boolean = false
+  -- What a finger held on the page has ready, and what to call it.
+  ready: string = ""
+  local label: string = ""
+
+  -- What the engine said: "dragged PATH NAME", or "takes 1".
+  fn heard(shown: boolean, parts: table<string>) -> nil
+    if parts[1] == "takes" then
+      self.takes = parts[2] == "1"
+      if self.path != "" then
+        WmApp.dragAgain()
+      end
+      return
+    end
+    if not shown then
+      return
+    end
+    self.ready = parts[2] ?? ""
+    self.label = parts[3] ?? ""
+    if not Mouse.isTouch() then
+      self.off()
+    end
+  end
+
+  -- What is ready, handed to the window manager. False where nothing is.
+  fn off() -> boolean
+    local path = self.ready
+    self.ready = ""
+    if path == "" or not WmApp.drag({path}, self.label) then
+      return false
+    end
+    self.path = path
+    self.over = true
+    self.takes = false
+    return true
+  end
+
+  -- Whether `paths` are what was dragged out of the page here.
+  fn mine(paths: table<string>) -> boolean
+    return self.path != "" and paths[1] == self.path
+  end
+
+  -- The press ended. Whether what was dragged was let go of somewhere
+  -- else (another window, which may lie over the page): the page is not
+  -- to have it dropped on itself.
+  fn released() -> boolean
+    local elsewhere = self.path != "" and not self.over
+    self.path = ""
+    self.ready = ""
+    self.over = false
+    self.takes = false
+    return elsewhere
+  end
+
+  -- What a link or words dragged to the tabs or the address field open:
+  -- "" for a picture.
+  static fn opens(path: string) -> string
+    return Clipping.text(path) ?? ""
+  end
+end

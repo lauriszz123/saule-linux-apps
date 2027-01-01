@@ -135,6 +135,46 @@ export class Tab
     return tabs, Math.max(1, Math.min(shown, #tabs))
   end
 
+  -- The tabs open and the one shown, as Web is started with to show them
+  -- again (`again`).
+  static fn showing(tabs: table<Tab>, current: integer) -> table<string>
+    local out: table<string> = {"--tabs=" .. tostring(current)}
+    for tab in tabs do
+      if tab.blank() then
+        Table.insert(out, "--blank")
+      elseif tab.address != "" then
+        Table.insert(out, tab.address)
+      else
+        Table.insert(out, tab.loadingAddress)
+      end
+    end
+    return out
+  end
+
+  -- The tabs `arguments` say, with the titles of those among `kept`, and
+  -- the one to show; none where they say none: an address to open, or
+  -- nothing.
+  static fn again(arguments: table<string>, kept: table<Tab>) -> (table<Tab>, integer)
+    local tabs: table<Tab> = {}
+    if not String.starts(arguments[1] ?? "", "--tabs=") then
+      return tabs, 1
+    end
+    local shown = (String.sub(arguments[1]!, 8) as integer?) ?? 1
+    for i = 2, #arguments do
+      local tab = Tab()
+      if arguments[i]! != "--blank" then
+        tab.address = arguments[i]!
+      end
+      for other in kept do
+        if other.address == tab.address then
+          tab.title = other.title
+        end
+      end
+      Table.insert(tabs, tab)
+    end
+    return tabs, Math.max(1, Math.min(shown, #tabs))
+  end
+
   -- Its page stopped: for `why` ("memory" or anything else), said in
   -- its place until it is loaded again.
   fn crash(why: string) -> nil

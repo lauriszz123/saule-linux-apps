@@ -1,0 +1,62 @@
+from shine import Headless
+from uikit import *
+from "wmapi" import FakeWm
+from model import Browser
+from views import BrowserWindow, Look
+
+-- A page shown full screen (a video), in a window whose top strip is the
+-- app's own, as the desktop gives it.
+local fn favorites(t: Tester) -> float
+  return t.find("Favorites").frame.y
+end
+
+local fn shown(device: Device?) -> nil
+  while TitleStrip.claimed() do
+    TitleStrip.release()
+  end
+  Look.follow()
+  local browser = Browser()
+  local t = Tester(BrowserWindow(browser), width: 1280, height: 800, device: device)
+  Headless.setTitleBar(true, 76.0, 0.0)
+  t.settle()
+  expect(TitleStrip.claimed()).toBe(true)
+  local below = favorites(t)
+
+  browser.fullscreen = true
+  browser.touch()
+  t.settle()
+  -- The strip is still the page's window's own: no other is put there
+  -- with the title in it, over a page that much shorter.
+  expect(TitleStrip.claimed()).toBe(true)
+  expect(t.has(TitleStrip.title, AccessRole.Heading)).toBe(false)
+
+  browser.fullscreen = false
+  browser.touch()
+  t.settle()
+  expect(TitleStrip.claimed()).toBe(true)
+  expect(favorites(t)).toBe(below)
+  t.close()
+end
+
+describe "A page in full screen" do
+  before do
+    FakeWm.install()
+    Fake.home()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "has the whole of a computer's window" do
+    shown(nil)
+  end
+
+  test "has the whole of a tablet" do
+    shown(Device.tabletUpright())
+  end
+
+  test "has the whole of a phone" do
+    shown(Device.phoneUpright())
+  end
+end

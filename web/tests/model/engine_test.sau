@@ -1,5 +1,5 @@
 from uikit import *
-from model import EngineStart
+from model import Engine, EngineStart
 
 -- An engine start whose window is told each time something it shows
 -- changed, counting.
@@ -27,6 +27,7 @@ describe "the engine's start" do
 
   after do
     Os.unsetenv("SAULE_WEB_ENGINE")
+    Engine.toolsAt = "/run/saule/system/tools"
   end
 
   test "with no engine installed, Web waits for it and says so once" do
@@ -52,6 +53,26 @@ describe "the engine's start" do
     engine.turn()
     expect(engine.waiting).toBe(false)
     expect(Told.times).toBe(2)
+  end
+
+  test "started from a stick, why it is not there is said, and that it changed" do
+    local home = Fake.home()
+    Os.setenv("SAULE_WEB_ENGINE", home .. "/no-engine.so")
+    Engine.toolsAt = home .. "/tools"
+    written(Engine.toolsAt, "state\toffline\nat\t0\n")
+    local engine = started()
+    expect(engine.note()).toBe("")
+    engine.start()
+    expect(String.contains(engine.note(), "internet connection")).toBe(true)
+    written(Engine.toolsAt, "state\tunavailable\n")
+    engine.lookedAt -= 4.0
+    engine.turn()
+    expect(Told.times).toBe(2)
+    expect(String.contains(engine.note(), "more memory")).toBe(true)
+    written(Engine.toolsAt, "state\tinstalling\n")
+    engine.lookedAt -= 4.0
+    engine.turn()
+    expect(String.contains(engine.note(), "being installed")).toBe(true)
   end
 
   test "an engine that can't be opened is said, and not waited for" do

@@ -164,7 +164,7 @@ export class WebBar extends View
       Table.insert(layers, Positioned(child: StripGrip(), left: 0.0, top: 0.0, right: 0.0, bottom: 0.0, key: "grip"))
     end
     if faded() > 0.0 then
-      Table.insert(layers, Positioned(child: Motion(child: left, opacity: faded), left: leading, top: 0.0, bottom: 0.0, width: side, key: "left"))
+      Table.insert(layers, Positioned(child: TitleStrip.sliding(Motion(child: left, opacity: faded)), left: leading, top: 0.0, bottom: 0.0, width: side, key: "left"))
       Table.insert(layers, Positioned(child: Motion(child: right, opacity: faded), right: trailing, top: 0.0, bottom: 0.0, width: side, key: "right"))
     end
     Table.insert(layers, Positioned(child: row, left: 8.0, top: 0.0, right: 8.0, bottom: 0.0, key: "row"))

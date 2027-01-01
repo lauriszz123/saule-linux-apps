@@ -1,0 +1,107 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Address
+from WebApp import WebApp
+
+-- Files let go over Web beside a page, or opened with it: in tabs.
+describe "Files dropped on Web" do
+  after do
+    FakeWm.remove()
+  end
+
+  test "with no page there, each opens in a tab of its own" do
+    Fake.home()
+    local wm = FakeWm.install()
+    local app = WebApp()
+    expect(wm.carry({"/a/My page.html"}, 100.0, 20.0)).toBe("copy")
+    wm.letGo({"/a/My page.html", "/a/b.pdf"}, 100.0, 20.0)
+    expect(app.browser.tab().loadingAddress).toBe("file:///a/b.pdf")
+    expect(app.browser.tabs[app.browser.current - 1]!.loadingAddress).toBe("file:///a/My%20page.html")
+  end
+
+  test "a folder is not taken" do
+    Fake.home()
+    local wm = FakeWm.install()
+    local app = WebApp()
+    expect(wm.carry({"/a/Letters/"}, 100.0, 20.0)).toBe("")
+  end
+
+  test "asked to open several, it opens them all" do
+    Fake.home()
+    local wm = FakeWm.install()
+    local app = WebApp()
+    local had = #app.browser.tabs
+    wm.open({"/a/one.html", "https://example.com"})
+    expect(#app.browser.tabs).toBe(had + 2)
+    expect(app.browser.tab().loadingAddress).toBe("https://example.com")
+  end
+
+  -- Something dragged out of a page, as Web hands it over.
+  local clipping = fn(name: string, text: string) -> string
+    local folder = Os.tmpname() .. "-run"
+    Os.mkdir(folder)
+    folder = folder .. "/saule-dragged"
+    Os.mkdir(folder)
+    local file = Io.open(folder .. "/" .. name, IoMode.Write)!
+    file.write(text)
+    file.close()
+    return folder .. "/" .. name
+  end
+
+  test "what is dragged out of a page goes to the window manager, and back over the page is the page's own" do
+    Fake.home()
+    local wm = FakeWm.install()
+    local app = WebApp()
+    local browser = app.browser
+    local link = clipping("A place.webloc", "<string>https://example.org/a</string>")
+    local drag = browser.files.drag
+    browser.files.told(browser, true, {"dragged", link, "A place.webloc"})
+    expect(wm.dragged).toEqual({link})
+    -- No page here: the whole window is beside it, and a link opens there.
+    expect(wm.carry({link}, 100.0, 20.0)).toBe("copy")
+    expect(wm.dragMarked).toBe(true)
+    wm.letGo({link}, 100.0, 20.0)
+    expect(browser.tab().loadingAddress).toBe("https://example.org/a")
+    expect(drag.released()).toBe(false)
+    -- Gone over another window as it is let go of: not the page's.
+    browser.files.told(browser, true, {"dragged", link, "A place.webloc"})
+    wm.carry({link}, 100.0, 20.0)
+    wm.carryOff()
+    expect(drag.released()).toBe(true)
+    expect(drag.path).toBe("")
+  end
+
+  test "a picture is not opened by its own window" do
+    Fake.home()
+    local wm = FakeWm.install()
+    local app = WebApp()
+    local picture = clipping("cat.png", "x")
+    app.browser.files.told(app.browser, true, {"dragged", picture, "cat.png"})
+    expect(wm.carry({picture}, 100.0, 20.0)).toBe("")
+  end
+
+  test "a page in a tab behind drags nothing" do
+    Fake.home()
+    local wm = FakeWm.install()
+    local app = WebApp()
+    app.browser.files.told(app.browser, false, {"dragged", "/a/b.png", "b.png"})
+    expect(#wm.dragged).toBe(0)
+  end
+
+  test "files a page has no place for open, the first in its tab" do
+    Fake.home()
+    FakeWm.install()
+    local browser = WebApp().browser
+    local had = #browser.tabs
+    browser.files.told(browser, true, {"undropped", "left", "/a/one.pdf", "/a/two.pdf"})
+    expect(browser.tab().loadingAddress).toBe("file:///a/one.pdf")
+    expect(#browser.tabs).toBe(had + 1)
+    browser.files.told(browser, true, {"undropped", "large", "/a/film.mkv"})
+    expect(browser.notice).toBe("The file is too large for this webpage.")
+    expect(#browser.tabs).toBe(had + 1)
+  end
+
+  test "a link kept as a file opens where it goes" do
+    expect(Address.file(clipping("A.webloc", "<string>https://example.org/a</string>"))).toBe("https://example.org/a")
+  end
+end

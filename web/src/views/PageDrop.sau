@@ -1,0 +1,98 @@
+-- What is let go of over Web's window. Files over the page are dropped on
+-- what is there, beside it (the bar, the tabs) or with no page there they
+-- open in tabs; and what was dragged out of the page itself, back over
+-- it, is the page's own to take.
+
+from "wmapi" import Carried, CarryTarget, TakesFiles
+from model import Address, Browser, PageDrag, PageFiles
+from BrowserWindow import BrowserWindow
+
+export class PageDrop implements CarryTarget
+  browser: Browser
+
+  fn init(browser: Browser)
+    self.browser = browser
+  end
+
+  -- How far down the page, in its points; below 0 beside it.
+  local fn down(files: Carried) -> float
+    if self.browser.tab().page == nil or self.browser.overview then
+      return -1.0
+    end
+    return files.y - BrowserWindow.pageTop(self.browser)
+  end
+
+  fn over(files: Carried) -> string
+    local drag = self.browser.files.drag
+    if drag.mine(files.paths) then
+      drag.over = true
+      if self.down(files) >= 0.0 then
+        if drag.takes then
+          return "move"
+        end
+        return ""
+      end
+      if PageDrag.opens(files.paths[1]!) == "" then
+        return ""
+      end
+      return "copy"
+    end
+    if #PageDrop.plain(files.paths) == 0 then
+      return ""
+    end
+    return "copy"
+  end
+
+  fn left()
+    self.browser.files.drag.over = false
+  end
+
+  fn dropped(files: Carried) -> string
+    local browser = self.browser
+    local how = self.over(files)
+    if how == "" then
+      return ""
+    end
+    local down = self.down(files)
+    if browser.files.drag.mine(files.paths) then
+      -- On the page, the page has it from its own drag.
+      if down < 0.0 then
+        browser.openTab(Address.of(PageDrag.opens(files.paths[1]!)))
+      end
+      return how
+    end
+    local paths = PageDrop.plain(files.paths)
+    if down >= 0.0 then
+      PageFiles.drop(browser.tab(), paths, files.x, down)
+    else
+      browser.overview = false
+      PageDrop.open(browser, paths)
+    end
+    return how
+  end
+
+  -- The page shows where its own things go itself.
+  fn marks() -> boolean
+    return self.browser.files.drag.path != ""
+  end
+
+  -- Those that are files: a page is given no folder.
+  static local fn plain(paths: table<string>) -> table<string>
+    local out: table<string> = {}
+    for path in paths do
+      if not TakesFiles.folder(path) then
+        Table.insert(out, path)
+      end
+    end
+    return out
+  end
+
+  -- Each address or file in a tab of its own, the last shown.
+  static fn open(browser: Browser, given: table<string>) -> nil
+    for each in given do
+      if each != "" then
+        browser.openTab(Address.file(each))
+      end
+    end
+  end
+end

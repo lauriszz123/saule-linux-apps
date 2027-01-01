@@ -2,37 +2,46 @@
 
 from uikit import *
 from "wmapi" import WmApp
-from model import Browser, PageFiles
-from views import BrowserWindow, Look
+from model import Browser, Tab
+from views import BrowserWindow, Look, PageDrop
 from "wmapi" import SystemLook
 
 export class WebApp extends App
   browser: Browser
 
-  fn init()
+  fn init(browser: Browser? = nil)
     self.super()
-    self.browser = Browser()
+    self.browser = browser ?? Browser()
     WmApp.describe("Web", Project.version, "Browse the web.")
-    local browser = self.browser
-    -- An address the app was started with, or asked to open since (a
-    -- link opened in another app): in a new tab, shown.
-    local first = Os.args()[1] ?? ""
-    if first != "" then
-      browser.openTab(first)
+    browser = self.browser
+    -- Addresses or files the app was started with, or asked to open since
+    -- (a link opened in another app, files let go on its icon in the
+    -- Dock): each in a new tab, the last shown.
+    -- Or with the tabs a window of it had at the last log-out, which are
+    -- then its own.
+    local tabs, shown = Tab.again(Os.args(), browser.tabs)
+    if #tabs > 0 then
+      browser.tabs = tabs
+      browser.current = shown
+    else
+      PageDrop.open(browser, Os.args())
     end
+    -- And its tabs said, for the next login.
+    AppLoop.watch(fn() -> boolean
+      WmApp.showing(Tab.showing(browser.tabs, browser.current))
+      return false
+    end)
     WmApp.onOpen(fn(arguments: table<string>)
-      local address = arguments[1] ?? ""
-      if address != "" then
-        browser.openTab(address)
+      PageDrop.open(browser, arguments)
+    end)
+    -- Out of a video's full screen by the window manager's own way out.
+    WmApp.onFullScreen(fn(on: boolean)
+      if not on and browser.fullscreen then
+        browser.leaveFullscreen()
       end
     end)
-    -- Files dragged here from Files, let go over the page: dropped on
-    -- what is there, as a browser takes them from the desktop.
-    WmApp.onDrop(fn(paths: table<string>, x: float, y: float)
-      if browser.tab().page != nil and not browser.overview then
-        PageFiles.drop(browser.tab(), paths, x, y - BrowserWindow.pageTop(browser))
-      end
-    end)
+    -- What is dragged here, and what a page's own drag comes back as.
+    WmApp.onDrag(PageDrop(browser))
   end
 
   fn body() -> Scene

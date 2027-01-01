@@ -52,10 +52,7 @@ export class StartPage extends View
     end
 
     local sections: table<View> = {}
-    local note = browser.engine.problem
-    if note == "" and browser.engine.waiting then
-      note = "Web is being installed or updated. Pages open once it's ready."
-    end
+    local note = browser.engine.note()
     if note != "" then
       Table.insert(sections, Text(note).font(Look.textSize).foregroundStyle(SystemLook.dimText))
     end

@@ -3,13 +3,24 @@
 -- dropped on it from Files.
 
 import webengine
+from Address import Address
+from PageDrag import PageDrag
 from Tab import Tab
+
+-- What opens pages and says things: the browser.
+export interface PageOpener
+  fn say(text: string) -> nil
+  fn load(address: string) -> nil
+  fn openTab(address: string, behind: boolean = false) -> nil
+end
 
 export class PageFiles
   -- A file field on the tab shown asked which files, and whether it takes
   -- more than one.
   asked: boolean = false
   multiple: boolean = false
+  -- What is dragged out of a page.
+  drag: PageDrag = PageDrag()
   -- The tab whose page asked.
   local tab: Tab? = nil
 
@@ -25,6 +36,19 @@ export class PageFiles
     self.tab = tab
   end
 
+  -- What else the engine says of files dropped on a page, and of what is
+  -- dragged out of one. Whether there is something to show for it.
+  fn told(browser: PageOpener, shown: boolean, parts: table<string>) -> boolean
+    if parts[1] == "undropped" and shown then
+      PageFiles.refused(browser, parts)
+      return true
+    end
+    if parts[1] == "dragged" or parts[1] == "takes" then
+      self.drag.heard(shown, parts)
+    end
+    return false
+  end
+
   -- The files chosen, a path each; none for cancelled.
   fn choose(paths: table<string>) -> nil
     local tab = self.tab
@@ -33,6 +57,26 @@ export class PageFiles
     end
     self.asked = false
     self.tab = nil
+  end
+
+  -- What became of files dropped on the page: "undropped left PATH…" where
+  -- it has no place for them, "undropped large PATH…" where they are more
+  -- than it can be given.
+  static fn refused(browser: PageOpener, parts: table<string>) -> nil
+    if parts[2] == "large" then
+      browser.say("The file is too large for this webpage.")
+      return
+    end
+    -- Opened, as Safari does: the first in place of the page, which Back
+    -- returns to, the others in tabs of their own.
+    for i = 3, #parts do
+      local address = Address.file(parts[i]!)
+      if i == 3 then
+        browser.load(address)
+      else
+        browser.openTab(address, true)
+      end
+    end
   end
 
   -- `paths` dropped on `tab`'s page at (`x`, `y`) in its points.

@@ -53,17 +53,33 @@ export class Engine
     return false
   end
 
+  -- Where the system says how what it installs is going, and the word it
+  -- says it with: "installing", "done", or, started from a stick with
+  -- nothing installed, "unavailable" (not enough memory for the engine)
+  -- or "offline" (it is to be fetched, and there is no network); "" for
+  -- nothing said.
+  static toolsAt: string = "/run/saule/system/tools"
+
+  static fn state() -> string
+    local file = Io.open(Engine.toolsAt, IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local said = file!.read("a") ?? ""
+    file!.close()
+    for line in String.split(said, "\n") do
+      if String.starts(line, "state\t") then
+        return String.trim(String.sub(line, 7, String.len(line)))
+      end
+    end
+    return ""
+  end
+
   -- A new engine being installed by the system (after an update, see
   -- saule-system's `tools`): what is installing is in the incoming
   -- folder's index, where that can be read.
   static fn coming() -> boolean
-    local state = Io.open("/run/saule/system/tools", IoMode.Read)
-    if state == nil then
-      return false
-    end
-    local said = state!.read("a") ?? ""
-    state!.close()
-    if not String.contains(said, "state\tinstalling") then
+    if Engine.state() != "installing" then
       return false
     end
     local index = Io.open("/data/system/var/cache/pkg/incoming/index", IoMode.Read)
@@ -123,6 +139,8 @@ export class EngineStart
   -- again every 3 s from `lookedAt`.
   waiting: boolean
   lookedAt: float
+  -- What the system said of it when last looked at (`Engine.state`).
+  local state: string = ""
   -- It is making ready what takes long, on a thread of its own
   -- (`Web.prepare`), for the render node `node`.
   preparing: boolean
@@ -154,6 +172,7 @@ export class EngineStart
     if not Os.exists(Engine.library()) or Engine.coming() then
       if not self.waiting then
         self.waiting = true
+        self.state = Engine.state()
         self.lookedAt = Os.clock()
         self.changed()
       end
@@ -198,6 +217,20 @@ export class EngineStart
     return true
   end
 
+  -- What the window says while pages cannot be shown, or "".
+  fn note() -> string
+    if self.problem != "" or not self.waiting then
+      return self.problem
+    end
+    if self.state == "unavailable" then
+      return "Web needs more memory than this computer has free. It works once Saule Linux is installed."
+    end
+    if self.state == "offline" then
+      return "Web needs an internet connection the first time. Pages open once it's ready."
+    end
+    return "Web is being installed or updated. Pages open once it's ready."
+  end
+
   -- Each time round the app's loop: the window is told once the engine
   -- is ready or there, and the page view asks for its page again.
   fn turn() -> nil
@@ -209,6 +242,9 @@ export class EngineStart
       self.lookedAt = Os.clock()
       if Os.exists(Engine.library()) and not Engine.coming() then
         self.waiting = false
+        self.changed()
+      elseif Engine.state() != self.state then
+        self.state = Engine.state()
         self.changed()
       end
     end

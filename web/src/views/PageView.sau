@@ -39,6 +39,20 @@ export class PageView extends View
   -- the first finger's touch taken back from the page so it does not
   -- scroll it too, and its moves kept from it until it lifts.
   static pinching: boolean = false
+  -- A finger down on the page: where, on the page and in the window, and
+  -- since when; none once it scrolls. Held still long enough, what is
+  -- under it is made ready to be taken along (`PageDrag`).
+  static local heldOn: Offset? = nil
+  static local heldAt: Offset = Offset(0.0, 0.0)
+  static local heldSince: float = 0.0
+  static local askedFor: boolean = false
+  -- The menu of a link held down, and the room it takes in the window.
+  static menuOf: OverlayHandle? = nil
+  static menuAt: Rect = Rect(0.0, 0.0, 0.0, 0.0)
+  -- How far it goes, in points, before it scrolls, and off the place it
+  -- was held before it drags.
+  static const still: float = 10.0
+  static const beyond: float = 14.0
   -- What the finger tells the page, printed (SAULE_WEB_TOUCH=1).
   static saysTouches: boolean = Os.getenv("SAULE_WEB_TOUCH") == "1"
 
@@ -60,6 +74,7 @@ export class PageView extends View
   fn tick(el: Element, dt: float) -> nil
     PageView.lift()
     local browser = self.browser
+    PageView.hold(browser)
     local page = browser.shownPage()
     if page == nil then
       return
@@ -93,6 +108,61 @@ export class PageView extends View
     if PageView.saysTouches then
       print(String.format("touch %s %.1f %.1f at %.3f", kind, x, y, Os.clock()))
     end
+  end
+
+  -- A finger held where it went down: what is there is asked for once.
+  static local fn hold(browser: Browser) -> nil
+    local at = PageView.heldOn
+    if at == nil or PageView.askedFor then
+      return
+    end
+    local due = PageView.heldSince + GestureArea.holdTime
+    if Timer.getTime() < due then
+      Repaint.requestMarkedAt(due)
+      return
+    end
+    PageView.askedFor = true
+    browser.tab().page?.lift(at!.dx, at!.dy)
+  end
+
+  -- The finger is now at (`x`, `y`) in the window, or was lifted (`up`).
+  -- Told by the window: under a link's menu the page hears of it no more.
+  static fn finger(browser: Browser, x: float, y: float, up: boolean) -> nil
+    if PageView.heldOn == nil then
+      return
+    end
+    local drag = browser.files.drag
+    if up or PageView.pinching then
+      PageView.heldOn = nil
+      drag.ready = ""
+      return
+    end
+    local dx = x - PageView.heldAt.dx
+    local dy = y - PageView.heldAt.dy
+    local far = dx * dx + dy * dy
+    if not PageView.askedFor then
+      if far > PageView.still * PageView.still then
+        PageView.heldOn = nil
+      end
+      return
+    end
+    local menu = PageView.menuAt
+    local over = PageView.menuOf != nil and x >= menu.x and x < menu.x + menu.width and y >= menu.y and y < menu.y + menu.height
+    if over or drag.ready == "" or far < PageView.beyond * PageView.beyond then
+      return
+    end
+    PageView.heldOn = nil
+    if PageView.menuOf != nil then
+      PageView.menuOf!.dismiss()
+      PageView.menuOf = nil
+    end
+    -- The page is not scrolled by it too, nor its link opened.
+    local page = browser.tab().page
+    if page != nil then
+      PageView.touch(page!, "cancel", PageView.touchedX, PageView.touchedY)
+    end
+    PageView.pinching = true
+    drag.off()
   end
 
   -- A finger let go of in the frame before, told now.
@@ -243,6 +313,12 @@ export class PageView extends View
         if Touch.on() then
           PageView.lift()
           PageView.touch(page!, "down", x, y)
+          PageView.heldOn = Offset(x, y)
+          PageView.heldAt = Offset(event.x, event.y)
+          PageView.heldSince = Timer.getTime()
+          PageView.askedFor = false
+          PageView.menuOf = nil
+          PageView.hold(self.browser)
         else
           page!.pointer("down", x, y, event.button)
         end
@@ -279,6 +355,11 @@ export class PageView extends View
           PageView.liftX = x
           PageView.liftY = y
           Repaint.requestMarked()
+        elseif self.browser.files.drag.released() then
+          -- What was dragged out of it went to another window, which may
+          -- lie over it: not let go of on the page as well.
+          page!.pointer("move", -10.0, -10.0, 0)
+          page!.pointer("up", -10.0, -10.0, event.button)
         else
           page!.pointer("up", x, y, event.button)
         end

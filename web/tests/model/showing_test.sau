@@ -1,0 +1,29 @@
+from model import Tab
+
+-- The tabs, as Web is started with at the next login.
+
+describe "The tabs said" do
+  test "are the same tabs again, with their titles and the one shown" do
+    local tabs = {Tab("https://a.org/", "A"), Tab(), Tab("https://b.org/x?y=1", "B")}
+    local said = Tab.showing(tabs, 3)
+    local again, shown = Tab.again(said, {Tab("https://b.org/x?y=1", "B")})
+    expect(#again).toBe(3)
+    expect(shown).toBe(3)
+    expect(again[1].address).toBe("https://a.org/")
+    expect(again[2].blank()).toBeTrue()
+    expect(again[3].label()).toBe("B")
+  end
+
+  test "one on its way is the address it goes to" do
+    local tab = Tab()
+    tab.loadingAddress = "https://c.org/"
+    expect(Tab.showing({tab}, 1)).toEqual({"--tabs=1", "https://c.org/"})
+  end
+
+  test "an address to open is not that" do
+    local tabs, _shown = Tab.again({"https://a.org/"}, {})
+    expect(#tabs).toBe(0)
+    local none, _one = Tab.again({}, {})
+    expect(#none).toBe(0)
+  end
+end

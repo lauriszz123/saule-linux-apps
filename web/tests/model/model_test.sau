@@ -16,6 +16,12 @@ describe "Address" do
   test "a site with a port is a site, not a scheme" do
     expect(Address.hasScheme("localhost:8080")).toBe(false)
     expect(Address.of("localhost:8080")).toBe("https://localhost:8080")
+    expect(Address.of("nas.local:5000/a")).toBe("https://nas.local:5000/a")
+    expect(Address.hasScheme("10.0.0.2:8765/")).toBe(false)
+  end
+
+  test "a file is shown by its name" do
+    expect(Address.site(Address.file("/home/a/My File + 1.txt"))).toBe("My File + 1.txt")
   end
 
   test "words are searched for" do

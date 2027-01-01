@@ -3,9 +3,11 @@
 -- they come: the bar under one going fills (or moves to and fro where its
 -- size is not known), and the bytes and the speed under its name count
 -- up. One going can be paused, and resumed where it was, or cancelled.
--- One that is there opens its folder in Files. Closed by a tap outside
+-- One that is there opens its folder in Files, and can be dragged out, as
+-- from Safari's (a finger holds it first). Closed by a tap outside
 -- it; opened again, it is as things are then.
 
+from shine import Mouse
 from uikit import *
 from model import Browser, FileDownload
 from Look import Look
@@ -238,12 +240,38 @@ class DownloadRow extends View
       Appear(mark, id: shows, rise: 0.0)
     end.padding(insets: EdgeInsets.symmetric(horizontal: 16.0, vertical: 9.0))
     local path = download.path
-    local row = Pressable.row(line, enabled: there, onTap: fn()
+    local held = context.data().scratch
+    local lift = fn()
+      if there and held.lifted != true and Os.exists(path) then
+        held.lifted = true
+        WmApp.drag({path}, name)
+      end
+    end
+    local row = Pressable.row(line, enabled: there, onTapAt: fn(x: float, y: float)
+      held.lifted = false
+      held.x = x
+      held.y = y
+    end, onTap: fn()
+      if held.lifted == true then
+        return
+      end
       local parts = String.split(path, "/")
       Table.remove(parts)
       WmApp.launch("files", {Table.concat(parts, "/")})
       onClose()
     end)
+    row.onDragTo = fn(x: float, y: float)
+      local dx = x - ((held.x as float?) ?? x)
+      local dy = y - ((held.y as float?) ?? y)
+      if not Mouse.isTouch() and dx * dx + dy * dy > 64.0 then
+        lift()
+      end
+    end
+    row.onHold = fn()
+      if Mouse.isTouch() then
+        lift()
+      end
+    end
     if there then
       return row.accessibility(role: AccessRole.Button, label: "Show " .. name .. " in Files")
     end
