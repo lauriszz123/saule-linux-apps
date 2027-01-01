@@ -67,6 +67,11 @@ export class Sidebar extends View
         key: tab
       )
     end
+    -- All of the width there is, where the list fills the window.
+    local wide = Style.sidebarWidth - 20.0
+    if stacked then
+      wide = 10000.0
+    end
     local search = SearchField(
       value: store.search,
       onChanged: fn(text: string)
@@ -86,7 +91,7 @@ export class Sidebar extends View
           store.choose("search")
         end
       end,
-      width: Style.sidebarWidth - 20.0,
+      width: wide,
       key: "search"
     )
     local rows: table<View> = {search, Spacer().frame(height: 8.0), row("discover")}

@@ -139,12 +139,17 @@ export class Sidebar extends View
         end
       end
     end
+    -- All of the width there is, where the list fills the window.
+    local wide = Style.sidebarWidth - 20.0
+    if self.stacked then
+      wide = 10000.0
+    end
     local field = SearchField(
       value: query,
       onChanged: fn(text: string)
         typed.set(text)
       end,
-      width: Style.sidebarWidth - 20.0,
+      width: wide,
       key: "search"
     )
     local search = KeyboardListener(child: field, onKeyDown: fn(e: KeyEvent) -> boolean
