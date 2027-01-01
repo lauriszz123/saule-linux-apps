@@ -1,0 +1,186 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Clip, Looked, LookKind, Pages
+
+-- What Quick Look makes of a file: in `Looked`, without its window.
+class Desk
+  static home: string = ""
+  static window: Tester? = nil
+
+  static fn write(name: string, text: string) -> string
+    local path = Desk.home .. "/" .. name
+    local file = Io.open(path, IoMode.Write)!
+    file.write(text)
+    file.close()
+    return path
+  end
+
+  -- What `make` writes, with the computer's own programs; "" without.
+  static fn made(name: string, arguments: table<string>) -> string
+    if not Clip.there() then
+      return ""
+    end
+    local path = Desk.home .. "/" .. name
+    local words: table<string> = {"-v", "error", "-nostdin", "-y"}
+    for word in arguments do
+      Table.insert(words, word)
+    end
+    Table.insert(words, path)
+    Os.spawn(Clip.player, words)!.wait()
+    return path
+  end
+
+  -- Stepped until `done`, for no more than some seconds.
+  static fn wait(looked: Looked, done: fn() -> boolean) -> boolean
+    local since = Os.clock()
+    while not done() do
+      if Os.clock() - since > 15.0 then
+        return false
+      end
+      looked.step(0.02)
+      Os.sleep(0.02)
+    end
+    return true
+  end
+end
+
+describe "A file in Quick Look" do
+  before do
+    FakeWm.install()
+    Desk.home = Fake.home()
+    -- A picture is read for a window.
+    Desk.window = Tester(Text("a window"))
+  end
+
+  after do
+    Desk.window!.close()
+    FakeWm.remove()
+  end
+
+  test "a text is shown, its beginning where it is long" do
+    local looked = Looked()
+    looked.open(Desk.write("notes", "one\n\ttwo\r\nthree"))
+    expect(looked.kind).toBe(LookKind.Text)
+    expect(String.join("|", looked.lines)).toBe("one|    two|three")
+    expect(looked.cut).toBeFalse()
+    -- Cut in the middle of a letter of two bytes, and still a text.
+    looked.open(Desk.write("long.txt", "a" .. String.rep("ė", Looked.most)))
+    expect(looked.kind).toBe(LookKind.Text)
+    expect(looked.cut).toBeTrue()
+    looked.close()
+  end
+
+  test "what is no text is its icon, and nothing of it is read as one" do
+    local looked = Looked()
+    looked.open(Desk.write("thing.bin", "abc" .. String.char(0) .. "def"))
+    expect(looked.kind).toBe(LookKind.Card)
+    looked.open(Desk.home .. "/not there")
+    expect(looked.kind).toBe(LookKind.Card)
+    expect(looked.entry == nil).toBeTrue()
+  end
+
+  test "a folder is counted beside it" do
+    local folder = Desk.home .. "/Things"
+    Os.mkdir(folder, true)
+    Desk.write("Things/a", String.rep("x", 5000))
+    local looked = Looked()
+    looked.open(folder)
+    expect(looked.kind).toBe(LookKind.Card)
+    expect(Desk.wait(looked, fn() -> boolean
+      return looked.held != ""
+    end)).toBeTrue()
+    expect(looked.busy()).toBeFalse()
+  end
+
+  test "a line longer than the panel goes on below, broken at a space" do
+    expect(String.join("|", Looked.wrapped({"abcdefgh ijkl", "short", "0123456789abc"}, 10))).toBe("abcdefgh |ijkl|short|0123456789|abc")
+  end
+
+  test "a photograph is made smaller beside it, and the next file does not wait" do
+    local path = Desk.made("photo.jpg", {"-f", "lavfi", "-i", "testsrc2=s=4000x3000", "-frames:v", "1"})
+    local helper = Os.cwd() .. "/../../saule-linux/pdf/target/release/saule-pdf"
+    if path == "" or not Os.exists(helper) then
+      return
+    end
+    Os.setenv("SAULE_PDF", helper)
+    local looked = Looked()
+    looked.open(path)
+    expect(looked.kind).toBe(LookKind.Waiting)
+    expect(looked.busy()).toBeTrue()
+    expect(Desk.wait(looked, fn() -> boolean
+      return looked.kind == LookKind.Picture
+    end)).toBeTrue()
+    expect(looked.picture!.width).toBe(2048)
+    expect(looked.width).toBe(4000.0)
+    looked.open(path)
+    looked.open(Desk.write("a.txt", "words"))
+    expect(looked.kind).toBe(LookKind.Text)
+    expect(looked.busy()).toBeFalse()
+    looked.close()
+    Os.unsetenv("SAULE_PDF")
+  end
+
+  test "a video plays, stands still, goes where it is asked and ends" do
+    local path = Desk.made("film.mp4", {
+      "-f", "lavfi", "-i", "testsrc2=s=320x200:r=25:d=2", "-f", "lavfi", "-i", "sine=f=440:d=2", "-pix_fmt", "yuv420p",
+    })
+    if path == "" then
+      return
+    end
+    -- The sound taken in real time and heard by nobody.
+    Clip.heard = {"-af", "arealtime", "-f", "null", "-"}
+    local looked = Looked()
+    looked.open(path)
+    expect(Desk.wait(looked, fn() -> boolean
+      return looked.kind == LookKind.Clip and looked.clip!.drawn > 3
+    end)).toBeTrue()
+    local clip = looked.clip!
+    expect(clip.width).toBe(320)
+    expect(clip.sounds).toBeTrue()
+    expect(clip.picture!.width).toBe(320)
+    clip.pause()
+    local at = clip.position()
+    clip.step(0.5)
+    expect(clip.position()).toBe(at)
+    clip.seek(1.5)
+    clip.play()
+    expect(clip.position()).toBe(1.5)
+    expect(Desk.wait(looked, fn() -> boolean
+      return not clip.playing
+    end)).toBeTrue()
+    expect(clip.position()).toBe(0.0)
+    looked.close()
+  end
+
+  test "a video keeps time where its sound is swallowed at once" do
+    local path = Desk.made("film.mp4", {
+      "-f", "lavfi", "-i", "testsrc2=s=320x200:r=25:d=6", "-f", "lavfi", "-i", "sine=f=440:d=6", "-pix_fmt", "yuv420p",
+    })
+    if path == "" then
+      return
+    end
+    Clip.heard = {"-f", "null", "-"}
+    local looked = Looked()
+    looked.open(path)
+    expect(Desk.wait(looked, fn() -> boolean
+      return looked.kind == LookKind.Clip and looked.clip!.drawn > 15
+    end)).toBeTrue()
+    expect(looked.clip!.playing).toBeTrue()
+    expect(looked.clip!.position() < 3.0).toBeTrue()
+    looked.close()
+  end
+
+  test "the cover of a song is no video, and one held upright is turned" do
+    local clip = Clip("/nowhere")
+    clip.read("codec_type=audio\nDISPOSITION:attached_pic=0\ncodec_type=video\nwidth=500\nheight=500\nDISPOSITION:attached_pic=1\nduration=12.5\n")
+    expect(clip.width).toBe(0)
+    expect(clip.sounds).toBeTrue()
+    expect(clip.length).toBe(12.5)
+    local film = Clip("/nowhere")
+    film.read("codec_type=video\nwidth=1920\nheight=1080\nDISPOSITION:attached_pic=0\nrotation=-90\nduration=3\n")
+    expect(film.width).toBe(1080)
+    expect(film.across).toBe(540)
+    clip.close()
+    film.close()
+  end
+end

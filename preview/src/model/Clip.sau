@@ -1,0 +1,423 @@
+-- A video or a sound in Quick Look, played by the computer's `ffmpeg`:
+-- one of it for the picture, a photograph after another through a pipe
+-- that holds no more than it has room for, so that nothing is read ahead
+-- of what is shown; and one for the sound, which it plays itself and says
+-- how far it is. The sound keeps the time: a picture that comes late is
+-- left out.
+--
+-- Nothing here waits: `step`, from the window's tick, takes what there is.
+
+from Picture import Picture
+
+export class Clip
+  path: string
+  -- Whether it is known what it is, and that it cannot be played.
+  known: boolean = false
+  failed: boolean = false
+
+  -- How large the picture is, and in what it is drawn; 0 by 0 for a
+  -- sound.
+  width: integer = 0
+  height: integer = 0
+  across: integer = 0
+  down: integer = 0
+  sounds: boolean = false
+  -- How long it is, in seconds; 0 where that is not said.
+  length: float = 0.0
+
+  picture: Picture? = nil
+  playing: boolean = false
+  -- Goes up with each new picture.
+  drawn: integer = 0
+
+  local asking: Process? = nil
+  local asked: string = ""
+  local frames: Process? = nil
+  local sound: Process? = nil
+  -- What it says of how far it is, and when it was started.
+  local told: string = ""
+  local toldAt: float = -1.0
+  local soundSince: float = 0.0
+  local soundBase: float = 0.0
+  -- The one picture on its way, where it is put to be read, and how long
+  -- it is: 0 before that was said.
+  local head: string = ""
+  local size: integer = 0
+  local waits: integer = 0
+  local part: bytes
+  local file: string = ""
+
+  -- Where in it the pictures now began, how many of them were taken, and
+  -- where it is.
+  local base: float = 0.0
+  local taken: integer = 0
+  local clock: float = 0.0
+  local started: boolean = false
+
+  static player: string = "/usr/bin/ffmpeg"
+  static asker: string = "/usr/bin/ffprobe"
+  -- Where the sound goes: the sound card, as every Linux app's.
+  static heard: table<string> = {"-f", "alsa", "default"}
+  -- Pictures a second, and the longest side of one: what a small computer
+  -- keeps up with, and enough for a panel.
+  static rate: float = 24.0
+  static longest: integer = 960
+  -- How far what is heard is behind what the card was given, in seconds;
+  -- and how far the clock may be from the sound before it is set by it.
+  static behind: float = 0.1
+  static apart: float = 0.15
+
+  fn init(path: string)
+    self.path = path
+    self.part = Bytes.empty()
+    self.asking = Os.spawn(Clip.asker, {
+      "-v", "error",
+      "-show_entries", "stream=codec_type,width,height:stream_disposition=attached_pic:stream_side_data=rotation:format=duration",
+      "-of", "default=noprint_wrappers=1",
+      "file:" .. path,
+    })
+    if self.asking == nil then
+      self.failed = true
+    end
+  end
+
+  static fn there() -> boolean
+    return Os.exists(Clip.player) and Os.exists(Clip.asker)
+  end
+
+  static fn plays(ending: string) -> boolean
+    return Clip.isVideo(ending) or Table.contains({"mp3", "m4a", "aac", "flac", "ogg", "oga", "opus", "wav", "aif", "aiff", "wma"}, ending)
+  end
+
+  static fn isVideo(ending: string) -> boolean
+    return Table.contains({"mp4", "m4v", "mov", "mkv", "webm", "avi", "mpg", "mpeg", "ogv", "3gp", "wmv", "flv", "ts"}, ending)
+  end
+
+  -- What `ffprobe` said of it. A sound's cover is no video.
+  fn read(said: string) -> nil
+    local kind = ""
+    local width = 0
+    local height = 0
+    local turned = false
+    local done = fn()
+      if kind == "video" and self.width == 0 and width > 0 and height > 0 then
+        self.width = width
+        self.height = height
+      elseif kind == "audio" then
+        self.sounds = true
+      end
+      kind = ""
+    end
+    for line in String.split(said, "\n") do
+      local words = String.split(String.trim(line), "=")
+      local value = words[2] ?? ""
+      match words[1]
+        case "codec_type" then
+          done()
+          kind = value
+          width = 0
+          height = 0
+        case "width" then
+          width = (value as integer?) ?? 0
+        case "height" then
+          height = (value as integer?) ?? 0
+        case "DISPOSITION:attached_pic" then
+          if value == "1" then
+            kind = ""
+          end
+        case "rotation" then
+          turned = value == "90" or value == "-90" or value == "270" or value == "-270"
+        case "duration" then
+          self.length = Math.max((value as float?) ?? 0.0, 0.0)
+        case _ then nil
+      end
+    end
+    done()
+    if turned then
+      width = self.width
+      self.width = self.height
+      self.height = width
+    end
+    self.known = true
+    self.failed = self.width == 0 and not self.sounds
+    if self.width > 0 then
+      local share = Math.min((Clip.longest as float) / (Math.max(self.width, self.height) as float), 1.0)
+      -- Even, as a video's sides are.
+      self.across = Math.max(Math.floor((self.width as float) * share / 2.0) * 2, 2)
+      self.down = Math.max(Math.floor((self.height as float) * share / 2.0) * 2, 2)
+    end
+  end
+
+  -- The pictures from `at` seconds on.
+  local fn begin(at: float) -> nil
+    self.halt()
+    self.base = at
+    self.clock = at
+    self.taken = 0
+    self.head = ""
+    self.size = 0
+    self.part = Bytes.empty()
+    if self.across > 0 then
+      self.frames = Os.spawn(Clip.player, {
+        "-v", "error", "-nostdin", "-ss", String.format("%.3f", at), "-i", "file:" .. self.path, "-an", "-sn",
+        "-vf", "fps=" .. tostring(Math.floor(Clip.rate)) .. ",scale=" .. tostring(self.across) .. ":" .. tostring(self.down),
+        "-q:v", "4", "-f", "mpjpeg", "pipe:1",
+      })
+    end
+  end
+
+  -- The sound from where it is, which the clock waits for.
+  local fn sing() -> nil
+    self.hush()
+    self.started = not self.sounds
+    if not self.sounds then
+      return
+    end
+    self.told = ""
+    self.toldAt = -1.0
+    self.soundSince = Os.clock()
+    local words: table<string> = {
+      "-v", "error", "-nostdin", "-stats_period", "0.2", "-progress", "pipe:1",
+      "-ss", String.format("%.3f", self.clock), "-i", "file:" .. self.path, "-vn", "-sn", "-ac", "2", "-ar", "48000",
+    }
+    for word in Clip.heard do
+      Table.insert(words, word)
+    end
+    self.soundBase = self.clock
+    self.sound = Os.spawn(Clip.player, words)
+    if self.sound == nil then
+      self.started = true
+    end
+  end
+
+  fn play() -> nil
+    if self.frames == nil and self.across > 0 then
+      self.begin(self.clock)
+    end
+    self.playing = true
+    self.sing()
+  end
+
+  fn pause() -> nil
+    self.playing = false
+    self.hush()
+  end
+
+  fn toggle() -> nil
+    if self.playing then
+      self.pause()
+    else
+      self.play()
+    end
+  end
+
+  fn seek(at: float) -> nil
+    self.begin(Math.clamp(at, 0.0, Math.max(self.length - 0.1, 0.0)))
+    if self.playing then
+      self.sing()
+    end
+  end
+
+  -- Where it is now, in seconds.
+  fn position() -> float
+    if self.length > 0.0 then
+      return Math.min(self.clock, self.length)
+    end
+    return self.clock
+  end
+
+  -- Once a tick, `dt` after the last. True where there is something new to
+  -- show.
+  fn step(dt: float) -> boolean
+    if self.failed then
+      return false
+    end
+    if self.asking != nil then
+      self.asked = self.asked .. (Bytes.toString(self.asking!.read()) ?? "")
+      if not self.asking!.atEof() or self.asking!.poll() == nil then
+        return false
+      end
+      self.asking = nil
+      self.read(self.asked)
+      return true
+    end
+    if self.playing then
+      self.hear()
+      -- Not before its first picture, and its sound, are there.
+      if self.started and (self.across == 0 or self.taken > 0) then
+        self.clock = self.clock + dt
+      end
+    end
+    local changed = self.show(Math.floor((self.clock - self.base) * Clip.rate) + 1)
+    if self.playing and self.over() then
+      self.pause()
+      self.halt()
+      self.clock = 0.0
+      changed = true
+    end
+    return changed
+  end
+
+  -- How far the sound says it is.
+  local fn hear() -> nil
+    local sound = self.sound
+    if sound == nil then
+      return
+    end
+    self.told = self.told .. (Bytes.toString(sound!.read()) ?? "")
+    local lines = String.split(self.told, "\n")
+    self.told = lines[#lines] ?? ""
+    for i = 1, #lines - 1 do
+      local words = String.split(String.trim(lines[i]!), "=")
+      if words[1] == "out_time_us" then
+        self.toldAt = (((words[2] ?? "") as float?) ?? 0.0) / 1000000.0
+        if self.toldAt - Clip.behind > Os.clock() - self.soundSince + Clip.apart then
+          -- Further on than time is: nothing plays it, and it was only
+          -- taken in (a computer with no sound). The picture keeps time.
+          self.started = true
+        elseif self.toldAt > 0.0 then
+          local at = self.soundBase + Math.max(self.toldAt - Clip.behind, 0.0)
+          if not self.started or Math.abs(at - self.clock) > Clip.apart then
+            self.clock = Math.max(at, self.base)
+          end
+          self.started = true
+        end
+      end
+    end
+    local code = sound!.poll()
+    if code != nil then
+      -- At its end; or there is nothing to play it on, and the picture
+      -- goes on without.
+      self.sound = nil
+      self.started = true
+      if code! != 0 then
+        self.sounds = false
+        self.failed = self.across == 0
+      end
+    elseif Os.clock() - self.soundSince > 3.0 then
+      self.started = true
+    end
+  end
+
+  -- The pictures up to the `wanted`th taken, and the last of them shown.
+  local fn show(wanted: integer) -> boolean
+    local frames = self.frames
+    if frames == nil then
+      return false
+    end
+    local last: bytes? = nil
+    while self.taken < wanted do
+      local one = self.next(frames!)
+      if one == nil then
+        break
+      end
+      last = one
+      self.taken += 1
+    end
+    if last == nil then
+      return false
+    end
+    if self.file == "" then
+      self.file = Clip.place()
+    end
+    local file = Io.open(self.file, IoMode.WriteBinary)
+    if file == nil then
+      return false
+    end
+    file!.writeBytes(last!)
+    file!.close()
+    local picture = Picture.load(self.file)
+    if picture == nil then
+      return false
+    end
+    if self.picture != nil then
+      self.picture!.release()
+    end
+    self.picture = picture
+    self.drawn += 1
+    return true
+  end
+
+  -- In memory, not on the disk, where there is such a folder.
+  static local fn place() -> string
+    local folder = Os.getenv("XDG_RUNTIME_DIR") ?? ""
+    if folder != "" and Os.exists(folder) then
+      return folder .. "/quick-look-" .. tostring(Os.pid()) .. ".jpg"
+    end
+    return Os.tmpname() .. ".jpg"
+  end
+
+  -- The next picture, once all of it is there. Before each there are
+  -- lines that say how long it is, and an empty one.
+  local fn next(frames: Process) -> bytes?
+    while self.size == 0 do
+      local one = frames.read(1)
+      if Bytes.len(one) == 0 then
+        return nil
+      end
+      local letter = Bytes.byte(one, 1) ?? 0
+      if letter == 10 then
+        local line = String.lower(String.trim(self.head))
+        self.head = ""
+        if String.starts(line, "content-length:") then
+          self.waits = (String.trim(String.sub(line, 16)) as integer?) ?? 0
+        elseif line == "" and self.waits > 0 then
+          self.size = self.waits
+          self.waits = 0
+        end
+      elseif letter < 128 then
+        self.head = self.head .. String.char(letter as integer)
+      end
+    end
+    self.part = Bytes.concat(self.part, frames.read(self.size - Bytes.len(self.part)))
+    if Bytes.len(self.part) < self.size then
+      return nil
+    end
+    local whole = self.part
+    self.part = Bytes.empty()
+    self.size = 0
+    return whole
+  end
+
+  -- Whether all of it was shown, and heard.
+  local fn over() -> boolean
+    if self.length > 0.0 then
+      return self.clock >= self.length
+    end
+    local seen = self.frames == nil or self.frames!.poll() != nil and self.frames!.atEof()
+    return seen and self.sound == nil
+  end
+
+  local fn hush() -> nil
+    if self.sound != nil then
+      self.sound!.kill()
+      self.sound = nil
+    end
+  end
+
+  -- The pictures ended, the last of them kept.
+  local fn halt() -> nil
+    if self.frames != nil then
+      self.frames!.kill()
+      self.frames = nil
+    end
+  end
+
+  fn close() -> nil
+    self.halt()
+    self.hush()
+    self.playing = false
+    if self.asking != nil then
+      self.asking!.kill()
+      self.asking = nil
+    end
+    if self.file != "" then
+      Os.remove(self.file)
+      self.file = ""
+    end
+    if self.picture != nil then
+      self.picture!.release()
+      self.picture = nil
+    end
+  end
+end

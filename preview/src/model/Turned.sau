@@ -1,0 +1,78 @@
+-- Which way up a camera was held, as it writes it in the head of a JPEG
+-- (Exif), from 1 to 8: 1 as the picture lies, 6 a quarter turn to the
+-- right to be seen upright, and so on; the even ones of the first four,
+-- and 5 and 7, mirrored. Only the head is read, never the picture.
+
+export class Turned
+  -- How much of the file is read: cameras write it first.
+  static head: integer = 65536
+
+  -- Of the file at `path`; 1 where nothing is said, or it is no JPEG.
+  static fn of(path: string) -> integer
+    local name = String.lower(path)
+    if not String.ends(name, ".jpg") and not String.ends(name, ".jpeg") then
+      return 1
+    end
+    local file = Io.open(path, IoMode.ReadBinary)
+    if file == nil then
+      return 1
+    end
+    local head = file!.readBytes(Turned.head) ?? Bytes.empty()
+    file!.close()
+    return Turned.said(head)
+  end
+
+  -- What the beginning of a JPEG, `head`, says.
+  static fn said(head: bytes) -> integer
+    local byte = fn(at: integer) -> integer
+      return (Bytes.byte(head, at) ?? 0) as integer
+    end
+    if byte(1) != 255 or byte(2) != 216 then
+      return 1
+    end
+    -- Its parts, one after another: 255, which one, how long.
+    local at = 3
+    while at + 9 <= Bytes.len(head) and byte(at) == 255 do
+      local part = byte(at + 1)
+      if part == 218 then
+        -- The picture itself begins.
+        return 1
+      end
+      local exif = part == 225 and byte(at + 4) == 69 and byte(at + 5) == 120 and byte(at + 6) == 105 and byte(at + 7) == 102
+      if exif then
+        return Turned.tagged(byte, at + 10)
+      end
+      at += 2 + byte(at + 2) * 256 + byte(at + 3)
+    end
+    return 1
+  end
+
+  -- In the table of what is said of the picture, which begins at `head`.
+  local static fn tagged(byte: fn(integer) -> integer, head: integer) -> integer
+    local little = byte(head) == 73
+    local number = fn(at: integer, long: integer) -> integer
+      local sum = 0
+      for i = 0, long - 1 do
+        if little then
+          sum = sum * 256 + byte(at + long - 1 - i)
+        else
+          sum = sum * 256 + byte(at + i)
+        end
+      end
+      return sum
+    end
+    local start = head + number(head + 4, 4)
+    -- A damaged one may say there are a great many.
+    for i = 0, Math.min(number(start, 2), 200) - 1 do
+      local entry = start + 2 + i * 12
+      if number(entry, 2) == 274 then
+        local way = number(entry + 8, 2)
+        if way >= 1 and way <= 8 then
+          return way
+        end
+        return 1
+      end
+    end
+    return 1
+  end
+end

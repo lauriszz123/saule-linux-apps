@@ -1,0 +1,34 @@
+-- Quick Look: Preview as the window manager starts it (`look:`), to show
+-- one file after another in the panel it draws (`LookWindow`).
+
+from uikit import *
+from "wmapi" import SystemLook, WmApp
+from model import Looked
+from views import LookWindow
+
+export class LookApp extends App
+  static argument: string = "look:"
+  looked: Looked
+
+  fn init()
+    self.super()
+    self.looked = Looked()
+    WmApp.describe("Quick Look", Project.version, "Shows a file without opening it.")
+    WmApp.onLook(fn(what: string)
+      if String.starts(what, "show ") then
+        LookWindow.asked = String.sub(what, 6)
+      elseif what == "closed" then
+        LookWindow.asked = "-"
+      end
+      Repaint.requestMarked()
+    end)
+  end
+
+  fn body() -> Scene
+    return WindowGroup(title: "Quick Look", width: 640, height: 460, backgroundOf: fn() -> Color
+      return SystemLook.window
+    end) do
+      LookWindow(self.looked)
+    end
+  end
+end

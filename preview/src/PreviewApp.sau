@@ -1,8 +1,8 @@
 -- Preview as a uikit app: one window on one document at a time.
 
 from uikit import *
-from "wmapi" import WmApp
-from "fileskit" import Folder
+from "wmapi" import Carried, TakesFiles, WmApp
+from "fileskit" import Entry, Folder
 from model import Document
 from views import Look, PreviewWindow
 from "wmapi" import SystemLook
@@ -14,7 +14,7 @@ export class PreviewApp extends App
     self.super()
     self.document = Document()
     -- Opened by the window, once there is one.
-    self.document.pending = Os.args()[1] ?? ""
+    self.document.opened(Os.args())
     WmApp.describe(
       "Preview",
       Project.version,
@@ -23,23 +23,39 @@ export class PreviewApp extends App
     -- Asked to open a file while it runs (on a tablet it runs once): it
     -- takes the place of the one shown, as when started with it.
     local document = self.document
+    -- The document and its page, for the next login.
+    AppLoop.watch(fn() -> boolean
+      WmApp.showing(document.showing())
+      return false
+    end)
     WmApp.onOpen(fn(arguments: table<string>)
       local path = arguments[1] ?? ""
       if path != "" then
         document.pending = path
       end
     end)
-    -- Files dragged here from Files: the first that is not a folder takes
-    -- the place of the one shown.
-    WmApp.onDrop(fn(paths: table<string>, x: float, y: float)
-      for path in paths do
-        local entry = Folder.read(Folder.nameOf(path), path)
-        if entry != nil and not entry!.folder then
+    -- Files dragged here from Files: the first that can be shown takes the
+    -- place of the one that is.
+    WmApp.onDrag(TakesFiles(fn(path: string) -> boolean
+      return not TakesFiles.folder(path) and PreviewApp.shows(path)
+    end, fn(files: Carried)
+      for path in files.paths do
+        if Os.exists(path) then
           document.pending = path
           return
         end
       end
+    end))
+    -- The file shown moved in Files: followed there.
+    WmApp.onFileMoved(fn(was: string, now: string)
+      document.moved(was, now)
+      Repaint.requestMarked()
     end)
+  end
+
+  -- Whether the file at `path` is of a kind shown here, by its name.
+  static fn shows(path: string) -> boolean
+    return Entry(Folder.nameOf(path), path, false, 0, 0).previewed()
   end
 
   fn body() -> Scene

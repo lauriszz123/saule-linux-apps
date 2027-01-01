@@ -4,6 +4,8 @@ changed, as a Mac's Preview shows them.
 
   saule run .              nothing open: asks what to open
   saule run . FILE         that file
+  saule run . look:        Quick Look, which the window manager starts
+                           (`LookApp`)
 
     model   the document (Document), a picture in memory (Picture), a
             Markdown file as blocks of text (Markdown), a PDF's pages
@@ -16,6 +18,7 @@ time as it is turned to. Where that program is missing, on another system,
 a PDF cannot be shown and the window says so.
 ]]
 
+from LookApp import LookApp
 from PreviewApp import PreviewApp
 from "wmapi" import SystemLook, WmApp
 from views import Look
@@ -28,6 +31,12 @@ class Main
     SystemLook.listen(fn()
       -- Nothing to take: every colour is read from the look itself.
     end)
+    if Os.args()[1] == LookApp.argument then
+      local look = LookApp()
+      look.run()
+      look.looked.close()
+      return
+    end
     -- The smallest its window is laid out at as it should be.
     WmApp.minimumSize(320.0, 240.0)
     local app = PreviewApp()

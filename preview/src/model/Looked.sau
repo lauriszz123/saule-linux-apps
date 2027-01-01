@@ -1,0 +1,344 @@
+-- The file in Quick Look, and what of it there is to show. What takes
+-- long is done by other programs and waited for from the window's tick
+-- (`step`), so that the panel answers meanwhile and another file can be
+-- gone to at once: a photograph is made smaller by `saule-pdf`, a folder
+-- counted by `du`, a video read by `ffmpeg`. Of a text its beginning is
+-- read. What cannot be shown is its icon, with what it is and how large.
+
+from "fileskit" import Entry, Folder, Said
+from Clip import Clip
+from Document import Document, Kind
+from Pages import Pages
+from Picture import Picture
+
+export enum LookKind
+  -- Nothing, or not known yet.
+  Waiting,
+  Picture,
+  Pages,
+  Markdown,
+  Text,
+  Clip,
+  -- Its icon and what there is to say of it.
+  Card
+end
+
+export class Looked
+  path: string = ""
+  entry: Entry? = nil
+  kind: LookKind = LookKind.Waiting
+  -- Goes up with each file, and with what it turns out to be.
+  revision: integer = 0
+
+  -- A PDF or a Markdown file, and how a picture is zoomed.
+  document: Document
+  picture: Picture? = nil
+  lines: table<string>
+  -- Only the beginning of the text was read.
+  cut: boolean = false
+  clip: Clip? = nil
+  -- How much a folder holds, counted while it is shown.
+  held: string = ""
+  -- How large what is shown is best seen, in points; 0 as any.
+  width: float = 0.0
+  height: float = 0.0
+
+  local job: Process? = nil
+  local said: string = ""
+  local file: string = ""
+
+  -- A picture no larger than this, in pixels, is read here and now.
+  static atOnce: integer = 1000000
+  -- The longest side of one made smaller.
+  static side: integer = 2048
+  -- How much of a text is read, in bytes.
+  static most: integer = 131072
+
+  fn init()
+    self.document = Document()
+    self.lines = {}
+  end
+
+  fn title() -> string
+    if self.entry == nil then
+      return ""
+    end
+    return self.entry!.name
+  end
+
+  -- Show the file at `path`. What was shown goes.
+  fn open(path: string) -> nil
+    self.close()
+    self.path = path
+    self.revision += 1
+    local entry = Folder.read(Folder.nameOf(path), path)
+    self.entry = entry
+    if entry == nil then
+      self.be(LookKind.Card)
+      return
+    end
+    local one = entry!
+    if one.folder then
+      self.count(path)
+      self.be(LookKind.Card)
+      return
+    end
+    local info = Os.fsInfo(path)
+    if info != nil and info!.kind == FsKind.Other or one.size == 0 then
+      -- A pipe or a device would be waited on without end.
+      self.be(LookKind.Card)
+      return
+    end
+    local ending = one.extension()
+    if ending == "pdf" then
+      self.opened(LookKind.Pages)
+    elseif (ending == "md" or ending == "markdown") and one.size <= Looked.most then
+      self.opened(LookKind.Markdown)
+    elseif Table.contains({"png", "jpg", "jpeg"}, ending) then
+      self.photograph(path, ending)
+    elseif Table.contains({"gif", "webp", "bmp", "tif", "tiff", "avif", "heic", "ico"}, ending) then
+      self.still(path)
+    elseif Clip.plays(ending) then
+      if Clip.there() then
+        self.clip = Clip(path)
+      else
+        self.be(LookKind.Card)
+      end
+    else
+      self.read(path)
+    end
+  end
+
+  local fn be(kind: LookKind) -> nil
+    self.kind = kind
+    self.revision += 1
+  end
+
+  -- What `Document` shows too, or else its icon.
+  local fn opened(kind: LookKind) -> nil
+    if not self.document.open(self.path) then
+      self.be(LookKind.Card)
+      return
+    end
+    local pages = self.document.pages
+    if pages != nil then
+      self.width = pages!.widths[1] ?? 612.0
+      self.height = pages!.heights[1] ?? 792.0
+    end
+    self.be(kind)
+  end
+
+  local fn photograph(path: string, ending: string) -> nil
+    local across, down = Looked.measured(path)
+    -- A JPEG may have to be turned the right way up.
+    local small = across * down > 0 and across * down <= Looked.atOnce and ending == "png"
+    if small or not Os.exists(Pages.helper()) then
+      self.show(Picture.load(path))
+      return
+    end
+    self.file = Os.tmpname() .. ".png"
+    self.said = ""
+    self.job = Os.spawn(Pages.helper(), {"shrink", path, tostring(Looked.side), self.file})
+  end
+
+  -- A kind Preview has no reader for, through `ffmpeg`: its first picture.
+  local fn still(path: string) -> nil
+    if not Clip.there() then
+      self.be(LookKind.Card)
+      return
+    end
+    self.file = Os.tmpname() .. ".png"
+    self.said = ""
+    local side = tostring(Looked.side)
+    self.job = Os.spawn(Clip.player, {
+      "-v", "error", "-nostdin", "-y", "-i", "file:" .. path, "-frames:v", "1",
+      "-vf", "scale='min(" .. side .. ",iw)':'min(" .. side .. ",ih)':force_original_aspect_ratio=decrease",
+      self.file,
+    })
+  end
+
+  -- How large a PNG says it is, in its first bytes; 0 for anything else.
+  static fn measured(path: string) -> (integer, integer)
+    local file = Io.open(path, IoMode.ReadBinary)
+    if file == nil then
+      return 0, 0
+    end
+    local head = file!.readBytes(24) ?? Bytes.empty()
+    file!.close()
+    if Bytes.len(head) < 24 or Bytes.byte(head, 2) != 80 or Bytes.byte(head, 3) != 78 then
+      return 0, 0
+    end
+    local number = fn(at: integer) -> integer
+      local sum = 0
+      for i = at, at + 3 do
+        sum = sum * 256 + ((Bytes.byte(head, i) ?? 0) as integer)
+      end
+      return sum
+    end
+    return number(17), number(21)
+  end
+
+  local fn show(picture: Picture?) -> nil
+    if picture == nil then
+      self.be(LookKind.Card)
+      return
+    end
+    self.picture = picture
+    if self.width <= 0.0 then
+      self.width = picture!.width as float
+      self.height = picture!.height as float
+    end
+    self.be(LookKind.Picture)
+  end
+
+  -- The beginning of it, where it is a text at all.
+  local fn read(path: string) -> nil
+    local file = Io.open(path, IoMode.ReadBinary)
+    if file == nil then
+      self.be(LookKind.Card)
+      return
+    end
+    local head = file!.readBytes(Looked.most) ?? Bytes.empty()
+    file!.close()
+    local text = Looked.textOf(head)
+    if text == nil then
+      self.be(LookKind.Card)
+      return
+    end
+    self.cut = self.entry!.size > Bytes.len(head)
+    self.lines = String.split(String.replace(String.replace(text!, "\r\n", "\n"), "\t", "    "), "\n")
+    self.be(LookKind.Text)
+  end
+
+  -- `head` as a text, or nil where it is none. Cut off in the middle of a
+  -- letter, that letter is left out.
+  static fn textOf(head: bytes) -> string?
+    for short = 0, 3 do
+      local text = Bytes.toString(Bytes.sub(head, 1, Bytes.len(head) - short))
+      if text != nil then
+        if String.contains(text!, String.char(0)) then
+          return nil
+        end
+        return text
+      end
+    end
+    return nil
+  end
+
+  local fn count(path: string) -> nil
+    self.held = ""
+    self.said = ""
+    self.job = Os.spawn("du", {"-s", "-x", "-B1", "--apparent-size", "--", path})
+  end
+
+  -- Lines no longer than `columns` letters: a longer one goes on below.
+  static fn wrapped(lines: table<string>, columns: integer) -> table<string>
+    local out: table<string> = {}
+    local most = Math.max(columns, 8)
+    for line in lines do
+      local rest = line
+      -- As long in bytes as in letters, or longer: nearly all are short.
+      while String.len(rest) > most do
+        local at = most
+        for i = most, Math.floor(most / 2), -1 do
+          if String.sub(rest, i, i) == " " then
+            at = i
+            break
+          end
+        end
+        Table.insert(out, String.sub(rest, 1, at))
+        rest = String.sub(rest, at + 1)
+      end
+      Table.insert(out, rest)
+    end
+    return out
+  end
+
+  -- Whether something is still on its way, and has to be asked after.
+  fn busy() -> boolean
+    return self.job != nil or self.clip != nil and (not self.clip!.known or self.clip!.across > 0 and self.clip!.picture == nil) and not self.clip!.failed
+  end
+
+  -- Once a tick. True where there is something new to show.
+  fn step(dt: float) -> boolean
+    local clip = self.clip
+    if clip != nil then
+      local changed = clip!.step(dt)
+      if changed and self.kind == LookKind.Waiting then
+        if clip!.failed then
+          clip!.close()
+          self.clip = nil
+          self.be(LookKind.Card)
+        elseif clip!.known then
+          self.width = clip!.width as float
+          self.height = clip!.height as float
+          clip!.play()
+          self.be(LookKind.Clip)
+        end
+      end
+      return changed
+    end
+    local job = self.job
+    if job == nil then
+      return false
+    end
+    self.said = self.said .. (Bytes.toString(job!.read()) ?? "")
+    local code = job!.poll()
+    if code == nil or not job!.atEof() then
+      return false
+    end
+    self.job = nil
+    if self.file == "" then
+      local bytes = String.split(self.said, "\t")[1] as integer?
+      if bytes != nil then
+        self.held = Said.size(bytes!)
+      end
+      self.revision += 1
+      return true
+    end
+    local picture: Picture? = nil
+    if code! == 0 then
+      picture = Picture.load(self.file)
+      -- "size W H": as large as it was.
+      local words = String.split(String.trim(self.said), " ")
+      if #words == 3 then
+        self.width = (words[2]! as float?) ?? 0.0
+        self.height = (words[3]! as float?) ?? 0.0
+      end
+    end
+    Os.remove(self.file)
+    self.file = ""
+    self.show(picture)
+    return true
+  end
+
+  -- Let go of all of it, and nothing more is done for it.
+  fn close() -> nil
+    if self.job != nil then
+      self.job!.kill()
+      self.job = nil
+    end
+    if self.file != "" then
+      Os.remove(self.file)
+      Os.remove(self.file .. ".part")
+      self.file = ""
+    end
+    if self.clip != nil then
+      self.clip!.close()
+      self.clip = nil
+    end
+    if self.picture != nil then
+      self.picture!.release()
+      self.picture = nil
+    end
+    self.document.close()
+    self.lines = {}
+    self.cut = false
+    self.held = ""
+    self.width = 0.0
+    self.height = 0.0
+    self.path = ""
+    self.entry = nil
+    self.kind = LookKind.Waiting
+  end
+end

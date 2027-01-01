@@ -1,0 +1,86 @@
+-- Quick Look's panel (`LookWindow`): what it tells the window manager, and
+-- what there is in it.
+
+from uikit import *
+from "wmapi" import FakeWm
+from model import Looked, LookKind
+from views import LookControls, LookWindow
+
+class Panel
+  static wm: FakeWm? = nil
+  static t: Tester? = nil
+  static looked: Looked? = nil
+  static home: string = ""
+end
+
+fn show(name: string, text: string) -> Tester
+  local path = Panel.home .. "/" .. name
+  local file = Io.open(path, IoMode.Write)!
+  file.write(text)
+  file.close()
+  LookWindow.asked = path
+  if Panel.t == nil then
+    Panel.looked = Looked()
+    Panel.t = Tester(LookWindow(Panel.looked!), width: 640, height: 460)
+  end
+  Panel.t!.settle()
+  return Panel.t!
+end
+
+describe "Quick Look's panel" do
+  before do
+    Panel.wm = FakeWm.install()
+    Panel.home = Fake.home()
+    Panel.t = nil
+  end
+
+  after do
+    Panel.looked!.close()
+    Panel.t!.close()
+    FakeWm.remove()
+  end
+
+  test "shows a text under its name, and says how large it is best seen" do
+    local t = show("notes.txt", "first line\nsecond line\n")
+    expect(t.has("notes.txt")).toBeTrue()
+    expect(t.has("second line")).toBeTrue()
+    expect(Panel.wm!.lookSaid).toEqual({"size"})
+    expect(Panel.wm!.lookWidth > 600.0).toBeTrue()
+  end
+
+  test "says what there is to say of a file it cannot show" do
+    local t = show("backup.img", String.rep("x", 2000) .. String.char(0))
+    expect(Panel.looked!.kind).toBe(LookKind.Card)
+    expect(t.has("IMG Document")).toBeTrue()
+    expect(t.has("2 KB")).toBeTrue()
+  end
+
+  test "another file takes its place, and says its own size" do
+    show("notes.txt", "words\n")
+    local t = show("backup.img", "a" .. String.char(0))
+    expect(Panel.wm!.lookSaid).toEqual({"size", "size"})
+    expect(t.has("words")).toBeFalse()
+  end
+
+  test "Close and Open are told to the window manager" do
+    local t = show("notes.txt", "words\n")
+    t.tap("Close", AccessRole.Button)
+    t.tap("Open", AccessRole.Button)
+    expect(Panel.wm!.lookSaid).toEqual({"size", "close", "open"})
+  end
+
+  test "closed, holds on to nothing and does nothing" do
+    show("notes.txt", "words\n")
+    LookWindow.asked = "-"
+    Panel.t!.settle()
+    expect(Panel.looked!.path).toBe("")
+    expect(#Panel.looked!.lines).toBe(0)
+    expect(Panel.looked!.busy()).toBeFalse()
+  end
+
+  test "a time is said as a clock says it" do
+    show("notes.txt", "words\n")
+    expect(LookControls.time(65.4)).toBe("1:05")
+    expect(LookControls.time(3729.0)).toBe("1:02:09")
+  end
+end

@@ -20,6 +20,8 @@ export class Document
   -- A file to open once there is a window: a picture cannot be read
   -- before there is one to draw it in.
   pending: string
+  -- And the page of it to show first, where it has pages.
+  pendingPage: integer = 1
   -- Why the last thing asked for could not be opened; "" when it could.
   problem: string
 
@@ -78,6 +80,40 @@ export class Document
       return Os.getenv("HOME") ?? "/"
     end
     return Folder.parent(self.path)
+  end
+
+  -- Its file, which was at `was`, is at `now`: renamed or moved in Files.
+  fn moved(was: string, now: string) -> nil
+    if self.path == was and Os.exists(now) then
+      self.path = now
+    end
+  end
+
+  -- What is open, as Preview is started with to show it again: the file,
+  -- and the page of it (`opened`).
+  fn showing() -> table<string>
+    if self.pending != "" then
+      return {self.pending}
+    end
+    if self.path == "" then
+      return {}
+    end
+    if self.pages != nil and self.pages!.page > 1 then
+      return {self.path, "--page=" .. tostring(self.pages!.page)}
+    end
+    return {self.path}
+  end
+
+  -- What Preview was started with (`arguments`): to be opened once there
+  -- is a window.
+  fn opened(arguments: table<string>) -> nil
+    for argument in arguments do
+      if String.starts(argument, "--page=") then
+        self.pendingPage = (String.sub(argument, 8) as integer?) ?? 1
+      elseif argument != "" and self.pending == "" then
+        self.pending = argument
+      end
+    end
   end
 
   -- Let go of what is open.
@@ -141,9 +177,11 @@ export class Document
         return false
       end
       self.close()
+      pages.turnTo(self.pendingPage)
       self.pages = pages
     end
 
+    self.pendingPage = 1
     self.path = path
     self.kind = kind
     self.problem = ""

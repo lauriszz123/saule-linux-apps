@@ -1,0 +1,63 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Document, Pages
+from PreviewApp import PreviewApp
+
+-- What Preview has open, said for the next login, and opened again then.
+
+describe "What Preview shows" do
+  local home = ""
+
+  before do
+    home = Fake.home()
+    local helper = home .. "/pdf"
+    for path in {helper, home .. "/long.pdf"} do
+      local file = Io.open(path, IoMode.Write)!
+      file.write("#!/bin/sh\necho pages 9\n")
+      file.close()
+    end
+    Os.spawn("chmod", {"755", helper})!.wait()
+    Pages.program = helper
+  end
+
+  after do
+    Pages.program = "/bin/saule-pdf"
+    FakeWm.remove()
+  end
+
+  test "is its document and the page of it" do
+    local path = home .. "/long.pdf"
+    local document = Document()
+    expect(#document.showing()).toBe(0)
+    document.opened({path})
+    expect(document.showing()).toEqual({path})
+    document.pending = ""
+    document.open(path)
+    document.pages!.turnTo(7)
+    local said = document.showing()
+    document.close()
+
+    local again = Document()
+    again.opened(said)
+    expect(again.pending).toBe(path)
+    again.open(again.pending)
+    expect(again.pages!.page).toBe(7)
+    -- The next one opened begins at its first.
+    again.open(path)
+    expect(again.pages!.page).toBe(1)
+    again.close()
+  end
+
+  test "is said as it changes" do
+    local wm = FakeWm.install()
+    local app = PreviewApp()
+    app.document.open(home .. "/long.pdf")
+    AppLoop.checkWatched()
+    expect(wm.showing).toEqual({home .. "/long.pdf"})
+    app.document.pages!.turnTo(3)
+    AppLoop.checkWatched()
+    expect(wm.showing[2]).toBe("--page=3")
+    expect(wm.keeps).toBeFalse()
+    app.document.close()
+  end
+end

@@ -1,0 +1,133 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Document, Kind, Turned
+from views import PictureCanvas
+
+-- A photograph the way up the camera was held. `corners.jpg` is 64 by 32:
+-- red and green over blue and white. Each test writes it with one of the
+-- eight ways Exif knows in its head.
+
+fn whole(path: string) -> bytes
+  local file = Io.open(path, IoMode.ReadBinary)!
+  local all = file.readBytes(1000000) ?? Bytes.empty()
+  file.close()
+  return all
+end
+
+fn write(name: string, all: bytes) -> string
+  local path = Fake.home() .. "/" .. name
+  local file = Io.open(path, IoMode.WriteBinary)!
+  file.writeBytes(all)
+  file.close()
+  return path
+end
+
+-- The head of Exif that says `way`, as a Canon's ("II") or an iPhone's
+-- ("MM") writes its numbers.
+fn said(way: integer, little: boolean) -> bytes
+  if little then
+    return Bytes.fromHex("ffe10022457869660000" .. "49492a0008000000" .. "0100" .. "12010300010000000" .. tostring(way) .. "000000" .. "00000000")!
+  end
+  return Bytes.fromHex("ffe10022457869660000" .. "4d4d002a00000008" .. "0001" .. "011200030000000100" .. "0" .. tostring(way) .. "0000" .. "00000000")!
+end
+
+fn photograph(way: integer, little: boolean = false) -> string
+  local plain = whole("tests/pictures/corners.jpg")
+  if way == 0 then
+    return write("plain.jpg", plain)
+  end
+  local first = Bytes.sub(plain, 1, 2)
+  local rest = Bytes.sub(plain, 3, Bytes.len(plain))
+  return write("way.jpg", Bytes.concat(first, Bytes.concat(said(way, little), rest)))
+end
+
+-- The colours in the corners of what is drawn, by their first letters:
+-- over, then under.
+fn corners(t: Tester, document: Document) -> string
+  local at = document.viewing
+  local out = ""
+  for down in {0.25, 0.75} do
+    for across in {0.25, 0.75} do
+      local r, g, b = Tester.rgb(t.pixel(at.drawnLeft + at.drawnAcross * across, at.drawnTop + at.drawnDown * down))
+      if r > 200 and g > 200 then
+        out = out .. "w"
+      elseif r > 200 then
+        out = out .. "r"
+      elseif g > 200 then
+        out = out .. "g"
+      else
+        out = out .. "b"
+      end
+    end
+  end
+  return out
+end
+
+-- Opened as it is first built: a picture is read for a window.
+class Showing extends View
+  document: Document
+  path: string
+
+  fn init(document: Document, path: string)
+    self.super()
+    self.document = document
+    self.path = path
+  end
+
+  fn body(context: BuildContext) -> View
+    if self.document.kind == Kind.None then
+      self.document.open(self.path)
+    end
+    return PictureCanvas(self.document.picture!, self.document.viewing)
+  end
+end
+
+fn shown(path: string) -> string
+  local document = Document()
+  local t = Tester(Showing(document, path), width: 200, height: 200)
+  t.settle()
+  local size = tostring(document.picture!.width) .. "x" .. tostring(document.picture!.height)
+  local out = size .. " " .. corners(t, document)
+  t.close()
+  return out
+end
+
+describe "A photograph in Preview" do
+  before do
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "is shown the way up the camera was held" do
+    expect(shown(photograph(0))).toBe("64x32 rgbw")
+    expect(shown(photograph(1))).toBe("64x32 rgbw")
+    expect(shown(photograph(2))).toBe("64x32 grwb")
+    expect(shown(photograph(3))).toBe("64x32 wbgr")
+    expect(shown(photograph(4))).toBe("64x32 bwrg")
+    expect(shown(photograph(5))).toBe("32x64 rbgw")
+    expect(shown(photograph(6))).toBe("32x64 brwg")
+    expect(shown(photograph(7))).toBe("32x64 wgbr")
+    expect(shown(photograph(8))).toBe("32x64 gwrb")
+  end
+
+  test "is read by its head alone, whichever way its numbers are written" do
+    for way = 1, 8 do
+      expect(Turned.of(photograph(way))).toBe(way)
+      expect(Turned.of(photograph(way, little: true))).toBe(way)
+    end
+    local all = whole(photograph(6))
+    expect(Turned.said(Bytes.sub(all, 1, 40))).toBe(6)
+  end
+
+  test "says nothing of it where it is damaged or no JPEG" do
+    expect(Turned.of(photograph(0))).toBe(1)
+    expect(Turned.of("/not there.jpg")).toBe(1)
+    expect(Turned.of(write("a.png", whole(photograph(6))))).toBe(1)
+    expect(Turned.said(Bytes.empty())).toBe(1)
+    expect(Turned.said(Bytes.sub(whole(photograph(6)), 1, 20))).toBe(1)
+    expect(Turned.said(Bytes.fromHex("ffd8ffe1000045786966000049492a00ffffffffffff")!)).toBe(1)
+  end
+end

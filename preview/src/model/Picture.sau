@@ -1,20 +1,30 @@
 -- A picture in memory: read from a PNG or JPEG file, drawn at any size,
--- and let go of when it is no longer shown.
+-- and let go of when it is no longer shown. A photograph is drawn the
+-- way up the camera was held (`Turned`): turned as it is drawn, so that
+-- it is in memory once and read no slower.
 
 from shine import Graphics, Image
+from Turned import Turned
 
 export class Picture
-  -- Its size in its own pixels.
+  -- Its size in its own pixels, the right way up.
   width: integer
   height: integer
 
   local handle: Image?
+  -- As Exif counts the ways, from 1 to 8.
+  local way: integer
 
-  fn init(handle: Image)
+  fn init(handle: Image, way: integer = 1)
     self.handle = handle
+    self.way = way
     local width, height = handle.getDimensions()
     self.width = width
     self.height = height
+    if way >= 5 then
+      self.width = height
+      self.height = width
+    end
   end
 
   -- The picture in the file at `path`, or nil when it is not one that
@@ -24,16 +34,33 @@ export class Picture
     if handle == nil then
       return nil
     end
-    return Picture(handle!)
+    return Picture(handle!, Turned.of(path))
   end
 
   -- Draw it with its top left at `x`, `y`, each of its pixels `scale`
   -- across.
   fn draw(x: float, y: float, scale: float) -> nil
     local handle = self.handle
-    if handle != nil then
-      Graphics.setColor(1.0, 1.0, 1.0)
+    if handle == nil then
+      return
+    end
+    Graphics.setColor(1.0, 1.0, 1.0)
+    if self.way <= 1 then
       Graphics.draw(handle!, x, y, 0.0, scale, scale)
+      return
+    end
+    -- From the corner its own first pixel is in then.
+    local right = x + (self.width as float) * scale
+    local foot = y + (self.height as float) * scale
+    local quarter = Math.pi / 2.0
+    match self.way
+      case 2 then Graphics.draw(handle!, right, y, 0.0, -scale, scale)
+      case 3 then Graphics.draw(handle!, right, foot, 0.0, -scale, -scale)
+      case 4 then Graphics.draw(handle!, x, foot, 0.0, scale, -scale)
+      case 5 then Graphics.draw(handle!, x, y, quarter, scale, -scale)
+      case 6 then Graphics.draw(handle!, right, y, quarter, scale, scale)
+      case 7 then Graphics.draw(handle!, right, foot, quarter, -scale, scale)
+      case _ then Graphics.draw(handle!, x, foot, -quarter, scale, scale)
     end
   end
 

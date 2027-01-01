@@ -1,0 +1,60 @@
+-- The beginning of a text or of code, in letters all one width, a line
+-- longer than the panel going on below.
+
+from uikit import *
+from model import Looked
+from "wmapi" import SystemLook
+
+export class LookText extends View
+  looked: Looked
+  width: float
+
+  static size: float = 12.0
+  static margin: float = 16.0
+  static local faces: table<string> = {
+    "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+    "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+    "/usr/share/fonts/dejavu/DejaVuSansMono.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+    "/System/Library/Fonts/Monaco.ttf",
+    "C:\\Windows\\Fonts\\consola.ttf",
+  }
+
+  fn init(looked: Looked, width: float, key: string? = nil)
+    self.super(key)
+    self.looked = looked
+    self.width = width
+  end
+
+  static fn style() -> TextStyle
+    local face: string? = nil
+    for path in LookText.faces do
+      if face == nil and Os.exists(path) then
+        face = path
+      end
+    end
+    return TextStyle(SystemLook.text, LookText.size, face)
+  end
+
+  fn body(context: BuildContext) -> View
+    local bag = context.data().scratch
+    local style = LookText.style()
+    if bag.width != self.width or bag.rows == nil then
+      bag.width = self.width
+      local letter = Math.max(style.measure("MMMMMMMMMM").width / 10.0, 1.0)
+      bag.rows = Looked.wrapped(self.looked.lines, Math.floor((self.width - 2.0 * LookText.margin) / letter))
+    end
+    local rows = bag.rows as table<string>
+    local count = #rows
+    if self.looked.cut then
+      count += 1
+    end
+    local list = LazyList(count, Math.ceil(LookText.size * 1.4) as float, fn(i: integer) -> View
+      if i > #rows then
+        return Text("Only the beginning is shown.").role(TextRole.Footnote).foregroundStyle(SystemLook.dimText).aligned(Alignment.centerLeft())
+      end
+      return Text(rows[i]!, style: style).lineLimit(1).aligned(Alignment.centerLeft())
+    end, padding: EdgeInsets.all(LookText.margin))
+    return list.background(SystemLook.window)
+  end
+end

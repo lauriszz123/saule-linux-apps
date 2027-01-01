@@ -20,7 +20,7 @@ from PreviewBar import PreviewBar
 from PictureView import PictureView
 from MarkdownView import MarkdownView
 from PreviewMenus import PreviewMenus
-from "wmapi" import SystemLook
+from "wmapi" import SystemLook, WmApp
 
 export class PreviewWindow extends View
   document: Document
@@ -65,6 +65,17 @@ export class PreviewWindow extends View
       local file = document.pending
       document.pending = ""
       document.open(file)
+      el.markNeedsBuild()
+    end
+
+    local open: table<string> = {}
+    if document.path != "" then
+      open = {document.path}
+    end
+    WmApp.holdFiles(open)
+    -- Moved in Files, it goes by its new name (`PreviewApp`).
+    if document.path != (bag.path as string?) then
+      bag.path = document.path
       el.markNeedsBuild()
     end
 

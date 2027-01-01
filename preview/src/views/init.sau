@@ -6,3 +6,5 @@ export from RichText import *
 export from MarkdownView import *
 export from PreviewBar import *
 export from PreviewWindow import *
+export from LookText import *
+export from LookWindow import *

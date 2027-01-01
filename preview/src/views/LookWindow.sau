@@ -1,0 +1,408 @@
+-- Quick Look's panel: along its top the way to close it, the file's name
+-- and the app to open it in, and under that the file. The window manager
+-- draws it over everything, growing out of the file's icon
+-- (`LookPanel`); the keys are heard by the app the file is picked in
+-- (`Looking`), and what is pressed here is told to it.
+
+import shine
+from uikit import *
+from "fileskit" import FileIcon, Said
+from "wmapi" import DeviceForm, SystemLook, WmApp
+from model import Clip, Document, Looked, LookKind, Viewing
+from Look import Look
+from LookText import LookText
+from MarkdownView import MarkdownView
+from PictureView import PictureView
+from PreviewWindow import PreviewWindow
+
+export class LookWindow extends View
+  looked: Looked
+
+  -- What to show next, said by the window manager: a path, or "-" for
+  -- nothing.
+  static asked: string = ""
+
+  fn init(looked: Looked, key: string? = nil)
+    self.super(key)
+    self.looked = looked
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- How large the panel is to be for what is in it, in points, and whether
+  -- it keeps its shape where the screen is smaller.
+  static fn wanted(looked: Looked) -> (float, float, boolean)
+    local bar = Look.barHeight()
+    match looked.kind
+      case LookKind.Picture then
+        local s = Display.scale()
+        return Math.max(looked.width / s, 320.0), Math.max(looked.height / s, 160.0) + bar, true
+      case LookKind.Pages then
+        local wide = 760.0
+        return wide, wide * looked.height / Math.max(looked.width, 1.0) + bar, false
+      case LookKind.Markdown then
+        return 760.0, 900.0, false
+      case LookKind.Text then
+        return 760.0, 900.0, false
+      case LookKind.Clip then
+        if looked.width <= 0.0 then
+          return 460.0, 260.0 + bar, false
+        end
+        return Math.max(looked.width, 360.0), Math.max(looked.height, 200.0) + bar + LookWindow.controls(), true
+      case _ then
+        return 500.0, 200.0 + bar, false
+    end
+  end
+
+  static fn controls() -> float
+    return Sizes.bar()
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local looked = self.looked
+    local bag = el.data.scratch
+    if LookWindow.asked != "" then
+      local path = LookWindow.asked
+      LookWindow.asked = ""
+      if path == "-" then
+        looked.close()
+      else
+        looked.open(path)
+      end
+      el.markNeedsBuild()
+    end
+    if looked.step(dt) and looked.kind != LookKind.Clip then
+      el.markNeedsBuild()
+    end
+    if looked.kind != LookKind.Waiting and bag.said != looked.path then
+      bag.said = looked.path
+      local wide, high, shaped = LookWindow.wanted(looked)
+      local what = "size"
+      if shaped then
+        what = "shape"
+      end
+      WmApp.lookSays(what, wide, high)
+      el.markNeedsBuild()
+    elseif looked.path == "" then
+      bag.said = nil
+    end
+    if el.size.width != bag.width as float? then
+      bag.width = el.size.width
+      el.markNeedsBuild()
+    end
+    local pages = looked.document.pages
+    if pages != nil and el.size.width > 0.0 then
+      local points = PreviewWindow.pageWidth(looked.document, el.size.width)
+      local there = pages!.ask(Math.floor(points * Display.scale() + 0.5))
+      if pages!.poll() or there then
+        el.markNeedsBuild()
+      end
+      if pages!.busy() then
+        Repaint.requestMarkedAt(Timer.getTime() + 0.03)
+      end
+    end
+    if looked.busy() then
+      Repaint.requestMarkedAt(Timer.getTime() + 0.03)
+    elseif looked.clip != nil and looked.clip!.playing then
+      Repaint.requestMarkedAt(Timer.getTime() + 0.5 / Clip.rate)
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local looked = self.looked
+    local revision = context.state("revision", 0)
+    local refresh = fn()
+      revision.set(revision.int(0) + 1)
+    end
+    local width = (context.data().scratch.width as float?) ?? 0.0
+    local shown = Appear(LookWindow.content(looked, width, refresh), id: tostring(looked.revision), rise: 0.0)
+    local tablet = DeviceForm.tablet()
+
+    local close: View = BarButton("Close", fn()
+      WmApp.lookSays("close")
+    end, icon: Icons.close, key: "close")
+    if tablet then
+      close = BarButton("Done", fn()
+        WmApp.lookSays("close")
+      end, key: "close")
+    end
+    local open: View = Spacer().frame(width: 1.0)
+    if looked.entry != nil then
+      open = BarButton("Open", fn()
+        WmApp.lookSays("open")
+      end, key: "open")
+    end
+    local name = Text(looked.title()).role(TextRole.Headline).foregroundStyle(SystemLook.text).lineLimit(1)
+    local pages = looked.document.pages
+    local bar = HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      show(close)
+      VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit) do
+        show(name)
+        if pages != nil and pages!.count > 1 then
+          Text("Page " .. pages!.page .. " of " .. pages!.count).role(TextRole.Footnote).foregroundStyle(SystemLook.dimText)
+        end
+      end.centered().expanded()
+      show(open)
+    end
+    local all = VStack(alignment: StackAlignment.Fill) do
+      bar.padding(insets: EdgeInsets.symmetric(horizontal: 10.0)).frame(height: Look.barHeight()).background(SystemLook.bar)
+      LookSwipe(shown, looked.document.viewing).expanded()
+      if looked.kind == LookKind.Clip and looked.clip != nil then
+        LookControls(looked.clip!, key: "controls " .. looked.path)
+      end
+    end
+    return Theme(data: Look.theme(), child: all.background(SystemLook.window))
+  end
+
+  static fn content(looked: Looked, width: float, refresh: Action) -> View
+    local document = looked.document
+    if looked.kind == LookKind.Picture and looked.picture != nil then
+      return PictureView(looked.picture!, document.viewing, refresh, key: "picture:" .. looked.path)
+        .accessibility(role: AccessRole.Image, label: looked.title())
+    end
+    if looked.kind == LookKind.Markdown then
+      return MarkdownView(document, key: "markdown")
+    end
+    if looked.kind == LookKind.Text then
+      return LookText(looked, width, key: "text:" .. looked.path)
+    end
+    local pages = document.pages
+    if looked.kind == LookKind.Pages and pages != nil then
+      if pages!.picture == nil then
+        return Spacer().background(SystemLook.sidebar)
+      end
+      return PictureView(pages!.picture!, document.viewing, refresh, PreviewWindow.pageWidth(document, width), fn(way: integer)
+        if pages!.turnTo(pages!.page + way) then
+          document.viewing.x = 0.0
+          document.viewing.y = 0.0
+          if way < 0 then
+            document.viewing.y = 1000000.0
+          end
+          refresh()
+        end
+      end, pages, key: "pages:" .. looked.path).accessibility(role: AccessRole.Image, label: "Page " .. pages!.page .. " of " .. pages!.count)
+    end
+    if looked.kind == LookKind.Clip and looked.clip != nil then
+      if looked.clip!.across > 0 then
+        return LookFilm(looked.clip!, key: "film:" .. looked.path).accessibility(role: AccessRole.Image, label: looked.title())
+      end
+      return LookWindow.card(looked)
+    end
+    if looked.kind == LookKind.Card then
+      return LookWindow.card(looked)
+    end
+    return Spacer()
+  end
+
+  -- Its icon, and beside it what it is, how large, and when it changed.
+  static fn card(looked: Looked) -> View
+    local entry = looked.entry
+    if entry == nil then
+      return Text("This item no longer exists.").role(TextRole.Callout).foregroundStyle(SystemLook.dimText).centered()
+    end
+    local one = entry!
+    local kind = "document"
+    local lines: table<string> = {one.kind()}
+    if one.folder then
+      kind = "folder"
+      local count = 0
+      try
+        count = #Os.list(one.path)
+      catch e: Error
+        count = 0
+      end
+      local said = Said.items(count)
+      if looked.held != "" then
+        said = said .. ", " .. looked.held
+      end
+      Table.insert(lines, said)
+    else
+      Table.insert(lines, Said.size(one.size))
+    end
+    Table.insert(lines, "Modified " .. Said.date(one.modified))
+    local words: table<View> = {
+      Text(one.name).role(TextRole.Title3).foregroundStyle(SystemLook.text).lineLimit(3),
+    }
+    for line in lines do
+      Table.insert(words, Text(line).role(TextRole.Callout).foregroundStyle(SystemLook.dimText).lineLimit(1))
+    end
+    local column = VStack(alignment: StackAlignment.Leading, sizing: StackSize.Fit, spacing: 4.0, children: words)
+    local row = HStack(alignment: StackAlignment.Center, spacing: Space.s4) do
+      FileIcon(kind).frame(width: 112.0, height: 112.0)
+      column.expanded()
+    end
+    return row.padding(insets: EdgeInsets.symmetric(horizontal: Space.s6)).frame(maxWidth: 520.0).centered()
+  end
+end
+
+-- A finger drawn across what is shown goes to the file after it or the
+-- one before, where that is not moved by it (a picture made larger).
+export class LookSwipe extends SingleChildView
+  viewing: Viewing
+
+  -- How far, in points.
+  static far: float = 70.0
+
+  fn init(child: View, viewing: Viewing, key: string? = nil)
+    self.super(child, key)
+    self.viewing = viewing
+  end
+
+  -- Heard from the whole window: what is inside takes the press.
+  fn mounting(el: Element) -> nil
+    el.data.scratch.down = false
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if not Touch.on() then
+      return
+    end
+    local bag = el.data.scratch
+    local down = Mouse.isDown(1)
+    local x, y = Mouse.getPosition()
+    local s = Display.scale()
+    if down and bag.down != true then
+      local at = absoluteOf(el)
+      bag.inside = y / s > at.dy and y / s < at.dy + el.size.height and self.viewing.farthestX <= 0.0
+      bag.x = x
+      bag.y = y
+    elseif not down and bag.down == true and bag.inside == true then
+      local dx = ((bag.lastX as float?) ?? x) - ((bag.x as float?) ?? x)
+      local dy = ((bag.lastY as float?) ?? y) - ((bag.y as float?) ?? y)
+      if Math.abs(dx) > LookSwipe.far * s and Math.abs(dx) > Math.abs(dy) * 2.0 then
+        if dx < 0.0 then
+          WmApp.lookSays("next")
+        else
+          WmApp.lookSays("previous")
+        end
+      end
+    end
+    bag.down = down
+    bag.lastX = x
+    bag.lastY = y
+  end
+end
+
+-- A video's picture, as large as there is room for.
+export class LookFilm extends View
+  clip: Clip
+
+  fn init(clip: Clip, key: string? = nil)
+    self.super(key)
+    self.clip = clip
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    if el.data.scratch.drawn != self.clip.drawn then
+      el.data.scratch.drawn = self.clip.drawn
+      el.markNeedsPaint()
+    end
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    Graphics.setColor(0.0, 0.0, 0.0)
+    Graphics.rectangle("fill", x, y, el.size.width, el.size.height)
+    local picture = self.clip.picture
+    if picture == nil then
+      return
+    end
+    local w = picture!.width as float
+    local h = picture!.height as float
+    local k = Math.min(el.size.width / w, el.size.height / h)
+    picture!.draw(x + (el.size.width - w * k) / 2.0, y + (el.size.height - h * k) / 2.0, k)
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    if event.kind == PointerKind.Down and event.isPrimary() and inside then
+      self.clip.toggle()
+      return true
+    end
+    return false
+  end
+end
+
+-- Play and pause, and how far it is, under a video or a sound.
+export class LookControls extends View
+  clip: Clip
+
+  fn init(clip: Clip, key: string? = nil)
+    self.super(key)
+    self.clip = clip
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local bag = el.data.scratch
+    local going = bag.going as float?
+    if going != nil then
+      -- Gone to once the slider stands still, not at each step of it.
+      if Os.clock() - ((bag.goingSince as float?) ?? 0.0) < 0.15 then
+        Repaint.requestMarkedAt(Timer.getTime() + 0.05)
+        return
+      end
+      bag.going = nil
+      self.clip.seek(going!)
+    end
+    local now = tostring(self.clip.playing) .. tostring(Math.floor(self.clip.position() * 4.0))
+    if el.data.scratch.shown != now then
+      el.data.scratch.shown = now
+      el.markNeedsBuild()
+    end
+  end
+
+  -- "1:05", "1:02:09".
+  static fn time(seconds: float) -> string
+    local all = Math.floor(seconds)
+    local hours = Math.floor(all / 3600)
+    local minutes = Math.floor(all / 60) % 60
+    if hours > 0 then
+      return String.format("%d:%02d:%02d", hours, minutes, all % 60)
+    end
+    return String.format("%d:%02d", minutes, all % 60)
+  end
+
+  fn body(context: BuildContext) -> View
+    local clip = self.clip
+    local el = context.element()
+    local icon = Icons.playArrow
+    local label = "Play"
+    if clip.playing then
+      icon = Icons.pause
+      label = "Pause"
+    end
+    local bag = el.data.scratch
+    local at = (bag.going as float?) ?? clip.position()
+    return HStack(alignment: StackAlignment.Center, spacing: 10.0) do
+      BarButton(label, fn()
+        clip.toggle()
+        el.markNeedsBuild()
+      end, icon: icon, key: "play")
+      Text(LookControls.time(at)).role(TextRole.Footnote).foregroundStyle(SystemLook.dimText)
+      Slider(value: at, min: 0.0, max: Math.max(clip.length, 0.1), enabled: clip.length > 0.0, onChanged: fn(to: float)
+        bag.going = to
+        bag.goingSince = Os.clock()
+        el.markNeedsBuild()
+      end, format: fn(to: float) -> string
+        return LookControls.time(to)
+      end).expanded()
+      Text(LookControls.time(clip.length)).role(TextRole.Footnote).foregroundStyle(SystemLook.dimText)
+    end.padding(insets: EdgeInsets.symmetric(horizontal: 12.0)).frame(height: LookWindow.controls()).background(SystemLook.bar)
+  end
+end

@@ -3,6 +3,7 @@
 -- and smaller for a picture, the pages of a PDF, Edit for Markdown.
 
 from uikit import *
+from "fileskit" import TitleName
 from model import Document, Kind
 from Look import Look
 from "wmapi" import SystemLook
@@ -93,7 +94,7 @@ export class PreviewBar extends View
       elseif narrow then
         Spacer()
       else
-        Clip(child: Appear(name.lineLimit(1).centered(), id: document.path, rise: 0.0)).accessibility(role: AccessRole.Heading, label: said, level: 1).expanded()
+        Clip(child: Appear(TitleName(document.path, name.lineLimit(1)).centered(), id: tostring(document.revision), rise: 0.0)).accessibility(role: AccessRole.Heading, label: said, level: 1).expanded()
       end
       show(right)
     end

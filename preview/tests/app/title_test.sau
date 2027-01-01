@@ -1,0 +1,62 @@
+-- The file's picture beside the document's name: dragged, it is the file;
+-- and a file moved in Files is followed by the document open here.
+
+from shine import Headless
+from uikit import *
+from "fileskit" import TitleIcon
+from "wmapi" import FakeWm
+from PreviewApp import PreviewApp
+from views import PreviewWindow
+
+fn written(path: string) -> string
+  local file = Io.open(path, IoMode.Write)!
+  file.write("# Notes\n")
+  file.close()
+  return path
+end
+
+-- Where the file's picture is in the window; nil where there is none.
+fn icon(el: Element) -> Offset?
+  if el.view is TitleIcon then
+    local at = absoluteOf(el)
+    return Offset(at.dx + el.size.width / 2.0, at.dy + el.size.height / 2.0)
+  end
+  for i = 1, el.childCount() do
+    local found = icon(el.childAt(i)!)
+    if found != nil then
+      return found
+    end
+  end
+  return nil
+end
+
+describe "The file in the title" do
+  after do
+    FakeWm.remove()
+  end
+
+  test "is dragged out, and follows the file where it is moved" do
+    local wm = FakeWm.install()
+    local home = Fake.home()
+    local path = written(home .. "/notes.md")
+    local app = PreviewApp()
+    local t = Tester(PreviewWindow(app.document), width: 900, height: 500)
+    t.settle()
+    expect(icon(t.frame.rootElement) == nil).toBe(true)
+    app.document.pending = path
+    Repaint.request()
+    t.settle()
+    local at = icon(t.frame.rootElement)!
+    t.dragAt(at.dx, at.dy, 40.0, 60.0)
+    expect(wm.dragged).toEqual({path})
+    wm.dragEnd("move")
+    expect(wm.held).toEqual({path})
+    local now = home .. "/letter.md"
+    expect(Os.rename(path, now)).toBe(true)
+    wm.moveFile(path, now)
+    t.settle()
+    expect(t.has("letter.md", AccessRole.Heading)).toBe(true)
+    expect(wm.held).toEqual({now})
+    t.close()
+  end
+end
