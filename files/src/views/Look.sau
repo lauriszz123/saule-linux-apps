@@ -114,6 +114,19 @@ export class Look
   static tileWidth: float = 96.0
   static tileIcon: float = 52.0
 
+  -- On a phone `width` wide, three side by side, as an iPhone's Files
+  -- has them, where its screen has the room: until they are pinched to
+  -- another size. On a tablet, as they are (`useTablet`).
+  static fn fitTiles(width: float, gap: float) -> nil
+    if not Look.tablet or Look.tileIcon != 68.0 then
+      return
+    end
+    Look.tileWidth = 120.0
+    if DeviceForm.phone() then
+      Look.tileWidth = Math.clamp(Math.floor((width - gap * 6.0) / 3.0) as float, 96.0, 120.0)
+    end
+  end
+
   -- Two fingers drawn apart or together over the icons: they grow or
   -- shrink with them, as iPadOS Files has it, from half again as small
   -- to twice as large.

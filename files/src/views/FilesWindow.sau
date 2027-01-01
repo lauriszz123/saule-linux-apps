@@ -51,6 +51,7 @@ from ReplaceSheet import ReplaceSheet
 from NameField import NameField
 from FileRow import FileRow
 from FileTiles import FileTile
+from TileSizes import TileSizes
 from Info import Info, InfoSheet
 from Looking import Looking
 from "wmapi" import SystemLook
@@ -161,6 +162,7 @@ export class FilesWindow extends View
       end
       browser.width = width
       browser.compact = compact
+      Look.fitTiles(width, TileSizes.gap())
       el.markNeedsBuild()
     end
 

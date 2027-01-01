@@ -2,6 +2,7 @@ from uikit import *
 from "wmapi" import FakeWm, DeviceForm, SystemLook
 from model import Browser
 from views import FilesWindow, Look, Sidebar
+from views.TileSizes import TileSizes
 from support.Home import home
 
 -- Pictures of Files on a tablet and a phone, for looking at
@@ -54,6 +55,8 @@ describe "Files' look" do
 
   test "on a phone" do
     local t = shown(Device.phoneUpright(), "icons")
+    -- Three side by side, as an iPhone has them.
+    expect(TileSizes.columns(390.0)).toBe(3)
     t.snapshot("files-phone")
     t.close()
   end
