@@ -12,13 +12,18 @@
 --   Ctrl+O, Ctrl+Down      open it
 --   Ctrl+Up                the folder this one is in
 --   Ctrl+[  Ctrl+]         back, forward
+--   Ctrl+N                 a new window
 --   Ctrl+Shift+N           a new folder
 --   Ctrl+C  X  V  D        copy, cut, paste, duplicate
+--   Ctrl+Z                 take back what was moved, copied or thrown away
 --   Ctrl+Backspace, Delete move to the Trash
 --   Ctrl+Shift+.           show or hide the hidden files
 --   Ctrl+1  Ctrl+2         as icons, as a list
 --   Ctrl+R                 look at the folder again
---   Escape                 leave a name as it was; choose nothing
+--   Ctrl+I                 Get Info (`Info`)
+--   Space                  Quick Look (`Looking`)
+--   Escape                 leave a name as it was; give up a frame being
+--                          drawn; choose nothing
 --
 -- The folder is also looked at again every few seconds, so what another
 -- program puts in it shows without being asked for.
@@ -26,12 +31,13 @@
 import shine
 from uikit import *
 from "fileskit" import Archive, Drives, Places
-from model import Browser
+from model import Apps, Browser
 from Look import Look
 from Sidebar import Sidebar
 from SidebarOver import SidebarOver
 from PlaceList import PlaceList
 from Picks import Picks
+from PickFrame import PickFrame
 from Phone import Phone
 from TagViews import TagSheet
 from ShareSheet import ShareSheet
@@ -39,16 +45,27 @@ from FolderScreen import FolderScreen
 from FolderPicker import FolderPicker
 from FilesBar import FilesBar
 from FilesMenus import FilesMenus
+from Dropping import Dropping
+from Carry import Carry
+from ReplaceSheet import ReplaceSheet
 from NameField import NameField
+from FileRow import FileRow
+from FileTiles import FileTile
+from Info import Info, InfoSheet
+from Looking import Looking
 from "wmapi" import SystemLook
 
 export class FilesWindow extends View
   browser: Browser
+  local dropping: Dropping
 
   -- How often the folder is looked at again, and how long something
   -- that went wrong stays said, in seconds.
   static every: float = 3.0
   static noticeTime: float = 5.0
+
+  -- The word at the foot about what was done last, with its Undo.
+  static doneToast: OverlayHandle? = nil
 
   -- Letters typed one after another choose by all of them, until this
   -- long has passed without one.
@@ -65,6 +82,16 @@ export class FilesWindow extends View
   fn init(browser: Browser, key: string? = nil)
     self.super(key)
     self.browser = browser
+    self.dropping = Dropping.listen(browser)
+  end
+
+  -- A finger held on a file, moved on (`Carry.finger`): its menu over the
+  -- window, the row hears of it no more.
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    if event.kind == PointerKind.Move or event.kind == PointerKind.Up then
+      Carry.finger(self.browser, event.x, event.y, event.kind == PointerKind.Up)
+    end
+    return false
   end
 
   -- It has a tick to run: see `View.ticks`.
@@ -75,6 +102,7 @@ export class FilesWindow extends View
   fn tick(el: Element, dt: float) -> nil
     local browser = self.browser
     local bag: table = el.data.scratch
+    self.dropping.tick(el, dt)
     if FilesWindow.stale then
       FilesWindow.stale = false
       el.markNeedsBuild()
@@ -187,15 +215,29 @@ export class FilesWindow extends View
       revision.set(revision.int(0) + 1)
     end
 
+    -- Quick Look grows out of the icon of what it shows.
+    local owner = context.element()
+    Looking.changed = refresh
+    Looking.place = fn(path: string) -> table<float>
+      return FilesWindow.iconPlace(owner, path)
+    end
+
     -- Something just done that can be taken back: said at the foot of
     -- the window, with an Undo.
     if browser.toast != "" then
       local done = browser.toast
       browser.toast = ""
-      showToast(context, done, onAction: fn()
+      FilesWindow.doneToast = showToast(context, done, onAction: fn()
         browser.undo()
         refresh()
       end)
+    end
+
+    -- Taken back with the keys or the menu: its Undo has nothing left to
+    -- take back, so it goes too.
+    if #browser.undoable == 0 and FilesWindow.doneToast != nil then
+      FilesWindow.doneToast!.dismiss()
+      FilesWindow.doneToast = nil
     end
 
     -- Something a moment ago could not be done: said at the foot.
@@ -222,12 +264,15 @@ export class FilesWindow extends View
     local sheet: View? = nil
     if browser.asking != "" then
       sheet = FilesWindow.question(browser, refresh)
+    elseif browser.clash() != nil then
+      sheet = ReplaceSheet(browser.clash()!, refresh)
     end
     Table.insert(layers, Presence(sheet, key: "sheet"))
 
     local keys = fn(e: KeyEvent) -> boolean
       local handled = FilesWindow.key(browser, e)
       if handled then
+        Looking.follow(browser)
         refresh()
       end
       return handled
@@ -246,6 +291,50 @@ export class FilesWindow extends View
     })
   end
 
+  -- Where the icon of `path` is in the window (left, top, width and
+  -- height), its middle where that is not in sight.
+  static fn iconPlace(window: Element, path: string) -> table<float>
+    local found = FilesWindow.shown(window, path)
+    if found == nil then
+      local at = absoluteOf(window)
+      return {at.dx + window.size.width / 2.0, at.dy + window.size.height / 2.0, 1.0, 1.0}
+    end
+    local el = found!
+    local at = absoluteOf(el)
+    if el.view is FileTile then
+      local size = Look.tileIcon
+      return {at.dx + (el.size.width - size) / 2.0, at.dy + 4.0, size, size}
+    end
+    local size = Look.rowIcon
+    return {at.dx + 8.0, at.dy + (el.size.height - size) / 2.0, size, size}
+  end
+
+  static local fn shown(el: Element, path: string) -> Element?
+    if el.still or el.unseen then
+      return nil
+    end
+    local view: View = el.view
+    if view is FileTile then
+      if view.entry.path == path and not view.gone then
+        return el
+      end
+      return nil
+    end
+    if view is FileRow then
+      if view.entry.path == path and not view.gone then
+        return el
+      end
+      return nil
+    end
+    for i = 1, el.childCount() do
+      local found = FilesWindow.shown(el.childAt(i)!, path)
+      if found != nil then
+        return found
+      end
+    end
+    return nil
+  end
+
   -- The question that is waiting, as a sheet.
   static fn question(browser: Browser, refresh: Action) -> View
     local yes = fn()
@@ -258,6 +347,9 @@ export class FilesWindow extends View
     end
     if browser.asking == "tags" then
       return TagSheet(browser, refresh)
+    end
+    if browser.asking == "info" then
+      return InfoSheet(Info.path, no)
     end
     if browser.asking == "share" then
       return ShareSheet(browser, refresh)
@@ -298,7 +390,7 @@ export class FilesWindow extends View
       end
       return false
     end
-    if browser.asking != "" then
+    if browser.asking != "" or browser.clash() != nil then
       return false
     end
     -- In the search field, typing is searching; Escape gives the files
@@ -329,6 +421,8 @@ export class FilesWindow extends View
         return true
       end
       match key
+        case "n" then
+          return Apps.newWindow()
         case "o" then browser.openChosen()
         case "down" then browser.openChosen()
         case "up" then browser.up()
@@ -339,6 +433,16 @@ export class FilesWindow extends View
         case "x" then browser.copy(true)
         case "v" then browser.paste()
         case "d" then browser.duplicate()
+        case "i" then
+          local path = browser.chosen
+          if path == "" then
+            path = browser.folder
+          end
+          if browser.atComputer() or browser.atTag() and browser.chosen == "" then
+            return false
+          end
+          Info.show(browser, path)
+        case "z" then browser.undo()
         case "backspace" then browser.trash()
         case "r" then browser.reload()
         case "1" then
@@ -353,6 +457,17 @@ export class FilesWindow extends View
 
     if e.alt then
       return false
+    end
+    -- Quick Look, closed by Escape too; what is picked stays.
+    if key == "space" and not e.shift and (Looking.on() or browser.chosen != "") then
+      return Looking.toggle(browser)
+    end
+    if key == "escape" and PickFrame.cancel(browser) then
+      return true
+    end
+    if key == "escape" and Looking.on() then
+      Looking.close()
+      return true
     end
     match key
       case "up" then browser.chooseBy(-1, e.shift)

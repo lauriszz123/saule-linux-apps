@@ -9,6 +9,7 @@ from "fileskit" import Drive, Drives, FileIcon, Place, Places, Tags, Way
 from model import Browser
 from Look import Look
 from Sidebar import Sidebar
+from DropPlace import DropPlace
 from TagViews import TagRows
 from "wmapi" import SystemLook
 
@@ -164,7 +165,7 @@ export class PlaceList extends View
       mark.padding(insets: EdgeInsets.symmetric(horizontal: 4.0)),
       onTap: eject
     ).help("Eject")
-    return SourceRow(
+    return DropPlace(drive.path, SourceRow(
       drive.label,
       go,
       glyph: FileIcon("disk", PlaceList.tint(fill != nil)),
@@ -184,7 +185,7 @@ export class PlaceList extends View
         }
       end,
       key: "drive:" .. drive.path
-    )
+    ), key: "drop:" .. drive.path)
   end
 
   local fn row(place: Place) -> View
@@ -203,7 +204,7 @@ export class PlaceList extends View
     if place.path == Places.computer() then
       title = Look.placeTitle(place.path)
     end
-    return SourceRow(
+    return DropPlace(place.path, SourceRow(
       title,
       go,
       glyph: FileIcon(place.kind, PlaceList.tint(fill != nil)),
@@ -221,6 +222,6 @@ export class PlaceList extends View
         }
       end,
       key: "place:" .. place.path
-    )
+    ), key: "drop:" .. place.path)
   end
 end

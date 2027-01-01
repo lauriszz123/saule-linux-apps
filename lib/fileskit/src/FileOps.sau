@@ -20,19 +20,47 @@ export class FileOps
     if not Os.exists(Folder.join(folder, wanted)) then
       return wanted
     end
-    local stem = wanted
-    local ending = ""
-    for i = String.len(wanted), 2, -1 do
-      if String.sub(wanted, i, i) == "." and ending == "" then
-        stem = String.sub(wanted, 1, i - 1)
-        ending = String.sub(wanted, i)
-      end
-    end
     local number = 2
-    while Os.exists(Folder.join(folder, stem .. " " .. number .. ending)) do
+    while Os.exists(Folder.join(folder, FileOps.numbered(wanted, number))) do
       number += 1
     end
+    return FileOps.numbered(wanted, number)
+  end
+
+  -- `name` up to its extension, and that with its dot ("" for none).
+  static fn parts(name: string) -> (string, string)
+    for i = String.len(name), 2, -1 do
+      if String.sub(name, i, i) == "." then
+        return String.sub(name, 1, i - 1), String.sub(name, i)
+      end
+    end
+    return name, ""
+  end
+
+  -- `name` without its ending, for it to be typed anew: an archive's
+  -- double one (".tar.gz") whole. All of it where it has none: a hidden
+  -- file's (".profile"), or words after a dot ("Dr. Who").
+  static fn stem(name: string) -> string
+    local stem, ending = FileOps.parts(name)
+    if String.len(ending) < 2 or String.contains(ending, " ") then
+      return name
+    end
+    if String.len(stem) > 4 and String.ends(String.lower(stem), ".tar") then
+      return String.sub(stem, 1, String.len(stem) - 4)
+    end
+    return stem
+  end
+
+  -- "name 2.txt".
+  static fn numbered(name: string, number: integer) -> string
+    local stem, ending = FileOps.parts(name)
     return stem .. " " .. number .. ending
+  end
+
+  -- What a copy of `name` beside it is called: "name copy.txt".
+  static fn copyName(name: string) -> string
+    local stem, ending = FileOps.parts(name)
+    return stem .. " copy" .. ending
   end
 
   -- Whether `name` can be a file's: something, with no slash in it, and
@@ -133,18 +161,9 @@ export class FileOps
   -- A copy beside the original: "name copy".
   static fn duplicate(path: string) -> string
     local folder = Folder.parent(path)
-    local name = Folder.nameOf(path)
-    local stem = name
-    local ending = ""
-    for i = String.len(name), 2, -1 do
-      if String.sub(name, i, i) == "." and ending == "" then
-        stem = String.sub(name, 1, i - 1)
-        ending = String.sub(name, i)
-      end
-    end
     local target = Folder.join(
       folder,
-      FileOps.free(folder, stem .. " copy" .. ending)
+      FileOps.free(folder, FileOps.copyName(Folder.nameOf(path)))
     )
     return FileOps.put(Shell.run(
       "cp -a -- " .. Shell.quote(path) .. " " .. Shell.quote(target)

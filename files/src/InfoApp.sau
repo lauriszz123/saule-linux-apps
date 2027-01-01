@@ -1,0 +1,32 @@
+-- Get Info's own window on a computer (`Info`): Files started with
+-- `info:` and a path.
+
+from uikit import *
+from "fileskit" import Folder
+from "wmapi" import SystemLook, WmApp
+from views import FilesWindow, Info, InfoView, Look
+
+export class InfoApp extends App
+  path: string
+
+  fn init(path: string)
+    self.super()
+    self.path = path
+    WmApp.describe("Files", Project.version, "Browse and manage files and folders.")
+  end
+
+  fn body() -> Scene
+    local path = self.path
+    return WindowGroup(
+      title: Folder.nameOf(path) .. " Info",
+      width: Info.width,
+      height: Info.height,
+      resizable: false,
+      backgroundOf: fn() -> Color
+        return SystemLook.window
+      end
+    ) do
+      Theme(data: Look.theme(), child: InfoView(path).padding(Space.s4))
+    end
+  end
+end

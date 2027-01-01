@@ -1,0 +1,73 @@
+from uikit import *
+from "wmapi" import FakeWm
+from model import Session, Settings
+from TerminalApp import TerminalApp
+
+-- Files let go over Terminal: their paths are typed there, for the shell
+-- to read each as one word.
+describe "Files dropped on Terminal" do
+  after do
+    FakeWm.remove()
+    Settings.defaults()
+  end
+
+  test "a path is one word, whatever is in the name" do
+    expect(Session.word("/home/a/notes.txt")).toBe("/home/a/notes.txt")
+    expect(Session.word("/home/a/My File (1).txt")).toBe("/home/a/My\\ File\\ \\(1\\).txt")
+    expect(Session.word("/a/it's $HOME")).toBe("/a/it\\'s\\ \\$HOME")
+    expect(Session.word("/a/naïve.txt")).toBe("/a/naïve.txt")
+  end
+
+  test "a name with a line's end in it runs nothing" do
+    local said = Session.word("/a\nreboot\n")
+    expect(String.contains(said, "\n")).toBe(false)
+    expect(String.starts(said, "$'")).toBe(true)
+    -- And the shell reads the name back.
+    local shell = Os.spawn("bash", {"-c", "printf %s " .. said})!
+    shell.wait()
+    expect(Bytes.toString(shell.read())).toBe("/a\nreboot\n")
+  end
+
+  test "each is where the typing is, folders too" do
+    Fake.home()
+    local wm = FakeWm.install()
+    Settings.shell = "/bin/cat"
+    local app = TerminalApp()
+    expect(wm.carry({"/a/Letters/"}, 40.0, 60.0)).toBe("copy")
+    expect(wm.letGo({"/a/Letters/", "/a/to Ann.txt"}, 40.0, 60.0)).toBe("copy")
+    local session = app.tabs.session()
+    local since = Os.clock()
+    while session.screen.lineAt(0)!.text() == "" and Os.clock() - since < 5.0 do
+      session.pump()
+      Os.sleep(0.02)
+    end
+    expect(String.trim(session.screen.lineAt(0)!.text())).toBe("/a/Letters /a/to\\ Ann.txt")
+  end
+
+  -- Something dragged out of a page, as Web hands it over.
+  local clipping = fn(name: string, text: string) -> string
+    local folder = Os.tmpname() .. "-run"
+    Os.mkdir(folder)
+    folder = folder .. "/saule-dragged"
+    Os.mkdir(folder)
+    local file = Io.open(folder .. "/" .. name, IoMode.Write)!
+    file.write(text)
+    file.close()
+    return folder .. "/" .. name
+  end
+
+  test "words dragged out of a page are typed as they read" do
+    Fake.home()
+    local wm = FakeWm.install()
+    Settings.shell = "/bin/cat"
+    local app = TerminalApp()
+    wm.letGo({clipping("Some words.txt", "Some words")}, 40.0, 60.0)
+    local session = app.tabs.session()
+    local since = Os.clock()
+    while session.screen.lineAt(0)!.text() == "" and Os.clock() - since < 5.0 do
+      session.pump()
+      Os.sleep(0.02)
+    end
+    expect(String.trim(session.screen.lineAt(0)!.text())).toBe("Some words")
+  end
+end

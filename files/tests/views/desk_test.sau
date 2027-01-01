@@ -1,0 +1,437 @@
+-- The files on the desktop (`DeskWindow`): where they lie, picked, opened,
+-- moved about and let go on, their menus, and Quick Look.
+
+from shine import Headless
+from uikit import *
+from "wmapi" import FakeWm
+from model import DeskBrowser, DeskPlaces
+from views import DeskDrop, DeskIcons, DeskWindow, Look, Looking, Picks
+from DeskApp import DeskApp
+from support.Home import file
+
+class Desk
+  static t: Tester? = nil
+  static browser: DeskBrowser? = nil
+  static wm: FakeWm? = nil
+  static home: string = ""
+end
+
+fn desk(name: string = "") -> string
+  if name == "" then
+    return Desk.home .. "/Desktop"
+  end
+  return Desk.home .. "/Desktop/" .. name
+end
+
+-- The desktop shown again, as after a start.
+fn shown(width: integer = 1280, height: integer = 700) -> Tester
+  Look.fit()
+  Desk.browser = DeskBrowser()
+  Desk.t = Tester(DeskWindow(Desk.browser!), width: width, height: height)
+  Desk.t!.settle()
+  return Desk.t!
+end
+
+-- A desktop of its own with "Plans" (a folder), "alpha.txt" and
+-- "beta.txt" on it.
+fn opened() -> Tester
+  Desk.home = Fake.home()
+  Os.mkdir(desk("Plans"), true)
+  file(desk("alpha.txt"), 300, 1700002000)
+  file(desk("beta.txt"), 20, 1700009000)
+  return shown()
+end
+
+fn corner(name: string) -> string
+  local at = Desk.browser!.spots()[desk(name)]!
+  return tostring(Math.floor(at.dx)) .. "," .. tostring(Math.floor(at.dy))
+end
+
+fn cell(at: integer) -> string
+  local corner = DeskPlaces.cell(at, 1280.0, 700.0)
+  return tostring(Math.floor(corner.dx)) .. "," .. tostring(Math.floor(corner.dy))
+end
+
+fn middle(name: string) -> Offset
+  local at = DeskIcons.iconPlace(Desk.browser!, desk(name))
+  return Offset(at[1]! + at[3]! / 2.0, at[2]! + at[4]! / 2.0)
+end
+
+fn press(name: string, button: integer = 1) -> nil
+  local at = middle(name)
+  Desk.t!.tapAt(at.dx, at.dy, button)
+end
+
+fn letGo(paths: table<string>, x: float, y: float, wish: string = "") -> string
+  local said = Desk.wm!.letGo(paths, x, y, wish)
+  local since = Os.clock()
+  while Desk.browser!.putting() and Desk.browser!.clash() == nil and Os.clock() - since < 10.0 do
+    Os.sleep(0.01)
+    Desk.t!.pump()
+  end
+  Desk.t!.settle()
+  return said
+end
+
+fn picked() -> string
+  local names: table<string> = {}
+  for path in Desk.browser!.pickedPaths() do
+    Table.insert(names, String.sub(path, String.len(desk()) + 2))
+  end
+  return String.join(" ", names)
+end
+
+describe "The files on the desktop" do
+  before do
+    Desk.wm = FakeWm.install()
+  end
+
+  after do
+    Looking.path = ""
+    Desk.t!.close()
+    FakeWm.remove()
+  end
+
+  test "lie from the top right corner down, then in the next column" do
+    local t = opened()
+    for name in {"Plans", "alpha.txt", "beta.txt"} do
+      expect(t.has(name, AccessRole.ListItem)).toBeTrue()
+    end
+    expect(corner("alpha.txt")).toBe(cell(1))
+    expect(corner("beta.txt")).toBe(cell(2))
+    expect(corner("Plans")).toBe(cell(3))
+    expect(DeskPlaces.cell(7, 1280.0, 700.0).dx < DeskPlaces.cell(6, 1280.0, 700.0).dx).toBeTrue()
+  end
+
+  test "more than there is room for are all inside the screen" do
+    Desk.home = Fake.home()
+    Os.mkdir(desk(), true)
+    for i = 1, 300 do
+      file(desk("file " .. tostring(i)), 1)
+    end
+    shown()
+    local spots = Desk.browser!.spots()
+    local count = 0
+    for path, at in spots do
+      count += 1
+      expect(at.dx >= 0.0 and at.dx + DeskPlaces.cellWidth <= 1280.0).toBeTrue()
+      expect(at.dy >= 0.0 and at.dy + DeskPlaces.cellHeight <= 700.0).toBeTrue()
+    end
+    expect(count).toBe(300)
+  end
+
+  test "moved where they are let go, and there again after a start" do
+    opened()
+    local at = middle("alpha.txt")
+    DeskIcons.pressX = at.dx
+    DeskIcons.pressY = at.dy
+    expect(letGo({desk("alpha.txt")}, at.dx - 500.0, at.dy + 100.0)).toBe("move")
+    local now = corner("alpha.txt")
+    local first = DeskPlaces.cell(1, 1280.0, 700.0)
+    expect(now).toBe(tostring(Math.floor(first.dx - 500.0)) .. "," .. tostring(Math.floor(first.dy + 100.0)))
+    Desk.t!.close()
+    shown()
+    expect(corner("alpha.txt")).toBe(now)
+    expect(corner("beta.txt")).toBe(cell(2))
+    -- On a screen that is smaller they are in sight, and back where they
+    -- were on the larger one.
+    Desk.t!.close()
+    shown(width: 640, height: 400)
+    expect(Desk.browser!.spots()[desk("alpha.txt")]!.dx >= 0.0).toBeTrue()
+    Desk.t!.close()
+    shown()
+    expect(corner("alpha.txt")).toBe(now)
+  end
+
+  test "given a place before the screen's size is known, they are given one again" do
+    Desk.home = Fake.home()
+    Os.mkdir(desk(), true)
+    for i = 1, 8 do
+      file(desk("file " .. tostring(i)), 1)
+    end
+    local browser = DeskBrowser()
+    browser.sized(1280.0, 800.0)
+    browser.spots()
+    browser.sized(1920.0, 1000.0)
+    local eighth = browser.spots()[desk("file 8")]!
+    expect(eighth.dx).toBe(DeskPlaces.cell(1, 1920.0, 1000.0).dx)
+    browser.sized(1280.0, 704.0)
+    local seventh = browser.spots()[desk("file 7")]!
+    expect(seventh.dy).toBe(DeskPlaces.edge)
+  end
+
+  test "on a lower screen none is pushed on to another" do
+    Desk.home = Fake.home()
+    Os.mkdir(desk(), true)
+    for i = 1, 8 do
+      file(desk("file " .. tostring(i)), 1)
+    end
+    local before = DeskBrowser()
+    before.sized(1920.0, 1000.0)
+    before.spots()
+    local browser = DeskBrowser()
+    browser.sized(1280.0, 704.0)
+    local seen: table<string, boolean> = {}
+    for path, at in browser.spots() do
+      local cell = tostring(DeskPlaces.cellAt(at.dx, at.dy, 1280.0, 704.0))
+      expect(seen[cell] == true).toBeFalse()
+      seen[cell] = true
+    end
+    -- Back on the first, each is where it was.
+    local again = DeskBrowser()
+    again.sized(1920.0, 1000.0)
+    expect(again.spots()[desk("file 8")]!.dy).toBe(DeskPlaces.cell(8, 1920.0, 1000.0).dy)
+  end
+
+  test "what another app has taken is gone at once, moved a moment later too" do
+    opened()
+    Desk.wm!.dragEnd("move")
+    Desk.t!.pump(5)
+    expect(#Desk.browser!.entries).toBe(3)
+    Os.remove(desk("alpha.txt"))
+    Desk.t!.wait(0.3)
+    expect(#Desk.browser!.entries).toBe(2)
+  end
+
+  test "a new one takes the first place that is free" do
+    opened()
+    Os.remove(desk("alpha.txt"))
+    file(desk("zeta.txt"))
+    DeskApp.told(Desk.browser!, {"look"})
+    DeskWindow.stale = true
+    Desk.t!.settle()
+    expect(corner("zeta.txt")).toBe(cell(1))
+    expect(corner("beta.txt")).toBe(cell(2))
+    expect(Desk.t!.has("alpha.txt")).toBeFalse()
+  end
+
+  test "renamed, it stays where it is" do
+    local t = opened()
+    press("beta.txt")
+    Desk.browser!.startRenaming()
+    Desk.browser!.typed = "able.txt"
+    Desk.browser!.finishRenaming()
+    t.settle()
+    expect(Os.exists(desk("able.txt"))).toBeTrue()
+    expect(corner("able.txt")).toBe(cell(2))
+  end
+
+  test "renamed, its ending stays" do
+    local t = opened()
+    press("beta.txt")
+    Desk.browser!.startRenaming()
+    DeskWindow.stale = true
+    t.settle()
+    t.typeText("able")
+    t.press("return")
+    t.settle()
+    expect(Os.exists(desk("able.txt"))).toBeTrue()
+  end
+
+  test "a folder opens in Files, a text in the editor" do
+    opened()
+    local at = middle("Plans")
+    Desk.t!.tapAt(at.dx, at.dy, settles: false)
+    Desk.t!.tapAt(at.dx, at.dy, settles: false)
+    Desk.t!.settle()
+    expect(Desk.wm!.launched[1]!.name).toBe("files")
+    expect(Desk.wm!.launched[1]!.arguments[1]).toBe(desk("Plans"))
+    press("alpha.txt")
+    Desk.t!.press("ctrl+o")
+    expect(Desk.wm!.launched[2]!.arguments[1]).toBe(desk("alpha.txt"))
+  end
+
+  test "picked by a frame drawn round them, and let go by a press beside" do
+    opened()
+    local one = middle("alpha.txt")
+    Desk.t!.dragAt(one.dx - 200.0, 2.0, 190.0, middle("beta.txt").dy)
+    expect(picked()).toBe("alpha.txt beta.txt")
+    Desk.t!.tapAt(300.0, 400.0)
+    expect(picked()).toBe("")
+  end
+
+  test "a frame with Shift or Command adds what it touches, and takes away what was picked" do
+    for key in {"shift", "ctrl"} do
+      opened()
+      press("alpha.txt")
+      local one = middle("alpha.txt")
+      Picks.holds = key
+      Desk.t!.dragAt(one.dx - 200.0, 2.0, 190.0, middle("beta.txt").dy)
+      Picks.holds = ""
+      expect(picked()).toBe("beta.txt")
+      Desk.t!.close()
+      FakeWm.remove()
+      Desk.wm = FakeWm.install()
+    end
+    opened()
+  end
+
+  test "a frame given up with Escape leaves what was picked before" do
+    opened()
+    press("Plans")
+    local one = middle("alpha.txt")
+    Headless.moveMouse(one.dx - 200.0, 2.0)
+    Headless.pressMouse(1)
+    Desk.t!.pump(2)
+    Headless.moveMouse(one.dx, middle("beta.txt").dy)
+    Desk.t!.pump(2)
+    expect(picked()).toBe("alpha.txt beta.txt")
+    Desk.t!.press("escape")
+    expect(picked()).toBe("Plans")
+    Headless.releaseMouse(1)
+    Desk.t!.settle()
+    expect(picked()).toBe("Plans")
+  end
+
+  test "the arrows go to the one that way" do
+    opened()
+    press("alpha.txt")
+    for name in {"beta.txt", "Plans", "Plans"} do
+      Desk.t!.press("down")
+      expect(picked()).toBe(name)
+    end
+    Desk.t!.press("up")
+    expect(picked()).toBe("beta.txt")
+  end
+
+  test "let go on a folder go into it, and come back with Undo" do
+    opened()
+    local at = middle("Plans")
+    expect(letGo({desk("alpha.txt")}, at.dx, at.dy)).toBe("move")
+    expect(Os.exists(desk("Plans/alpha.txt"))).toBeTrue()
+    Desk.t!.press("ctrl+z")
+    Desk.t!.settle()
+    expect(Os.exists(desk("alpha.txt"))).toBeTrue()
+  end
+
+  test "from elsewhere are put on it where they are let go" do
+    opened()
+    Os.mkdir(Desk.home .. "/Documents", true)
+    file(Desk.home .. "/Documents/plan.txt")
+    expect(letGo({Desk.home .. "/Documents/plan.txt"}, 400.0, 300.0)).toBe("move")
+    expect(Os.exists(desk("plan.txt"))).toBeTrue()
+    local at = middle("plan.txt")
+    expect(Math.abs(at.dx - 400.0) < 60.0 and Math.abs(at.dy - 300.0) < 60.0).toBeTrue()
+  end
+
+  test "a name taken is asked about over the windows" do
+    opened()
+    Os.mkdir(Desk.home .. "/Documents", true)
+    file(Desk.home .. "/Documents/alpha.txt")
+    letGo({Desk.home .. "/Documents/alpha.txt"}, 400.0, 300.0)
+    expect(Desk.t!.has("Keep Both", AccessRole.Button)).toBeTrue()
+    Desk.t!.tap("Keep Both", AccessRole.Button)
+    Desk.t!.settle()
+    expect(Desk.browser!.clash() == nil).toBeTrue()
+  end
+
+  test "in an order, and cleaned up" do
+    opened()
+    DeskApp.told(Desk.browser!, {"sort date", "0", "0"})
+    expect(corner("beta.txt")).toBe(cell(2))
+    DeskApp.told(Desk.browser!, {"sort none", "0", "0"})
+    expect(corner("beta.txt")).toBe(cell(2))
+    Desk.browser!.shift({desk("beta.txt")}, -30.0, 20.0)
+    expect(corner("beta.txt") == cell(2)).toBeFalse()
+    Desk.browser!.cleanUp()
+    expect(corner("beta.txt")).toBe(cell(2))
+  end
+
+  test "moved by hand, the order is no more and the rest stay" do
+    opened()
+    Desk.browser!.orderTo("date")
+    local plans = corner("Plans")
+    Desk.browser!.shift({desk("beta.txt")}, -300.0, 0.0)
+    expect(Desk.browser!.places.sort).toBe("none")
+    expect(corner("Plans")).toBe(plans)
+  end
+end
+
+describe "The desktop's menus" do
+  before do
+    Desk.wm = FakeWm.install()
+  end
+
+  after do
+    Looking.path = ""
+    Desk.t!.close()
+    FakeWm.remove()
+  end
+
+  test "on a file is Files' own, and picks it" do
+    opened()
+    press("alpha.txt", 2)
+    expect(picked()).toBe("alpha.txt")
+    Desk.wm!.chooseContext("Duplicate")
+    local since = Os.clock()
+    while Desk.browser!.putting() and Os.clock() - since < 10.0 do
+      Os.sleep(0.01)
+      Desk.t!.pump()
+    end
+    expect(Os.exists(desk("alpha copy.txt"))).toBeTrue()
+  end
+
+  test "on the empty desktop makes a folder there, and has its name typed" do
+    opened()
+    Desk.t!.tapAt(500.0, 400.0, 2)
+    Desk.wm!.chooseContext("New Folder")
+    Desk.t!.settle()
+    expect(Os.exists(desk("untitled folder"))).toBeTrue()
+    expect(Desk.browser!.renaming).toBe(desk("untitled folder"))
+    local at = middle("untitled folder")
+    expect(Math.abs(at.dx - 500.0) < 60.0 and Math.abs(at.dy - 400.0) < 60.0).toBeTrue()
+  end
+
+  test "Get Info opens its window" do
+    opened()
+    press("alpha.txt", 2)
+    Desk.wm!.chooseContext("Get Info")
+    expect(Desk.wm!.launched[1]!.arguments[1]).toBe("info:" .. desk("alpha.txt"))
+  end
+end
+
+describe "Quick Look from a folder" do
+  before do
+    Desk.wm = FakeWm.install()
+  end
+
+  after do
+    Looking.path = ""
+    Desk.t!.close()
+    FakeWm.remove()
+  end
+
+  test "Space shows what is picked, out of its icon, and closes it" do
+    opened()
+    press("alpha.txt")
+    Desk.t!.press("space")
+    expect(Desk.wm!.looked).toBe(desk("alpha.txt"))
+    local at = DeskIcons.iconPlace(Desk.browser!, desk("alpha.txt"))
+    expect(Desk.wm!.lookedFrom[1]!).toBe(at[1]!)
+    expect(Desk.wm!.lookedFrom[3]!).toBe(at[3]!)
+    Desk.t!.press("space")
+    expect(Desk.wm!.looked).toBe("")
+  end
+
+  test "the arrows show the next, and Escape closes it" do
+    opened()
+    press("alpha.txt")
+    Desk.t!.press("space")
+    Desk.t!.press("down")
+    expect(Desk.wm!.looked).toBe(desk("beta.txt"))
+    Desk.t!.press("escape")
+    expect(Desk.wm!.looked).toBe("")
+    expect(picked()).toBe("beta.txt")
+  end
+
+  test "what is pressed in the panel is done here" do
+    opened()
+    press("alpha.txt")
+    Desk.t!.press("space")
+    Desk.wm!.look("next")
+    expect(Desk.wm!.looked).toBe(desk("beta.txt"))
+    Desk.wm!.look("open")
+    expect(Looking.on()).toBeFalse()
+    expect(Desk.wm!.launched[1]!.arguments[1]).toBe(desk("beta.txt"))
+  end
+end

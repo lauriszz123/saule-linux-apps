@@ -33,6 +33,8 @@ end
 -- `name`'s menu, by a finger held on it, and `item` in it.
 fn fromMenu(t: Tester, name: string, item: string) -> nil
   t.longPress(name, AccessRole.ListItem)
+  -- It scrolls where there is little room above and below the item.
+  t.scroll("Open", 600.0, role: AccessRole.MenuItem)
   t.tap(item, AccessRole.MenuItem)
 end
 

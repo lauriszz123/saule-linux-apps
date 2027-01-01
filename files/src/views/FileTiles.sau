@@ -8,7 +8,10 @@ from Look import Look
 from TagViews import TagDots
 from Menus import Menus
 from Picks import Picks
+from PickFrame import PickFrame
+from TileSizes import TileSizes
 from Carry import Carry
+from DropPlace import DropPlace
 from NameField import NameField
 from MovingCells import MovingCells
 from "wmapi" import SystemLook
@@ -103,12 +106,20 @@ export class FileTile extends View
       show(about)
       Spacer()
     end
-    local sized = tile.frame(width: Look.tileWidth, height: FileTiles.tall())
+    local sized: View = tile.frame(width: Look.tileWidth, height: TileSizes.tall())
     if self.gone then
       return sized.accessibilityHidden()
     end
+    if entry.folder then
+      sized = DropPlace(entry.path, sized, icon: size + 8.0)
+    end
     -- On a tablet a tap opens it; on a computer a double click does.
     local opened: Action = fn()
+      if Carry.opens(entry) then
+        browser.open(entry)
+        refresh()
+        return
+      end
       if Picks.released(browser, entry, Carry.dragged()) then
         refresh()
       end
@@ -132,9 +143,11 @@ export class FileTile extends View
         if Look.tablet then
           return
         end
-        Carry.pressed()
         Picks.pressed(browser, entry)
         refresh()
+      end,
+      onTapAt: fn(x: float, y: float)
+        Carry.pressed(x, y)
       end,
       onDragTo: fn(x: float, y: float)
         Carry.moved(browser, entry, x, y)
@@ -143,18 +156,10 @@ export class FileTile extends View
         if browser.selecting or Picks.ctrl() or Picks.shift() then
           return
         end
-        browser.open(entry)
-        refresh()
+        Carry.again(entry)
       end,
       onSecondaryTapAt: fn(x: float, y: float)
-        local origin = absoluteOf(context.element())
-        local items = Picks.menu(browser, entry, refresh)
-        showMenu(
-          context,
-          origin.dx + x,
-          origin.dy + y,
-          items: items
-        )
+        Carry.menu(context, browser, entry, refresh, x, y)
       end
     )
     -- Read as one item of the folder, its name and what it is (see
@@ -169,23 +174,6 @@ end
 export class FileTiles extends View
   browser: Browser
   refresh: Action
-
-  -- The room between tiles: more on a tablet or a phone.
-  static fn gap() -> float
-    if Look.tablet then
-      return 10.0
-    end
-    return 6.0
-  end
-
-  -- How tall a tile is: its picture, two lines of name, and on a tablet
-  -- or a phone two small lines more.
-  static fn tall() -> float
-    if Look.tablet then
-      return Look.tileIcon + 52.0 + TextRole.Caption1.size() * 2.6
-    end
-    return Look.tileIcon + 52.0
-  end
 
   fn init(browser: Browser, refresh: Action, key: string? = nil)
     self.super(key)
@@ -221,13 +209,13 @@ export class FileTiles extends View
       return LazyGrid(
         #entries,
         Look.tileWidth,
-        FileTiles.tall(),
+        TileSizes.tall(),
         tile,
         stamp: said,
-        reveal: browser.chosenAt(),
-        spacing: FileTiles.gap(),
-        runSpacing: FileTiles.gap(),
-        padding: EdgeInsets.all(FileTiles.gap() * 2.0),
+        reveal: PickFrame.reveals(browser),
+        spacing: TileSizes.gap(),
+        runSpacing: TileSizes.gap(),
+        padding: EdgeInsets.all(TileSizes.gap() * 2.0),
         controller: scrolling
       )
     end

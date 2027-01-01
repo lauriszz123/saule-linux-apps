@@ -1,0 +1,34 @@
+-- How the folder lays out its icons and its rows, for what lays them out
+-- and for what has to know where they are without them (`PickFrame`).
+
+from uikit import *
+from Look import Look
+
+export class TileSizes
+  -- The room above the list's first row, and under its last.
+  static const listTop: float = 4.0
+
+  -- The room between tiles: more on a tablet or a phone.
+  static fn gap() -> float
+    if Look.tablet then
+      return 10.0
+    end
+    return 6.0
+  end
+
+  -- How tall a tile is: its picture, two lines of name, and on a tablet
+  -- or a phone two small lines more.
+  static fn tall() -> float
+    if Look.tablet then
+      return Look.tileIcon + 52.0 + TextRole.Caption1.size() * 2.6
+    end
+    return Look.tileIcon + 52.0
+  end
+
+  -- How many stand side by side in a folder `width` wide, as uikit's
+  -- `LazyGrid` has them.
+  static fn columns(width: float) -> integer
+    local gap = TileSizes.gap()
+    return Math.max(Math.floor((width - gap * 4.0 + gap) / (Look.tileWidth + gap)), 1)
+  end
+end

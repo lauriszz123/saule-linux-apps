@@ -1,0 +1,100 @@
+-- Quick Look (`WmApp.quickLook`) on what is chosen, as a Mac's: Space
+-- shows it, and Space or Escape closes it; the keys that choose another
+-- show that one; and the arrows in the panel, or a finger across it, go
+-- to the next and the one before. The window keeps the keyboard: what
+-- is chosen is shown, whichever way it came to be.
+
+from uikit import *
+from "fileskit" import Entry
+from model import Browser
+from "wmapi" import WmApp
+
+export class Looking
+  -- The file shown, or "".
+  static path: string = ""
+  -- Where the icon of a file is in the window now: left, top, width and
+  -- height; the views say, by its path (`seen`).
+  static place: (fn(string) -> table<float>)? = nil
+  -- What builds the window again.
+  static changed: Action? = nil
+
+  static fn on() -> boolean
+    return Looking.path != ""
+  end
+
+  -- Space: what is chosen shown, or the panel closed.
+  static fn toggle(browser: Browser) -> boolean
+    if Looking.on() then
+      Looking.close()
+      return true
+    end
+    return Looking.start(browser)
+  end
+
+  static fn start(browser: Browser) -> boolean
+    local entry = browser.entry(browser.chosen)
+    if entry == nil or browser.atComputer() then
+      return false
+    end
+    return Looking.show(browser, entry!)
+  end
+
+  static local fn show(browser: Browser, entry: Entry) -> boolean
+    local place: table<float> = {0.0, 0.0, 0.0, 0.0}
+    local said: (fn(string) -> table<float>)? = Looking.place
+    if said != nil then
+      place = said(entry.path)
+    end
+    Looking.path = entry.path
+    local there = WmApp.quickLook(entry.path, place, fn(what: string)
+      Looking.said(browser, what)
+    end)
+    if not there then
+      Looking.path = ""
+    end
+    return there
+  end
+
+  static fn close() -> nil
+    if Looking.on() then
+      Looking.path = ""
+      WmApp.quickLook("", {0.0, 0.0, 0.0, 0.0}, fn(what: string)
+      end)
+    end
+  end
+
+  -- After anything was done in the window: another chosen is shown in its
+  -- place, and none closes it.
+  static fn follow(browser: Browser) -> nil
+    if not Looking.on() or browser.chosen == Looking.path then
+      return
+    end
+    local entry = browser.entry(browser.chosen)
+    if entry == nil then
+      Looking.close()
+      return
+    end
+    Looking.show(browser, entry!)
+  end
+
+  static local fn said(browser: Browser, what: string) -> nil
+    match what
+      case "closed" then
+        Looking.path = ""
+      case "next" then browser.chooseBy(1)
+      case "previous" then browser.chooseBy(-1)
+      case "open" then
+        local entry = browser.entry(Looking.path)
+        Looking.path = ""
+        if entry != nil then
+          browser.open(entry!)
+        end
+      case _ then
+        return
+    end
+    Looking.follow(browser)
+    if Looking.changed != nil then
+      Looking.changed!()
+    end
+  end
+end

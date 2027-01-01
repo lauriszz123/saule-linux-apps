@@ -1,0 +1,179 @@
+-- Files carried over the desktop (`WmApp.onDrag`): over a folder on it,
+-- into that; elsewhere, those that lie here are moved to where they are
+-- let go, and others are put on the desktop there, moved or copied as
+-- into any folder (`Landing`).
+
+from shine import Timer
+from uikit import *
+from "fileskit" import Entry, Folder
+from model import DeskBrowser, Landing, Transfer
+from DeskIcons import DeskIcons
+from DropPlace import DropPlace
+from "wmapi" import Carried, CarryTarget, WmApp
+
+export class DeskDrop implements CarryTarget
+  browser: DeskBrowser
+  static local listening: DeskDrop? = nil
+
+  -- The window's own element, and the files over it: with no "/" after a
+  -- folder's.
+  window: Element? = nil
+  local paths: table<string> = {}
+  local carrying: boolean = false
+  -- All of them lie here; and where they are let go now: a folder's path.
+  local own: boolean = false
+  local into: string = ""
+  -- Until when the folder is looked at for what was dragged away.
+  local lookUntil: float = 0.0
+
+  fn init(browser: DeskBrowser)
+    self.browser = browser
+  end
+
+  static fn listen(browser: DeskBrowser) -> DeskDrop
+    if DeskDrop.listening != nil and DeskDrop.listening!.browser == browser then
+      return DeskDrop.listening!
+    end
+    local made = DeskDrop(browser)
+    DeskDrop.listening = made
+    WmApp.onDrag(made)
+    WmApp.onDragEnd(fn(how: string)
+      -- Taken by another app, which may not have moved it yet. The window
+      -- manager says so too (`look`), a second or two later: till then it
+      -- would lie in both places.
+      if how == "move" then
+        made.lookUntil = Timer.getTime() + 2.0
+        Repaint.requestMarked()
+      end
+    end)
+    return made
+  end
+
+  -- Look for what was dragged away; whether it has gone now.
+  fn takenOff() -> boolean
+    if self.lookUntil == 0.0 or self.browser.renaming != "" then
+      return false
+    end
+    local now = Timer.getTime()
+    local changed = self.browser.reload()
+    if changed or now >= self.lookUntil then
+      self.lookUntil = 0.0
+    else
+      Repaint.requestMarkedAt(now + 0.1)
+    end
+    return changed
+  end
+
+  -- The place is lit by this: a folder's icon, and nothing for the
+  -- desktop itself.
+  fn marks() -> boolean
+    return true
+  end
+
+  local fn take(paths: table<string>) -> nil
+    Landing.begin()
+    self.paths = {}
+    self.own = true
+    for path in paths do
+      local plain = Landing.plain(path)
+      Table.insert(self.paths, plain)
+      self.own = self.own and Folder.parent(plain) == self.browser.folder
+    end
+  end
+
+  -- The folder on the desktop at (`x`, `y`), not one of those carried.
+  local fn folderAt(x: float, y: float) -> Entry?
+    local entry = DeskIcons.at(self.browser, x, y)
+    if entry == nil or not entry!.folder or Table.contains(self.paths, entry!.path) then
+      return nil
+    end
+    return entry
+  end
+
+  fn over(files: Carried) -> string
+    local browser = self.browser
+    if not self.carrying then
+      self.carrying = true
+      self.take(files.paths)
+    end
+    if browser.asking != "" or browser.clash() != nil then
+      return ""
+    end
+    local folder = self.folderAt(files.x, files.y)
+    self.into = browser.folder
+    if folder != nil then
+      self.into = folder!.path
+    end
+    self.light(folder != nil, files.x, files.y)
+    if folder == nil and self.own and files.wish != "copy" then
+      return "move"
+    end
+    local how = Landing.how(self.paths, self.into, files.wish)
+    if how == "" then
+      DropPlace.light(nil)
+    end
+    return how
+  end
+
+  local fn light(on: boolean, x: float, y: float) -> nil
+    local root = self.window
+    while root != nil and root!.parent != nil do
+      root = root!.parent
+    end
+    if not on or root == nil then
+      DropPlace.light(nil)
+      return
+    end
+    -- The icon is the place: the name under it is lit as its icon.
+    local at = DeskIcons.iconPlace(self.browser, self.into)
+    DropPlace.light(DropPlace.at(root!, at[1]! + at[3]! / 2.0, at[2]! + at[4]! / 2.0))
+  end
+
+  fn left()
+    self.carrying = false
+    DropPlace.light(nil)
+  end
+
+  fn dropped(files: Carried) -> string
+    local how = self.over(files)
+    self.carrying = false
+    DropPlace.light(nil)
+    if how == "" then
+      return ""
+    end
+    self.put(how, files.x, files.y)
+    return how
+  end
+
+  local fn put(how: string, x: float, y: float) -> nil
+    local browser = self.browser
+    if self.into == browser.folder then
+      if self.own and how == "move" then
+        browser.shift(self.paths, x - DeskIcons.pressX, y - DeskIcons.pressY)
+        self.rebuild()
+        return
+      end
+      browser.places.arrive(x, y)
+    end
+    browser.start(Transfer(self.paths, self.into, how))
+    self.rebuild()
+  end
+
+  -- `paths` let go at (`x`, `y`) before there was anybody to ask
+  -- (`DeskFiles.hovered`).
+  fn given(paths: table<string>, x: float, y: float, wish: string) -> nil
+    self.take(paths)
+    self.into = self.browser.folder
+    local how = Landing.how(self.paths, self.into, wish)
+    if how != "" then
+      self.own = false
+      self.put(how, x, y)
+    end
+  end
+
+  local fn rebuild() -> nil
+    if self.window != nil then
+      self.window!.markNeedsBuild()
+    end
+  end
+end

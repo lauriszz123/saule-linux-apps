@@ -1,0 +1,124 @@
+-- A place files can be let go over: a folder's row or icon, a disk, a
+-- place in the sidebar, a step of the way in the title, and the folder
+-- shown itself (`space`). Files are carried by the window manager, not
+-- the pointer's events: the place under them is looked for in the window
+-- as it is drawn (`DropPlace.at`), and lights up.
+
+from shine import Graphics
+from uikit import *
+from "wmapi" import SystemLook
+
+export class DropPlace extends SingleChildView
+  path: string
+  -- The folder shown itself: what is let go beside its things.
+  space: boolean
+  -- Lit round the picture at its top, this wide, not all of it.
+  icon: float
+
+  -- The one lit, if any.
+  static local lit: Element? = nil
+
+  fn init(path: string, child: View, space: boolean = false, icon: float = 0.0, key: string? = nil)
+    self.super(child, key)
+    self.path = path
+    self.space = space
+    self.icon = icon
+  end
+
+  -- Light `el`, and no other.
+  static fn light(el: Element?) -> nil
+    local was = DropPlace.lit
+    if was == el then
+      return
+    end
+    DropPlace.lit = el
+    for one in {was, el} do
+      if one != nil then
+        one!.wake()
+        one!.markNeedsPaint()
+      end
+    end
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local light = motionIn(el.data.scratch, "drop", Durations.hover)
+    light.animate(DropPlace.lit == el)
+    if light.step(dt) then
+      el.markNeedsPaint()
+    elseif not light.isRunning() then
+      el.rest()
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    el.paintChildren(x, y)
+    local light = motionIn(el.data.scratch, "drop", Durations.hover).value
+    if light <= 0.0 then
+      return
+    end
+    local left = x
+    local top = y
+    local width = el.size.width
+    local height = el.size.height
+    local corner = SystemLook.corner(5.0)
+    if self.icon > 0.0 then
+      left = x + (width - self.icon) / 2.0
+      width = self.icon
+      height = self.icon
+      corner = SystemLook.corner(8.0)
+    end
+    if not self.space then
+      SystemLook.accent.withAlpha(0.25 * light).apply()
+      Graphics.rectangle("fill", left, top, width, height, corner, corner)
+    end
+    local line = 2.0
+    local was = Graphics.getLineWidth()
+    Graphics.setLineWidth(line)
+    SystemLook.accent.withAlpha(light).apply()
+    Graphics.rectangle("line", left + line / 2.0, top + line / 2.0, width - line, height - line, corner, corner)
+    Graphics.setLineWidth(was)
+  end
+
+  -- The place at (`x`, `y`) in the window `root` is of, the front one
+  -- first: nil behind something that covers it, and where there is none.
+  static fn at(root: Element, x: float, y: float) -> Element?
+    local found, covered = DropPlace.look(root, x, y)
+    return found
+  end
+
+  static local fn look(el: Element, x: float, y: float) -> (Element?, boolean)
+    if el.still or el.unseen then
+      return nil, false
+    end
+    local lx = x - el.offset.dx
+    local ly = y - el.offset.dy
+    if lx < 0.0 or ly < 0.0 or lx >= el.size.width or ly >= el.size.height then
+      return nil, false
+    end
+    local view: View = el.view
+    for i = el.childCount(), 1, -1 do
+      local found, covered = DropPlace.look(el.childAt(i)!, lx - el.shiftX, ly - el.shiftY)
+      if found != nil then
+        return found, covered
+      end
+      if covered then
+        -- What fills a place's own row, as the one chosen is filled, does
+        -- not cover the place.
+        if view is DropPlace then
+          if not view.space then
+            return el, true
+          end
+        end
+        return nil, true
+      end
+    end
+    if view is DropPlace then
+      return el, true
+    end
+    return nil, view.occludes(el)
+  end
+end

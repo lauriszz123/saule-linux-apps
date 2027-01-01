@@ -1,0 +1,200 @@
+-- Files let go over a folder, moved or copied into it (`Transfer`).
+
+from "fileskit" import Places
+from model import Transfer
+from support.Home import home, file, names
+
+-- Taken to its end, or to the question it waits at.
+local run = fn(t: Transfer) -> Transfer
+  local since = Os.clock()
+  while not t.finished and t.asking == "" and Os.clock() - since < 10.0 do
+    t.step()
+    Os.sleep(0.005)
+  end
+  return t
+end
+
+local held = fn(path: string) -> string
+  return Io.open(path, IoMode.Read)!.read("a") ?? ""
+end
+
+describe "Files let go over a folder" do
+  test "are moved into it, and Undo has them back" do
+    local h = home()
+    local docs = h .. "/Documents"
+    local t = run(Transfer({docs .. "/notes.txt", docs .. "/photo.png"}, docs .. "/Old", "move"))
+    expect(t.problem).toBe("")
+    expect(Os.exists(docs .. "/Old/notes.txt")).toBe(true)
+    expect(Os.exists(docs .. "/Old/photo.png")).toBe(true)
+    expect(Os.exists(docs .. "/notes.txt")).toBe(false)
+    run(Transfer.undo(t.done))
+    expect(Os.exists(docs .. "/Old/notes.txt")).toBe(false)
+    expect(Os.exists(docs .. "/notes.txt")).toBe(true)
+    expect(Os.exists(docs .. "/photo.png")).toBe(true)
+  end
+
+  test "are copied with what is in them, and Undo throws the copies away" do
+    local h = home()
+    local docs = h .. "/Documents"
+    local t = run(Transfer({docs .. "/Letters", docs .. "/notes.txt"}, h, "copy"))
+    expect(t.problem).toBe("")
+    expect(Os.exists(h .. "/Letters/to Ann.txt")).toBe(true)
+    expect(Os.exists(docs .. "/Letters/to Ann.txt")).toBe(true)
+    expect(#t.done).toBe(2)
+    run(Transfer.undo(t.done))
+    expect(Os.exists(h .. "/Letters")).toBe(false)
+    expect(Os.exists(h .. "/.Trash/Letters/to Ann.txt")).toBe(true)
+  end
+
+  test "copied where they are, take a name of their own" do
+    local h = home()
+    local docs = h .. "/Documents"
+    run(Transfer({docs .. "/notes.txt"}, docs, "copy"))
+    expect(Os.exists(docs .. "/notes copy.txt")).toBe(true)
+    -- Moved where they are, nothing is done.
+    local t = run(Transfer({docs .. "/notes.txt"}, docs, "move"))
+    expect(#t.done).toBe(0)
+    expect(Os.exists(docs .. "/notes.txt")).toBe(true)
+  end
+
+  test "over the Trash are thrown away, under names not taken there" do
+    local h = home()
+    local docs = h .. "/Documents"
+    Os.mkdir(h .. "/.Trash", true)
+    file(h .. "/.Trash/notes.txt", 3)
+    run(Transfer({docs .. "/notes.txt"}, Places.trash(), "move"))
+    expect(held(h .. "/.Trash/notes.txt")).toBe("xxx")
+    expect(String.len(held(h .. "/.Trash/notes 2.txt"))).toBe(30)
+  end
+
+  test "moved to another disk are there whole, and gone from where they were" do
+    local h = home()
+    local docs = h .. "/Documents"
+    -- Memory is a disk of its own on Linux.
+    local disk = "/dev/shm/files-test-" .. String.replace(h, "/", "-")
+    Os.mkdir(disk)
+    Os.execute("ln -s notes.txt '" .. docs .. "/Letters/link'")
+    local t = run(Transfer({docs .. "/Letters", docs .. "/notes.txt"}, disk, "move"))
+    expect(t.problem).toBe("")
+    expect(Os.exists(disk .. "/Letters/to Ann.txt")).toBe(true)
+    local _code, link = Os.capture("readlink '" .. disk .. "/Letters/link'")
+    expect(String.trim(link)).toBe("notes.txt")
+    local _done, changed = Os.capture("stat -c %Y '" .. disk .. "/notes.txt'")
+    expect(String.trim(changed)).toBe("1700000000")
+    expect(Os.exists(docs .. "/Letters")).toBe(false)
+    expect(Os.exists(docs .. "/notes.txt")).toBe(false)
+    run(Transfer.undo(t.done))
+    expect(Os.exists(docs .. "/Letters/to Ann.txt")).toBe(true)
+    expect(Os.exists(docs .. "/notes.txt")).toBe(true)
+    expect(#Os.list(disk)).toBe(0)
+    Os.remove(disk)
+  end
+
+  test "and gone since, are said to be" do
+    local h = home()
+    local t = run(Transfer({h .. "/none.txt"}, h .. "/Documents", "copy"))
+    expect(t.problem).toBe("The items no longer exist.")
+  end
+end
+
+describe "A name taken in the folder" do
+  local clash = fn(how: string) -> Transfer
+    local h = home()
+    file(h .. "/Documents/Old/notes.txt", 3)
+    file(h .. "/Documents/Old/photo.png", 4)
+    return run(Transfer({h .. "/Documents/notes.txt", h .. "/Documents/photo.png"}, h .. "/Documents/Old", how))
+  end
+
+  test "is asked about before anything is done" do
+    local t = clash("move")
+    expect(names({t.asking})).toEqual({"notes.txt"})
+    expect(t.after).toBe(1)
+    expect(#t.done).toBe(0)
+  end
+
+  test "stopped, nothing is done" do
+    local t = clash("move")
+    t.answer("stop")
+    run(t)
+    expect(#t.done).toBe(0)
+    expect(held(t.folder .. "/notes.txt")).toBe("xxx")
+  end
+
+  test "both kept, one by one" do
+    local t = clash("move")
+    t.answer("keep")
+    run(t)
+    expect(names({t.asking})).toEqual({"photo.png"})
+    t.answer("keep")
+    run(t)
+    expect(held(t.folder .. "/notes.txt")).toBe("xxx")
+    expect(Os.exists(t.folder .. "/notes 2.txt")).toBe(true)
+    expect(Os.exists(t.folder .. "/photo 2.png")).toBe(true)
+  end
+
+  test "replaced for all, moved or copied, and Undo has the old ones back" do
+    for how in {"move", "copy"} do
+      local t = clash(how)
+      t.answer("replace", true)
+      run(t)
+      expect(t.problem).toBe("")
+      expect(String.len(held(t.folder .. "/notes.txt"))).toBe(30)
+      expect(String.len(held(t.folder .. "/photo.png"))).toBe(200)
+      run(Transfer.undo(t.done))
+      expect(held(t.folder .. "/notes.txt")).toBe("xxx")
+      expect(held(t.folder .. "/photo.png")).toBe("xxxx")
+      expect(Os.exists(Places.home() .. "/Documents/notes.txt")).toBe(true)
+    end
+  end
+end
+
+describe "What cannot be put there" do
+  test "for want of permission says so, and leaves nothing half there" do
+    local h = home()
+    local shut = h .. "/Documents/Old"
+    Os.execute("chmod 555 '" .. shut .. "'")
+    local t = run(Transfer({h .. "/Documents/notes.txt"}, shut, "copy"))
+    expect(t.problem).toBe("“notes.txt” could not be copied. You do not have permission.")
+    t = run(Transfer({h .. "/Documents/notes.txt"}, shut, "move"))
+    expect(t.problem).toBe("“notes.txt” could not be moved. You do not have permission.")
+    Os.execute("chmod 755 '" .. shut .. "'")
+    expect(Os.list(shut)).toEqual({"Letters"})
+    expect(Os.exists(h .. "/Documents/notes.txt")).toBe(true)
+  end
+
+  test "for want of room says so, before any of it is there" do
+    local h = home()
+    Os.execute("mkdir -p '" .. h .. "/bin' && printf '#!/bin/sh\\necho Filesystem 1K-blocks Used Available Use%% Mounted on\\necho /dev/sdb1 100 100 0 100%% /media/usb\\n' > '" .. h .. "/bin/df' && chmod +x '" .. h .. "/bin/df'")
+    Os.execute("printf '#!/bin/sh\\nsleep 2\\n' > '" .. h .. "/bin/cp' && chmod +x '" .. h .. "/bin/cp'")
+    local path = Os.getenv("PATH") ?? ""
+    Os.setenv("PATH", h .. "/bin:" .. path)
+    local t = run(Transfer({h .. "/Documents/Report.pdf"}, h .. "/Documents/Old", "copy"))
+    Os.setenv("PATH", path)
+    expect(String.starts(t.problem, "There is not enough space available on")).toBe(true)
+    expect(Os.list(h .. "/Documents/Old")).toEqual({"Letters"})
+  end
+
+  test "stopped in the middle takes away what had come" do
+    local h = home()
+    -- A copy that never ends, by itself.
+    Os.execute("mkfifo '" .. h .. "/Documents/Letters/pipe'")
+    Os.execute("mkdir -p '" .. h .. "/bin' && printf '#!/bin/sh\\nfor a; do to=$a; done; echo x > \"$to\"; sleep 30\\n' > '" .. h .. "/bin/cp' && chmod +x '" .. h .. "/bin/cp'")
+    local path = Os.getenv("PATH") ?? ""
+    Os.setenv("PATH", h .. "/bin:" .. path)
+    local t = Transfer({h .. "/Documents/notes.txt"}, h .. "/Documents/Old", "copy")
+    local since = Os.clock()
+    while not Os.exists(h .. "/Documents/Old/.copying notes.txt") and Os.clock() - since < 5.0 do
+      t.step()
+      Os.sleep(0.01)
+    end
+    expect(Os.exists(h .. "/Documents/Old/.copying notes.txt")).toBe(true)
+    t.stop()
+    Os.setenv("PATH", path)
+    since = Os.clock()
+    while Os.exists(h .. "/Documents/Old/.copying notes.txt") and Os.clock() - since < 5.0 do
+      Os.sleep(0.01)
+    end
+    expect(t.finished).toBe(true)
+    expect(Os.list(h .. "/Documents/Old")).toEqual({"Letters"})
+  end
+end

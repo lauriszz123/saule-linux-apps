@@ -148,6 +148,13 @@ export class Tags
     return home .. "/.local/share/saule/tagged"
   end
 
+  -- `path` was put where it is just now: still among those with its tags.
+  static fn keep(path: string) -> nil
+    if #Tags.names(path) > 0 then
+      Tags.note(path)
+    end
+  end
+
   -- `path` noted in the list, once; what is gone from the disk since
   -- left out.
   static local fn note(path: string) -> nil

@@ -91,6 +91,13 @@ duplicate, Ctrl+Backspace throws away, Ctrl+Shift+. shows hidden files,
 Ctrl+1 and Ctrl+2 choose icons or the list; a letter typed chooses by
 name.
 
+Space shows what is chosen in Quick Look (`Looking`; drawn by Preview, in
+a panel of the window manager's), and Ctrl+I in Get Info (`InfoApp`).
+
+Files also shows what lies on the desktop (`DeskApp`, started by the
+window manager with `desktop:`): the same menus and keys, and a place for
+each thing, kept in `~/.config/saule/desktop` (`DeskPlaces`).
+
 Drives that are plugged in are listed under Locations, each with a mark
 that ejects it (the system mounts them: saule-linux's `disks.rs`).
 
@@ -111,6 +118,14 @@ saved (`App.onCloseRequest`). Its settings (Ctrl+comma, or "Settings…" in
 the menu under the app's name): the system's typeface or a fixed-width
 one, the text's size, and whether long lines wrap; kept in
 `~/.config/saule/editor.conf`. Text only, up to 600 kB.
+
+Text not saved is kept as it is typed (`Unsaved`, in
+`~/.local/state/saule/editor`, which only the person can open) and is back
+after a restart, a crash or a power cut; it is gone once saved or given up.
+
+Editor, Preview and Web say what they have open (`WmApp.showing`), and are
+started with the same again after the next login: every document, the page
+of a PDF, the tabs.
 
 ## Terminal
 
@@ -176,6 +191,12 @@ One app for three kinds of document, told apart by the file's name:
   and pictures from files beside it. Edit, or Ctrl+E, opens the file in the
   editor. Links are shown and not followed; a picture on the web is not
   fetched.
+
+Started with `look:` it is Quick Look (`LookApp`, `Looked`): one file after
+another without opening it. Besides the three kinds it shows the beginning
+of any text, and plays video and sound with the computer's `ffmpeg` where
+that is installed (`Clip`); photographs are made smaller beside it by
+`saule-pdf shrink`. Anything else is its icon, kind, size and date.
 
 Files opens these three kinds in Preview; a Markdown file's menu has Open in
 Editor as well. Ctrl+O opens another file in the same window.

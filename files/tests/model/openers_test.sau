@@ -1,0 +1,81 @@
+import shine
+from "wmapi" import FakeWm
+from model import Browser, Openers
+from views.Menus import Menus
+from views.ShareSheet import ShareSheet
+from support.Home import home, file
+
+-- A file that a Linux app is there for.
+describe "Files and the Linux apps" do
+  local list = Openers.list
+  local wm: FakeWm? = nil
+
+  before do
+    wm = FakeWm.install()
+    local h = home()
+    local out = Io.open(h .. "/openers", IoMode.Write)!
+    out.write("odt\twriter\tWriter\t\nmp4\tvlc\tVLC\t\nmp4\tmpv\tmpv\t\ntxt\tkate\tKate\ttext\npng\tgimp\tGIMP\t\n")
+    out.close()
+    Openers.again(h .. "/openers")
+    for name in {"a.odt", "Film.MP4", "a.txt", "a.png"} do
+      file(h .. "/Documents/" .. name)
+    end
+  end
+
+  after do
+    Openers.again(list)
+    FakeWm.remove()
+  end
+
+  local opened = fn(name: string) -> string
+    local b = Browser(String.replace(Openers.list, "/openers", "/Documents"))
+    b.open(b.entry(b.folder .. "/" .. name)!)
+    local all = wm!.launched
+    return all[#all].name
+  end
+
+  test "what no app here opens goes to theirs, text and pictures stay" do
+    expect(opened("a.odt")).toBe("writer")
+    expect(opened("Film.MP4")).toBe("vlc")
+    expect(opened("a.txt")).toBe("editor")
+    expect(opened("a.png")).toBe("preview")
+  end
+
+  test "a Windows program goes to Wine, or says that it needs it" do
+    local folder = String.replace(Openers.list, "/openers", "/Documents")
+    file(folder .. "/Setup.exe")
+    local b = Browser(folder)
+    b.open(b.entry(folder .. "/Setup.exe")!)
+    expect(#wm!.launched).toBe(0)
+    expect(b.notice).toBe("“Setup.exe” is a Windows program. To open it, install Wine from the App Store.")
+    local out = Io.open(Openers.list, IoMode.Write)!
+    out.write("exe\twine\tWine\t\n")
+    out.close()
+    Openers.again(Openers.list)
+    b.open(b.entry(folder .. "/Setup.exe")!)
+    expect(wm!.launched[1].name).toBe("wine")
+    expect(b.notice).toBe("")
+  end
+
+  test "the others that open it are in its menu and in Share" do
+    local b = Browser(String.replace(Openers.list, "/openers", "/Documents"))
+    local offered = fn(name: string) -> string
+      local out = ""
+      for item in Menus.forEntry(b, b.entry(b.folder .. "/" .. name)!, () => nil) do
+        if String.starts(item.label, "Open") then
+          out ..= item.label .. ";"
+        end
+      end
+      return out
+    end
+    expect(offered("Film.MP4")).toBe("Open;Open in mpv;")
+    expect(offered("a.odt")).toBe("Open;")
+    expect(offered("a.png")).toBe("Open;Open in GIMP;")
+    expect(offered("a.txt")).toBe("Open;Open in Kate;")
+    local shared = fn(name: string) -> integer
+      return #ShareSheet.apps({b.entry(b.folder .. "/" .. name)!})
+    end
+    expect(shared("Film.MP4")).toBe(2)
+    expect(shared("a.png")).toBe(2)
+  end
+end

@@ -3,7 +3,7 @@
 -- Terminal").
 
 from uikit import *
-from "wmapi" import SystemLook, WmApp
+from "wmapi" import Carried, Clipping, SystemLook, TakesFiles, WmApp
 from model import Colours, Session, Settings, Tabs
 from views import Look, TerminalView
 
@@ -27,6 +27,19 @@ export class TerminalApp extends App
     WmApp.onOpen(fn(arguments: table<string>)
       tabs.session().goTo(arguments[1] ?? "")
     end)
+    -- Files and folders let go over it: their paths, as though typed.
+    WmApp.onDrag(TakesFiles(fn(path: string) -> boolean
+      return true
+    end, fn(files: Carried)
+      -- A link or words dragged out of a page: as they read, not as the
+      -- file that carries them.
+      local text = Clipping.texts(files.paths)
+      if text != nil then
+        tabs.session().paste(text!)
+      else
+        tabs.session().pastePaths(files.paths)
+      end
+    end))
   end
 
   fn body() -> Scene

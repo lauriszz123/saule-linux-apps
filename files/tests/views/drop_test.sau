@@ -1,0 +1,241 @@
+-- Files carried over the window and let go on it: what lights up, what is
+-- done, and what is asked. The window manager carries them; `FakeWm` says
+-- where they are.
+
+from uikit import *
+from "wmapi" import FakeWm
+from "fileskit" import Places
+from model import Browser
+from views import DropPlace, Dropping, FilesWindow, FolderScroll, Look
+from support.Home import home, file
+
+class Over
+  static t: Tester? = nil
+  static browser: Browser? = nil
+  static wm: FakeWm? = nil
+  static home: string = ""
+end
+
+-- The window on `folder` of a home of its own.
+fn opened(folder: string = "Documents", layout: string = "list", width: integer = 1280) -> Tester
+  Over.home = home()
+  Look.fit()
+  Over.browser = Browser(Over.home .. "/" .. folder)
+  Over.browser!.layout = layout
+  Over.t = Tester(FilesWindow(Over.browser!), width: width, height: 800)
+  Over.t!.settle()
+  return Over.t!
+end
+
+fn docs(name: string) -> string
+  return Over.home .. "/Documents/" .. name
+end
+
+fn middle(name: string, role: AccessRole = AccessRole.ListItem) -> Offset
+  local x, y = Over.t!.middle(name, role)
+  return Offset(x, y)
+end
+
+-- `paths` carried to the middle of `name`, and what is said there.
+fn carry(paths: table<string>, name: string, wish: string = "", role: AccessRole = AccessRole.ListItem) -> string
+  local at = middle(name, role)
+  local said = Over.wm!.carry(paths, at.dx, at.dy, wish)
+  Over.t!.wait(0.02)
+  return said
+end
+
+fn letGo(paths: table<string>, name: string, wish: string = "", role: AccessRole = AccessRole.ListItem) -> string
+  local at = middle(name, role)
+  local said = Over.wm!.letGo(paths, at.dx, at.dy, wish)
+  -- A copy is the system's, and takes its own time.
+  local since = Os.clock()
+  while Over.browser!.putting() and Over.browser!.clash() == nil and Os.clock() - since < 10.0 do
+    Os.sleep(0.01)
+    Over.t!.pump()
+  end
+  Over.t!.settle()
+  return said
+end
+
+describe "Files let go on the window" do
+  before do
+    Over.wm = FakeWm.install()
+  end
+
+  after do
+    Over.t!.close()
+    FakeWm.remove()
+  end
+
+  test "over a folder in it, are moved into that one" do
+    for layout in {"list", "icons"} do
+      opened(layout: layout)
+      expect(carry({docs("notes.txt")}, "Old")).toBe("move")
+      expect(Over.wm!.dragMarked).toBe(true)
+      expect(letGo({docs("notes.txt")}, "Old")).toBe("move")
+      expect(Os.exists(docs("Old/notes.txt"))).toBe(true)
+      expect(Over.t!.has("notes.txt", AccessRole.ListItem)).toBe(false)
+    end
+  end
+
+  test "over the folder shown, from another, are moved there and picked" do
+    opened()
+    file(Over.home .. "/Downloads/plan.txt")
+    -- Over a file it is the folder that is meant.
+    expect(letGo({Over.home .. "/Downloads/plan.txt"}, "notes.txt")).toBe("move")
+    expect(Os.exists(docs("plan.txt"))).toBe(true)
+    expect(Over.browser!.pickedPaths()).toEqual({docs("plan.txt")})
+  end
+
+  test "where they are already, are not taken; with Option, copied there" do
+    opened()
+    expect(carry({docs("notes.txt")}, "photo.png")).toBe("")
+    expect(letGo({docs("notes.txt")}, "photo.png")).toBe("")
+    expect(letGo({docs("notes.txt")}, "photo.png", "copy")).toBe("copy")
+    expect(Os.exists(docs("notes copy.txt"))).toBe(true)
+  end
+
+  test "a folder is not taken into itself, nor into one in it" do
+    opened()
+    expect(carry({docs("Old/")}, "Old")).toBe("")
+    expect(carry({docs("Old/")}, "Letters")).toBe("move")
+    Over.wm!.carryOff()
+    Over.t!.doubleTap("Old", AccessRole.ListItem)
+    Over.t!.settle()
+    expect(carry({docs("Old/")}, "Letters")).toBe("")
+  end
+
+  test "over a place in the sidebar, go there; over the Trash, are thrown away" do
+    opened()
+    expect(letGo({docs("notes.txt")}, "Downloads")).toBe("move")
+    expect(Os.exists(Over.home .. "/Downloads/notes.txt")).toBe(true)
+    expect(letGo({docs("photo.png")}, "Trash")).toBe("move")
+    expect(Os.exists(Over.home .. "/.Trash/photo.png")).toBe(true)
+    -- And out of it again.
+    expect(letGo({Over.home .. "/.Trash/photo.png"}, "Report.pdf")).toBe("move")
+    expect(Os.exists(docs("photo.png"))).toBe(true)
+  end
+
+  test "over the place chosen in the sidebar, or a folder picked, its row filled" do
+    opened()
+    file(Over.home .. "/Downloads/plan.txt")
+    expect(letGo({Over.home .. "/Downloads/plan.txt"}, "Documents")).toBe("move")
+    expect(Os.exists(docs("plan.txt"))).toBe(true)
+    Over.t!.tap("Old", AccessRole.ListItem)
+    expect(letGo({docs("plan.txt")}, "Old")).toBe("move")
+    expect(Os.exists(docs("Old/plan.txt"))).toBe(true)
+  end
+
+  test "over a step of the way in the title, go out to it" do
+    opened("Documents/Old")
+    expect(letGo({docs("Old/Letters/")}, "Documents", role: AccessRole.Button)).toBe("move")
+    -- One of that name is there: asked.
+    expect(Over.browser!.clash() != nil).toBe(true)
+  end
+
+  test "a folder that cannot be written to takes nothing, nor does Computer" do
+    opened()
+    Os.execute("chmod 555 '" .. docs("Old") .. "'")
+    expect(carry({docs("notes.txt")}, "Old")).toBe("")
+    Os.execute("chmod 755 '" .. docs("Old") .. "'")
+    expect(carry({docs("notes.txt")}, "Computer")).toBe("")
+  end
+
+  test "taken back with Ctrl+Z, and from the menu" do
+    opened()
+    letGo({docs("notes.txt"), docs("photo.png")}, "Old")
+    expect(Over.t!.has("Moved 2 items")).toBe(true)
+    Over.t!.press("ctrl+z")
+    Over.t!.settle()
+    expect(Os.exists(docs("notes.txt"))).toBe(true)
+    expect(Over.t!.has("notes.txt", AccessRole.ListItem)).toBe(true)
+    expect(Over.wm!.item("Edit", "Undo").enabled).toBe(false)
+  end
+
+  test "a name taken is asked about, and answered for all" do
+    opened()
+    file(docs("Old/notes.txt"), 3)
+    file(docs("Old/photo.png"), 3)
+    letGo({docs("notes.txt"), docs("photo.png")}, "Old")
+    expect(Os.exists(docs("notes.txt"))).toBe(true)
+    Over.t!.tap("Apply to All", AccessRole.Checkbox)
+    Over.t!.tap("Keep Both", AccessRole.Button)
+    Over.t!.settle()
+    expect(Os.exists(docs("Old/notes 2.txt"))).toBe(true)
+    expect(Os.exists(docs("Old/photo 2.png"))).toBe(true)
+    expect(Over.browser!.clash()).toBe(nil)
+  end
+
+  test "the question answered with Return replaces nothing" do
+    opened()
+    file(docs("Old/notes.txt"), 3)
+    letGo({docs("notes.txt")}, "Old")
+    Over.t!.press("return")
+    Over.t!.settle()
+    expect(Os.exists(docs("notes.txt"))).toBe(true)
+    expect(Os.fsInfo(docs("Old/notes.txt"))!.size).toBe(3)
+  end
+end
+
+describe "Files held over the window" do
+  before do
+    Over.wm = FakeWm.install()
+  end
+
+  after do
+    Over.t!.close()
+    FakeWm.remove()
+  end
+
+  test "open a folder held over, and carried off again it is as it was" do
+    opened()
+    carry({docs("notes.txt")}, "Old")
+    Over.t!.wait(0.5)
+    expect(Over.browser!.folder).toBe(Over.home .. "/Documents")
+    Over.t!.wait(0.5)
+    expect(Over.browser!.folder).toBe(docs("Old"))
+    Over.wm!.carryOff()
+    Over.t!.settle()
+    expect(Over.browser!.folder).toBe(Over.home .. "/Documents")
+  end
+
+  test "let go in a folder that opened, are there, and it stays open" do
+    opened()
+    carry({docs("notes.txt")}, "Old")
+    Over.t!.wait(1.0)
+    Over.t!.wait(0.6)
+    expect(letGo({docs("notes.txt")}, "Letters", "")).toBe("move")
+    expect(Over.browser!.folder).toBe(docs("Old"))
+    expect(Os.exists(docs("Old/Letters/notes.txt"))).toBe(true)
+  end
+
+  test "near the foot of a long list, scroll it" do
+    opened()
+    for i = 1, 80 do
+      file(docs("row " .. tostring(i) .. ".txt"))
+    end
+    Over.browser!.reload()
+    FilesWindow.stale = true
+    Over.t!.settle()
+    local seen = FolderScroll.current()!
+    expect(seen.offset).toBe(0.0)
+    local at = absoluteOf(seen.viewport!)
+    Over.wm!.carry({Over.home .. "/x.txt"}, at.dx + 200.0, at.dy + seen.viewport!.size.height - 6.0)
+    for i = 1, 40 do
+      Over.t!.wait(0.03)
+    end
+    expect(seen.offset > 200.0).toBe(true)
+  end
+
+  test "light the folder under them, and nothing once they are gone" do
+    opened()
+    local at = middle("Old")
+    local plain = Over.t!.pixel(at.dx, at.dy + 6.0)
+    carry({docs("notes.txt")}, "Old")
+    Over.t!.wait(0.3)
+    expect(Over.t!.pixel(at.dx, at.dy + 6.0) == plain).toBe(false)
+    Over.wm!.carryOff()
+    Over.t!.wait(0.3)
+    expect(Over.t!.pixel(at.dx, at.dy + 6.0)).toBe(plain)
+  end
+end

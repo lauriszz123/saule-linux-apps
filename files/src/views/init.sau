@@ -8,9 +8,16 @@ export from PlaceList import *
 export from Phone import *
 export from FilesBar import *
 export from TouchBar import *
+export from Looking import *
+export from Info import *
 export from Menus import *
 export from Picks import *
+export from TileSizes import *
+export from PickFrame import *
 export from Carry import *
+export from DropPlace import *
+export from Dropping import *
+export from ReplaceSheet import *
 export from FolderPicker import *
 export from ShareSheet import *
 export from PickBar import *
@@ -25,3 +32,8 @@ export from FileList import *
 export from FileTiles import *
 export from PathBar import *
 export from FilesWindow import *
+export from DeskTile import *
+export from DeskIcons import *
+export from DeskMenus import *
+export from DeskDrop import *
+export from DeskWindow import *

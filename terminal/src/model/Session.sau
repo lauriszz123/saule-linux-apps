@@ -67,6 +67,8 @@ export class Session
     if Os.getenv("WORDCHARS") == nil then
       Os.setenv("WORDCHARS", "")
     end
+    -- Terminal's own profile is not for the programs started in it.
+    Os.unsetenv("SAULE_PROFILE")
     local home = Os.getenv("HOME") ?? "/"
     for wanted in {folder, Settings.folder, home} do
       if wanted != "" and Os.exists(wanted) then
@@ -331,6 +333,51 @@ export class Session
       sent = "\x1b[200~" .. sent .. "\x1b[201~"
     end
     self.send(sent)
+  end
+
+  -- `paths` where the typing is, each as one word for the shell, a space
+  -- after it, as a Mac's Terminal has them.
+  fn pastePaths(paths: table<string>) -> nil
+    local text = ""
+    for path in paths do
+      if String.len(path) > 1 and String.ends(path, "/") then
+        path = String.sub(path, 1, String.len(path) - 1)
+      end
+      text ..= Session.word(path) .. " "
+    end
+    self.paste(text)
+  end
+
+  -- `path` written so that a shell reads it as it is: "My\\ File.txt". One
+  -- with a line's end or the like in it is written out in full, so that
+  -- nothing in a name can be run as it is pasted.
+  static fn word(path: string) -> string
+    local plain = "/-_.,:@%+=~"
+    local out = ""
+    local odd = false
+    for i = 1, String.len(path) do
+      local c = String.sub(path, i, i)
+      local code = Bytes.byte(Bytes.fromString(c), 1) ?? 0
+      if code < 32 or code == 127 then
+        odd = true
+      end
+      local letter = (c >= "a" and c <= "z") or (c >= "A" and c <= "Z") or (c >= "0" and c <= "9") or code >= 128
+      if letter or (String.contains(plain, c) and (c != "~" or i > 1)) then
+        out ..= c
+      else
+        out ..= "\\" .. c
+      end
+    end
+    if not odd then
+      return out
+    end
+    out = "$'"
+    local raw = Bytes.fromString(path)
+    for i = 1, Bytes.len(raw) do
+      local hex = Bytes.toHex(Bytes.sub(raw, i, i))
+      out ..= "\\x" .. hex
+    end
+    return out .. "'"
   end
 
   -- The window is `columns` by `rows` cells now.

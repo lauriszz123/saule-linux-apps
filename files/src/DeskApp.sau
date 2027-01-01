@@ -1,0 +1,59 @@
+-- The files on the desktop: Files as the window manager starts it while
+-- there are any (saule-wm's `DeskFiles`), with `desktop:`.
+
+from uikit import *
+from "fileskit" import Places
+from "wmapi" import WmApp
+from model import DeskBrowser
+from views import DeskDrop, DeskMenus, DeskWindow, Looking
+
+export class DeskApp extends App
+  static argument: string = "desktop:"
+  browser: DeskBrowser
+
+  fn init()
+    self.super()
+    Places.favourites()
+    self.browser = DeskBrowser()
+    WmApp.describe("Files", Project.version, "Browse and manage files and folders.")
+    -- Nothing moves here by itself, and what the window manager says ends
+    -- the wait: it sleeps till then.
+    AppLoop.idleWait = 30.0
+    local browser = self.browser
+    WmApp.onOpen(fn(words: table<string>)
+      DeskApp.told(browser, words)
+      DeskWindow.stale = true
+      Repaint.requestMarked()
+    end)
+  end
+
+  -- What the window manager says: "look", the folder changed; "drop X Y
+  -- WISH PATH…", files let go there; or an item of the empty desktop's
+  -- menu and where it was opened.
+  static fn told(browser: DeskBrowser, words: table<string>) -> nil
+    local what = words[1] ?? ""
+    if what == "look" then
+      if browser.renaming == "" and browser.reload() then
+        Looking.follow(browser)
+      end
+      return
+    end
+    local x = ((words[2] ?? "") as float?) ?? 0.0
+    local y = ((words[3] ?? "") as float?) ?? 0.0
+    if what == "drop" then
+      local paths: table<string> = {}
+      for i = 5, #words do
+        Table.insert(paths, words[i]!)
+      end
+      DeskDrop.listen(browser).given(paths, x, y, words[4] ?? "")
+      return
+    end
+    DeskMenus.doneAt(browser, what, x, y)
+  end
+
+  fn body() -> Scene
+    return WindowGroup(title: DeskWindow.title, width: 1280, height: 800) do
+      DeskWindow(self.browser)
+    end
+  end
+end

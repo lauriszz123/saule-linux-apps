@@ -12,6 +12,7 @@ from "fileskit" import Drives, Entry, FileIcon, Said
 from model import Browser
 from Look import Look
 from Picks import Picks
+from DropPlace import DropPlace
 from MovingCells import MovingCells
 from "wmapi" import SystemLook
 from shine import Clipboard
@@ -83,7 +84,7 @@ export class DiskTile extends View
       tapped = open
     end
     local shown = GestureArea(
-      child: tile.frame(width: DiskTile.width, height: DiskTile.height),
+      child: DropPlace(entry.path, tile.frame(width: DiskTile.width, height: DiskTile.height), icon: size + 8.0),
       onPressing: PressFace.follow(held),
       onTap: tapped,
       onTapDown: fn()

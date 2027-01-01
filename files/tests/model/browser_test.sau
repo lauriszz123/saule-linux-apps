@@ -1,7 +1,7 @@
 import shine
 from "wmapi" import FakeWm
-from "fileskit" import Archive, Entry, Places, SortBy
-from model import Browser
+from "fileskit" import Archive, Entry, Places, SortBy, Tags
+from model import Browser, Transfer
 from support.Home import home, file, names
 
 -- What the browser lists, by name.
@@ -305,6 +305,17 @@ describe "Copy, cut and paste" do
   end
 end
 
+describe "A tagged file moved" do
+  test "is still among those with its tag" do
+    local h = home()
+    local b = opened(h .. "/Documents")
+    local tag = Tags.all[1]!
+    Tags.set(h .. "/Documents/notes.txt", tag, true)
+    b.start(Transfer({h .. "/Documents/notes.txt"}, h .. "/Documents/Old", "move"))
+    expect(names({Tags.entries(tag, false)[1]!.path})).toEqual({"notes.txt"})
+  end
+end
+
 describe "The Trash" do
   test "what is thrown away goes there, the next one chosen, and Undo has it back" do
     local h = home()
@@ -482,6 +493,16 @@ describe "Opening" do
     local launched = Shown.wm!.launched
     expect(launched[1].name).toBe("terminal")
     expect(launched[1].arguments[1]).toBe(h .. "/Documents/Old")
+  end
+
+  test "a link dragged out of a page opens in Web" do
+    local h = home()
+    file(h .. "/Documents/A place.webloc")
+    local b = opened(h .. "/Documents")
+    b.open(b.entry(h .. "/Documents/A place.webloc")!)
+    local launched = Shown.wm!.launched
+    expect(launched[1].name).toBe("web")
+    expect(launched[1].arguments[1]).toBe(h .. "/Documents/A place.webloc")
   end
 
   test "what nothing opens says so" do

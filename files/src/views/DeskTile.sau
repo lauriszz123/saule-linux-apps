@@ -1,0 +1,79 @@
+-- One thing on the desktop: its picture, as in Files, and its name under
+-- it in white with a shadow, to be read on any wallpaper. The pointer is
+-- `DeskIcons`'s, which has them all.
+
+from uikit import *
+from "fileskit" import Entry, FileIcon
+from model import DeskBrowser, DeskPlaces
+from DropPlace import DropPlace
+from Look import Look
+from NameField import NameField
+from TagViews import TagDots
+from "wmapi" import SystemLook
+
+export class DeskTile extends View
+  browser: DeskBrowser
+  entry: Entry
+  refresh: Action
+
+  static icon: float = 56.0
+  static white: Color = Color(1.0, 1.0, 1.0)
+
+  fn init(browser: DeskBrowser, entry: Entry, refresh: Action, key: string? = nil)
+    self.super(key ?? entry.path)
+    self.browser = browser
+    self.entry = entry
+    self.refresh = refresh
+  end
+
+  -- All of it that shows, said as one text: the same, it is not built
+  -- again.
+  static fn stamp(browser: DeskBrowser, entry: Entry) -> string
+    local said = entry.path .. "|" .. tostring(entry.folder) .. "|" .. tostring(browser.isPicked(entry.path)) .. TagDots.said(entry.path)
+    if browser.renaming == entry.path then
+      said = said .. "|" .. browser.typed .. "|" .. tostring(browser.fresh)
+    end
+    return said
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local entry = self.entry
+    local picked = browser.isPicked(entry.path)
+    local kind = "document"
+    if entry.folder then
+      kind = "folder"
+    end
+    local plate: Color? = nil
+    local pill: Color? = nil
+    if picked then
+      plate = Color(0.0, 0.0, 0.0, 0.28)
+      pill = SystemLook.accent
+    end
+    local size = DeskTile.icon
+    local icon: View = FileIcon(kind).frame(width: size, height: size).padding(4.0).background(plate, SystemLook.corner(8.0))
+    if entry.folder then
+      icon = DropPlace(entry.path, icon, icon: size + 8.0)
+    end
+    local words = Text(entry.name).font(Look.detailSize).foregroundStyle(DeskTile.white)
+      .lineLimit(2).multilineTextAlignment(TextAlign.Center)
+    local inset = EdgeInsets.symmetric(horizontal: 5.0, vertical: 1.0)
+    local name: View = words.padding(insets: inset).background(pill, SystemLook.corner(4.0))
+    local dots = TagDots.of(entry.path, 8.0)
+    if browser.renaming == entry.path then
+      name = NameField(browser, self.refresh, size: Look.detailSize)
+    elseif dots != nil then
+      name = VStack(alignment: StackAlignment.Center, sizing: StackSize.Fit, spacing: 2.0, children: {name, dots!})
+    end
+    local tile = VStack(alignment: StackAlignment.Center, spacing: 2.0) do
+      show(icon)
+      show(name)
+      Spacer()
+    end
+    local sized = tile.padding(2.0).frame(width: DeskPlaces.cellWidth, height: DeskPlaces.cellHeight)
+    if browser.renaming == entry.path then
+      return sized
+    end
+    return sized.accessibility(role: AccessRole.ListItem, label: entry.name, value: entry.kind(), selected: picked)
+  end
+end

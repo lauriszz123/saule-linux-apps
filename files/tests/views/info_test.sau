@@ -1,0 +1,137 @@
+-- Get Info (`Info`), and Quick Look from a window of Files.
+
+from uikit import *
+from "wmapi" import FakeWm
+from "fileskit" import Places
+from model import Browser
+from views import FilesWindow, Info, InfoView, Look, Looking
+from support.Home import home, file
+
+class Shown
+  static wm: FakeWm? = nil
+  static home: string = ""
+  static t: Tester? = nil
+  static browser: Browser? = nil
+end
+
+fn opened(tablet: boolean = false) -> Tester
+  Shown.home = home()
+  Look.fit()
+  local device: Device? = nil
+  if tablet then
+    Look.useTablet()
+    device = Device.tabletOnItsSide()
+  end
+  Shown.browser = Browser(Shown.home .. "/Documents")
+  Shown.t = Tester(FilesWindow(Shown.browser!), width: 1280, height: 800, device: device)
+  return Shown.t!
+end
+
+fn here(name: string) -> string
+  return Shown.home .. "/Documents/" .. name
+end
+
+describe "Get Info" do
+  before do
+    Shown.wm = FakeWm.install()
+  end
+
+  after do
+    Shown.t!.close()
+    FakeWm.remove()
+    Look.tablet = false
+    Looking.path = ""
+  end
+
+  test "opens a window of its own for what is chosen, and for the folder" do
+    local t = opened()
+    t.tap("notes.txt", AccessRole.ListItem)
+    t.press("ctrl+i")
+    expect(Shown.wm!.launched[1]!.arguments[1]).toBe("info:" .. here("notes.txt"))
+    Shown.browser!.choose("")
+    t.press("ctrl+i")
+    expect(Shown.wm!.launched[2]!.arguments[1]).toBe("info:" .. Shown.home .. "/Documents")
+  end
+
+  test "is a sheet over a tablet's folder" do
+    local t = opened(tablet: true)
+    Info.show(Shown.browser!, here("notes.txt"))
+    FilesWindow.stale = true
+    t.settle()
+    expect(#Shown.wm!.launched).toBe(0)
+    expect(t.has("Plain Text")).toBeTrue()
+    t.tap("Done", AccessRole.Button)
+    t.settle()
+    expect(t.has("Plain Text")).toBeFalse()
+  end
+
+  test "says what it is, how large, where, and when it changed" do
+    Shown.home = home()
+    Look.fit()
+    Shown.t = Tester(InfoView(here("notes.txt")), width: 320, height: 400)
+    Shown.t!.settle()
+    for said in {"Plain Text", "30 bytes", "Home › Documents", "Read and write"} do
+      expect(Shown.t!.has(said)).toBeTrue()
+    end
+  end
+
+  test "counts what a folder holds" do
+    Shown.home = home()
+    Look.fit()
+    Shown.t = Tester(InfoView(Shown.home .. "/Documents"), width: 320, height: 400)
+    Shown.t!.pump()
+    local since = Os.clock()
+    while Shown.t!.has("Calculating…") and Os.clock() - since < 5.0 do
+      Os.sleep(0.02)
+      Shown.t!.pump()
+    end
+    expect(Shown.t!.has("Calculating…")).toBeFalse()
+    expect(Shown.t!.has("—")).toBeFalse()
+  end
+end
+
+describe "Quick Look from a window of Files" do
+  before do
+    Shown.wm = FakeWm.install()
+  end
+
+  after do
+    Shown.t!.close()
+    FakeWm.remove()
+    Look.tablet = false
+    Looking.path = ""
+  end
+
+  test "Space shows what is chosen, out of its icon; the arrows the next" do
+    for layout in {"list", "icons"} do
+      local t = opened()
+      Shown.browser!.layout = layout
+      FilesWindow.stale = true
+      t.settle()
+      t.tap("notes.txt", AccessRole.ListItem)
+      t.press("space")
+      expect(Shown.wm!.looked).toBe(here("notes.txt"))
+      local x, y = t.middle("notes.txt", AccessRole.ListItem)
+      local place = Shown.wm!.lookedFrom
+      expect(place[2]! < y and place[2]! + place[4]! > y - 50.0).toBeTrue()
+      expect(place[1]! < x and place[3]! > 8.0).toBeTrue()
+      t.press("down")
+      expect(Shown.wm!.looked != here("notes.txt")).toBeTrue()
+      t.press("escape")
+      expect(Shown.wm!.looked).toBe("")
+      if layout == "list" then
+        t.close()
+      end
+    end
+  end
+
+  test "is in a file's menu, and follows what is chosen after" do
+    local t = opened()
+    t.tap("photo.png", AccessRole.ListItem, button: 2)
+    t.tap("Quick Look", AccessRole.MenuItem)
+    expect(Shown.wm!.looked).toBe(here("photo.png"))
+    -- Gone out of the folder, which is chosen then.
+    t.press("ctrl+up")
+    expect(Shown.wm!.looked).toBe(Shown.home .. "/Documents")
+  end
+end

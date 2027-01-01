@@ -3,9 +3,9 @@
 -- rest are done here. Given again when what they show changes: whether
 -- something is chosen, how the folder is shown, where there is to go.
 --
---   File   New Folder, New File, Open, Duplicate, Rename, Move to
---          Trash, Open in Terminal
---   Edit   Cut, Copy, Paste
+--   File   New Window, New Folder, New File, Open, Get Info, Quick Look, Duplicate,
+--          Rename, Move to Trash, Open in Terminal
+--   Edit   Undo, Cut, Copy, Paste
 --   View   as Icons, as List, Sort by Name, Kind, Date Modified or
 --          Size, Show Hidden Files, Refresh
 --   Go     Back, Forward, Enclosing Folder, Home, Documents,
@@ -13,6 +13,7 @@
 
 from "wmapi" import BarMenu, BarMenuItem, WmApp
 from "fileskit" import Places, SortBy
+from Looking import Looking
 from Menus import Menus
 from model import Browser
 
@@ -24,6 +25,7 @@ export class FilesMenus
     local now = tostring(chosen) .. browser.layout .. tostring(browser.hidden)
       .. tostring(browser.canGoBack()) .. tostring(browser.canGoForward())
       .. tostring(#browser.carried > 0) .. tostring(browser.pickedCount()) .. tostring(browser.inTrash())
+      .. tostring(#browser.undoable > 0)
       .. Menus.order(browser.by) .. tostring(browser.atComputer())
     if now == FilesMenus.said then
       return
@@ -62,10 +64,13 @@ export class FilesMenus
 
     local menus: table<BarMenu> = {
       BarMenu.of("File", {
+        BarMenuItem.of("newWindow", "New Window", "ctrl+n"),
         BarMenuItem.of("newFolder", "New Folder", "ctrl+shift+n", enabled: browser.canMake()),
         BarMenuItem.of("newFile", "New File", "ctrl+alt+n", enabled: browser.canMake()),
         BarMenuItem.of("open", "Open", "ctrl+o", enabled: chosen),
         BarMenuItem.separator(),
+        BarMenuItem.of("info", "Get Info", "ctrl+i", enabled: not browser.atComputer()),
+        BarMenuItem.of("look", "Quick Look", enabled: chosen and not browser.atComputer()),
         BarMenuItem.of("duplicate", "Duplicate", "ctrl+d", enabled: chosen),
         BarMenuItem.of("rename", "Rename", enabled: chosen),
         BarMenuItem.of("trash", "Move to Trash", "ctrl+backspace", enabled: chosen and not browser.inTrash()),
@@ -73,6 +78,8 @@ export class FilesMenus
         BarMenuItem.of("terminal", "Open in Terminal"),
       }),
       BarMenu.of("Edit", {
+        BarMenuItem.of("undo", "Undo", "ctrl+z", enabled: #browser.undoable > 0),
+        BarMenuItem.separator(),
         BarMenuItem.of("cut", "Cut", "ctrl+x", enabled: chosen),
         BarMenuItem.of("copy", "Copy", "ctrl+c", enabled: chosen),
         BarMenuItem.of("paste", "Paste", "ctrl+v", enabled: #browser.carried > 0),
@@ -95,6 +102,8 @@ export class FilesMenus
         browser.newFile()
       elseif id == "rename" then
         browser.startRenaming()
+      elseif id == "look" then
+        Looking.start(browser)
       elseif id == "terminal" then
         browser.openTerminal()
       else

@@ -2,7 +2,7 @@ from uikit import *
 from "wmapi" import FakeWm, SystemLook
 from "fileskit" import SortBy
 from model import Browser
-from views import FilesWindow, FolderPicker, Look, Sidebar
+from views import FilesWindow, FolderScreen, FolderPicker, Look, Sidebar
 from support.Home import home, file
 
 -- What moves in Files' window as its things change: they go to their new
@@ -25,7 +25,16 @@ fn opened(device: Device, layout: string, more: integer = 0) -> Tester
   end
   Moved.browser = Browser(Moved.docs)
   Moved.browser!.layout = layout
-  return Tester(FilesWindow(Moved.browser!).background(SystemLook.window), device: device)
+  local t = Tester(FilesWindow(Moved.browser!).background(SystemLook.window), device: device)
+  -- The disk's room is asked of a program: its answer, come later on a
+  -- busy computer, would lay the window out in the middle of a test.
+  local since = Os.clock()
+  while Moved.browser!.available < 0 and Os.clock() - since < 10.0 do
+    Os.sleep(0.005)
+    t.pump(1)
+  end
+  t.settle()
+  return t
 end
 
 fn across(t: Tester, name: string) -> float
@@ -69,6 +78,9 @@ end
 describe "Files moving to their places" do
   before do
     FakeWm.install()
+    -- What another test had said at the foot goes by the clock, and is laid
+    -- out as it does.
+    FolderScreen.notice = ""
   end
 
   after do
@@ -152,6 +164,20 @@ describe "Files moving to their places" do
     t.close()
   end
 
+  test "the last of the icons, gone, leaves nothing of itself" do
+    local t = opened(Device.computer(), "icons")
+    Moved.browser!.choose(Moved.docs .. "/Report.pdf")
+    FilesWindow.stale = true
+    t.settle()
+    local x: float, y: float = t.middle("Report.pdf", AccessRole.ListItem)
+    Os.remove(Moved.docs .. "/Report.pdf")
+    Moved.browser!.reload()
+    FilesWindow.stale = true
+    t.pump(60)
+    expect(t.pixel(x, y)).toBe(t.pixel(x, y + 300.0))
+    t.close()
+  end
+
   test "a new file fades in, the others making room" do
     local t = opened(Device.computer(), "list")
     local was = down(t, "photo.png")
@@ -186,6 +212,9 @@ end
 describe "One of Files' folders for another" do
   before do
     FakeWm.install()
+    -- What another test had said at the foot goes by the clock, and is laid
+    -- out as it does.
+    FolderScreen.notice = ""
   end
 
   after do
@@ -319,6 +348,9 @@ end
 describe "Files answering a press" do
   before do
     FakeWm.install()
+    -- What another test had said at the foot goes by the clock, and is laid
+    -- out as it does.
+    FolderScreen.notice = ""
   end
 
   after do
@@ -360,6 +392,10 @@ describe "Files answering a press" do
   end
 
   test "into Select the rows move over for their rings, laid out once" do
+    -- Nothing else is laid out meanwhile: not what the look at the folder
+    -- found either.
+    local every = FilesWindow.every
+    FilesWindow.every = 1000.0
     local t = opened(Device.tabletUpright(), "list")
     local y = down(t, "notes.txt")
     t.tap("Select", settles: false)
@@ -372,6 +408,7 @@ describe "Files answering a press" do
     t.settle()
     t.tap("Done")
     t.close()
+    FilesWindow.every = every
   end
 
   test "the count and what Select does change places at the foot" do

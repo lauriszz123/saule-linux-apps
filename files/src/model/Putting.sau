@@ -1,0 +1,166 @@
+-- What is put somewhere else from the window, and taken back: files let
+-- go over a folder on their way into it (`Transfer`), what is said of
+-- them once they are there, and Undo. `Browser` is this too, and what
+-- reads the folder.
+
+from "fileskit" import Places, Tags
+from Apps import Apps
+from Carry import Carry
+from Picking import Picking
+from Transfer import Transfer
+
+export class Putting extends Picking
+  folder: string
+
+  -- Something to say once: what could not be done, or was.
+  notice: string
+
+  -- What was just done that can be taken back: said once, at the foot
+  -- of the window (`toast`), with what was moved or made, each where it
+  -- is now and where it was ("" for a copy, taken back to the Trash).
+  toast: string
+  undoable: table<table<string>>
+
+  local transfers: table<Transfer>
+
+  -- How long one goes on before it is shown at the foot, in seconds: most
+  -- are done sooner.
+  static shownAfter: float = 0.4
+
+  fn init(folder: string)
+    self.super()
+    self.folder = folder
+    self.notice = ""
+    self.toast = ""
+    self.undoable = {}
+    self.transfers = {}
+  end
+
+  -- `Browser` reads the folder again, and asks for the disk's room.
+  fn reload() -> boolean
+    return false
+  end
+
+  fn measure() -> nil
+    return
+  end
+
+  fn inTrash() -> boolean
+    return false
+  end
+
+  -- `done` (each where it is now, and where it was) said as `verb`
+  -- ("Moved", "Copied"), to be taken back with `undo`.
+  fn done(done: table<table<string>>, verb: string, where: string = "") -> nil
+    if #done == 0 then
+      return
+    end
+    self.toast = Carry.said(done, verb, where)
+    self.undoable = done
+  end
+
+  -- Take back what was done last: each thing moved back where it was,
+  -- each copy made thrown away.
+  fn undo() -> nil
+    local done = self.undoable
+    self.undoable = {}
+    if #done > 0 then
+      self.start(Transfer.undo(done))
+    end
+  end
+
+  -- What takes no waiting for is done as this returns.
+  fn start(transfer: Transfer) -> nil
+    Table.insert(self.transfers, transfer)
+    self.step()
+  end
+
+  -- Whether anything is on its way.
+  fn putting() -> boolean
+    return #self.transfers > 0
+  end
+
+  -- The one waiting for an answer about a name that is taken.
+  fn clash() -> Transfer?
+    for transfer in self.transfers do
+      if transfer.asking != "" then
+        return transfer
+      end
+    end
+    return nil
+  end
+
+  -- The one to show at the foot of the window.
+  fn underWay() -> Transfer?
+    for transfer in self.transfers do
+      if transfer.current != "" and Os.clock() - transfer.began > Putting.shownAfter then
+        return transfer
+      end
+    end
+    return nil
+  end
+
+  -- On with all of them. Whether anything the window shows changed.
+  fn step() -> boolean
+    local changed = false
+    local left: table<Transfer> = {}
+    local ended: table<Transfer> = {}
+    for transfer in self.transfers do
+      changed = transfer.step() or changed
+      if transfer.finished then
+        Table.insert(ended, transfer)
+      else
+        Table.insert(left, transfer)
+      end
+    end
+    self.transfers = left
+    for transfer in ended do
+      self.arrived(transfer)
+      changed = true
+    end
+    return changed
+  end
+
+  local fn arrived(transfer: Transfer) -> nil
+    if transfer.problem != "" then
+      self.notice = transfer.problem
+    end
+    local landed = transfer.landed()
+    if transfer.undoing then
+      landed = {}
+    end
+    if #landed > 0 then
+      if transfer.folder == Places.trash() then
+        self.done(landed, "Moved", " to the Trash")
+      elseif transfer.how == "copy" then
+        self.done(landed, "Copied")
+      else
+        self.done(landed, "Moved")
+      end
+      self.undoable = transfer.done
+    end
+    Apps.moved(transfer.done)
+    for pair in transfer.done do
+      Tags.keep(pair[1]!)
+    end
+    self.reload()
+    self.measure()
+    -- What was put in the folder shown is picked there.
+    if #landed == 0 or transfer.folder != self.folder or self.inTrash() or self.selecting then
+      return
+    end
+    self.choose("")
+    for pair in landed do
+      if not self.isPicked(pair[1]!) then
+        self.toggle(pair[1]!)
+      end
+    end
+  end
+
+  -- `notice`, taken: it is said once.
+  fn said() -> string
+    local notice = self.notice
+    self.notice = ""
+    return notice
+  end
+end

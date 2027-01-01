@@ -1,0 +1,250 @@
+-- Files carried over the window, from it or from anywhere else, as a
+-- Mac's Finder takes them: the folder under them lights up, or the whole
+-- of the one shown; held still over a folder, it opens, and carried away
+-- again the window is back where it was; near the top or the foot of the
+-- list, that scrolls. Let go, they are moved or copied there (`Transfer`).
+
+from shine import Timer
+from uikit import *
+from "fileskit" import Folder, Places, Tags, Way
+from model import Browser, Landing, Transfer
+from DropPlace import DropPlace
+from FolderScroll import FolderScroll
+from "wmapi" import Carried, CarryTarget, WmApp
+
+export class Dropping implements CarryTarget
+  browser: Browser
+  static local listening: Dropping? = nil
+  -- The window's own element, and what builds it again.
+  local window: Element? = nil
+
+  -- What is over the window now, the keys held said with it.
+  local files: Carried? = nil
+  local paths: table<string> = {}
+
+  -- The folder held over, and since when.
+  local over: string = ""
+  local since: float = 0.0
+  -- How many folders opened by being held over are to be left again.
+  local opened: integer = 0
+
+  -- Near the top or the foot of the list since then, or -1.
+  local edgeSince: float = -1.0
+  -- Until when the folder is looked at often: something was dragged out.
+  local lookUntil: float = 0.0
+  local lookedAt: float = 0.0
+
+  -- How long a folder is held over before it opens, in seconds.
+  static springs: float = 0.8
+  -- How near the list's edge it scrolls, in points, how long that takes
+  -- to begin and how fast it goes right at the edge, in points a second.
+  static edge: float = 32.0
+  static edgeAfter: float = 0.25
+  static speed: float = 900.0
+
+  fn init(browser: Browser)
+    self.browser = browser
+  end
+
+  -- Take what is dragged over `browser`'s window.
+  static fn listen(browser: Browser) -> Dropping
+    if Dropping.listening != nil and Dropping.listening!.browser == browser then
+      return Dropping.listening!
+    end
+    local made = Dropping(browser)
+    Dropping.listening = made
+    WmApp.onDrag(made)
+    WmApp.onDragEnd(fn(how: string)
+      -- Moved out by another app, which may not have done it yet.
+      if how == "move" then
+        made.lookUntil = Timer.getTime() + 3.0
+        Repaint.requestMarked()
+      end
+    end)
+    return made
+  end
+
+  fn marks() -> boolean
+    return true
+  end
+
+  local fn root() -> Element?
+    local root = self.window
+    while root != nil and root!.parent != nil do
+      root = root!.parent
+    end
+    return root
+  end
+
+  -- The place under the files, and the folder it is ("" where nothing
+  -- can be put: Computer, a tag, what a search found).
+  local fn place(x: float, y: float) -> (Element?, string)
+    local browser = self.browser
+    local root = self.root()
+    if root == nil or browser.asking != "" or browser.clash() != nil then
+      return nil, ""
+    end
+    local el = DropPlace.at(root!, x, y)
+    if el == nil then
+      return nil, ""
+    end
+    local place: View = el!.view
+    if place is DropPlace then
+      if place.space and (place.path != browser.folder or String.trim(browser.query) != "") then
+        return nil, ""
+      end
+      return el, place.path
+    end
+    return nil, ""
+  end
+
+  fn over(files: Carried) -> string
+    if self.files == nil then
+      Landing.begin()
+      self.over = ""
+      self.edgeSince = -1.0
+      self.paths = {}
+      for path in files.paths do
+        Table.insert(self.paths, Landing.plain(path))
+      end
+    end
+    self.files = files
+    local el, folder = self.place(files.x, files.y)
+    if folder != self.over then
+      self.over = folder
+      self.since = Timer.getTime()
+      Repaint.requestMarkedAt(self.since + Dropping.springs)
+    end
+    local how = Landing.how(self.paths, folder, files.wish)
+    if how == "" then
+      DropPlace.light(nil)
+    else
+      DropPlace.light(el)
+    end
+    if self.edges() != 0.0 then
+      Repaint.requestMarked()
+    end
+    return how
+  end
+
+  fn left()
+    self.files = nil
+    DropPlace.light(nil)
+    -- Back to where it was, before the folders held over opened.
+    while self.opened > 0 do
+      self.opened -= 1
+      self.browser.back()
+      self.rebuild()
+    end
+  end
+
+  fn dropped(files: Carried) -> string
+    local how = self.over(files)
+    local folder = self.over
+    self.files = nil
+    DropPlace.light(nil)
+    if how == "" then
+      return ""
+    end
+    self.opened = 0
+    self.browser.start(Transfer(self.paths, folder, how))
+    self.rebuild()
+    return how
+  end
+
+  local fn rebuild() -> nil
+    if self.window != nil then
+      self.window!.markNeedsBuild()
+    end
+  end
+
+  -- How far to scroll, in points a second: up (below 0) near the top of
+  -- the list, down near its foot, faster the nearer.
+  local fn edges() -> float
+    local files = self.files
+    local scroll = FolderScroll.current()
+    if files == nil or scroll == nil or scroll!.viewport == nil then
+      return 0.0
+    end
+    local seen = scroll!.viewport!
+    local at = absoluteOf(seen)
+    local y = files!.y - at.dy
+    local within = files!.x >= at.dx and files!.x < at.dx + seen.size.width and y >= 0.0 and y < seen.size.height
+    if not within then
+      return 0.0
+    end
+    if y < Dropping.edge and not scroll!.atStart() then
+      return -Dropping.speed * (1.0 - y / Dropping.edge)
+    end
+    local below = seen.size.height - y
+    if below < Dropping.edge and not scroll!.atEnd() then
+      return Dropping.speed * (1.0 - below / Dropping.edge)
+    end
+    return 0.0
+  end
+
+  -- The window's tick, `el` its element.
+  fn tick(el: Element, dt: float) -> nil
+    self.window = el
+    local browser = self.browser
+    if browser.putting() then
+      if browser.step() then
+        el.markNeedsBuild()
+      end
+      if browser.putting() then
+        Repaint.requestMarkedAt(Timer.getTime() + 0.1)
+      end
+    end
+    local now = Timer.getTime()
+    if now < self.lookUntil then
+      if now - self.lookedAt > 0.3 then
+        self.lookedAt = now
+        if browser.renaming == "" and browser.look() then
+          el.markNeedsBuild()
+        end
+      end
+      Repaint.requestMarkedAt(now + 0.3)
+    end
+    if self.files == nil then
+      return
+    end
+
+    local by = self.edges()
+    if by == 0.0 then
+      self.edgeSince = -1.0
+    elseif self.edgeSince < 0.0 then
+      self.edgeSince = now
+    elseif now - self.edgeSince > Dropping.edgeAfter then
+      local scroll = FolderScroll.current()!
+      if scroll.setOffset(scroll.offset + by * Math.min(dt, 0.05)) then
+        scroll.shift()
+      end
+    end
+    if by != 0.0 then
+      Repaint.requestMarked()
+    end
+
+    if self.springs(now) then
+      browser.go(self.over)
+      self.opened += 1
+      self.since = now
+      el.markNeedsBuild()
+    end
+    -- Something else may have come under them.
+    WmApp.dragAgain()
+  end
+
+  -- Whether the folder held over is to open now.
+  local fn springs(now: float) -> boolean
+    local over = self.over
+    if over == "" or over == self.browser.folder or now - self.since < Dropping.springs then
+      return false
+    end
+    for path in self.paths do
+      if Way.within(over, path) then
+        return false
+      end
+    end
+    return over == Places.computer() or Os.exists(over)
+  end
+end

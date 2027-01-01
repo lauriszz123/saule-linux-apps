@@ -175,6 +175,30 @@ export class Picking
     end
   end
 
+  -- `paths` picked and nothing else, `last` the one chosen: what a frame
+  -- drawn round files has in it.
+  fn pickThese(paths: table<string, boolean>, last: string) -> nil
+    self.count = -1
+    self.picked = paths
+    self.chosen = last
+    self.anchor = last
+  end
+
+  -- What is picked with a frame drawn round `touched`, `before` picked
+  -- already and kept (Command or Shift held): those too, but what was
+  -- among them is taken away, as on a Mac. The same in a folder and on
+  -- the desktop.
+  static fn framed(touched: table<string>, before: table<string, boolean>) -> table<string, boolean>
+    local picked: table<string, boolean> = {}
+    for path, one in before do
+      picked[path] = one
+    end
+    for path in touched do
+      picked[path] = before[path] != true
+    end
+    return picked
+  end
+
   fn isPicked(path: string) -> boolean
     return self.picked[path] == true
   end

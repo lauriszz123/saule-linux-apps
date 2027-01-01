@@ -1,0 +1,142 @@
+-- The desktop's menus: the ones a right click opens, on a file the same
+-- as in Files (`Menus.forEntry`), on the empty desktop `DeskMenuItems`;
+-- and the ones in the bar while the desktop has the keyboard.
+
+from uikit import *
+from "fileskit" import Entry, Places
+from model import Apps, DeskBrowser
+from Info import Info
+from Looking import Looking
+from Menus import Menus
+from Picks import Picks
+from "wmapi" import BarMenu, BarMenuItem, DeskMenuItems, WmApp
+
+export class DeskMenus
+  static local said: string = ""
+
+  static fn open(browser: DeskBrowser, entry: Entry?, refresh: Action, x: float, y: float) -> nil
+    if entry == nil then
+      browser.choose("")
+      refresh()
+      local menu = DeskMenuItems.empty(browser.places.sort, #browser.entries > 0)
+      WmApp.contextMenu(menu, x, y, fn(id: string)
+        DeskMenus.doneAt(browser, id, x, y)
+        refresh()
+      end)
+      return
+    end
+    local items = Picks.menu(browser, entry!, refresh)
+    local given: table<BarMenuItem> = {}
+    for i = 1, #items do
+      local item = items[i]
+      if item.separator then
+        Table.insert(given, BarMenuItem.separator())
+      else
+        Table.insert(given, BarMenuItem.of(tostring(i), item.label, enabled: item.enabled, checked: item.checked))
+      end
+    end
+    WmApp.contextMenu(BarMenu.of("File", given), x, y, fn(id: string)
+      local at = id as integer?
+      if at != nil and at! >= 1 and at! <= #items then
+        items[at!].onSelected()
+      end
+    end)
+  end
+
+  -- The item `id` of the empty desktop's menu, opened at (`x`, `y`), done:
+  -- something new lies there.
+  static fn doneAt(browser: DeskBrowser, id: string, x: float, y: float) -> nil
+    if id == "new-folder" or id == "new-file" then
+      browser.places.arrive(x, y)
+    end
+    DeskMenus.done(browser, id)
+  end
+
+  static fn done(browser: DeskBrowser, id: string) -> nil
+    if String.starts(id, "sort ") then
+      browser.orderTo(String.sub(id, 6))
+      return
+    end
+    match id
+      case "new-folder" then browser.newFolder()
+      case "new-file" then browser.newFile()
+      case "clean-up" then browser.cleanUp()
+      case "info" then
+        local path = browser.chosen
+        if path == "" then
+          path = browser.folder
+        end
+        Info.show(browser, path)
+      case "look" then Looking.start(browser)
+      case "rename" then browser.startRenaming()
+      case "terminal" then browser.openTerminal()
+      case _ then nil
+    end
+  end
+
+  -- Given to the bar, again where what they show changed.
+  static fn give(browser: DeskBrowser, changed: fn() -> nil) -> nil
+    local chosen = browser.chosen != "" and browser.renaming == ""
+    local sort = browser.places.sort
+    local now = tostring(chosen) .. sort .. tostring(#browser.entries > 0) .. tostring(#browser.carried > 0) .. tostring(#browser.undoable > 0)
+    if now == DeskMenus.said then
+      return
+    end
+    DeskMenus.said = now
+    local view: table<BarMenuItem> = {}
+    for each in DeskMenuItems.sorts do
+      local title = "Sort by " .. each[2]!
+      if each[1]! == "none" then
+        title = "Not Sorted"
+      end
+      Table.insert(view, BarMenuItem.of("sort " .. each[1]!, title, checked: each[1]! == sort))
+    end
+    Table.insert(view, BarMenuItem.separator())
+    Table.insert(view, BarMenuItem.of("clean-up", "Clean Up", enabled: #browser.entries > 0 and sort == "none"))
+    local go: table<BarMenuItem> = {}
+    for place in Places.favourites() do
+      Table.insert(go, BarMenuItem.of("go:" .. place.path, place.title))
+    end
+    Table.insert(go, BarMenuItem.of("go:" .. Places.computer(), "Computer"))
+    Table.insert(go, BarMenuItem.of("go:" .. Places.trash(), "Trash"))
+    local menus: table<BarMenu> = {
+      BarMenu.of("File", {
+        BarMenuItem.of("newWindow", "New Window", "ctrl+n"),
+        BarMenuItem.of("new-folder", "New Folder", "ctrl+shift+n"),
+        BarMenuItem.of("new-file", "New File", "ctrl+alt+n"),
+        BarMenuItem.of("open", "Open", "ctrl+o", enabled: chosen),
+        BarMenuItem.separator(),
+        BarMenuItem.of("info", "Get Info", "ctrl+i"),
+        BarMenuItem.of("look", "Quick Look", enabled: chosen),
+        BarMenuItem.of("duplicate", "Duplicate", "ctrl+d", enabled: chosen),
+        BarMenuItem.of("rename", "Rename", enabled: chosen),
+        BarMenuItem.of("trash", "Move to Trash", "ctrl+backspace", enabled: chosen),
+        BarMenuItem.separator(),
+        BarMenuItem.of("terminal", "Open in Terminal"),
+      }),
+      BarMenu.of("Edit", {
+        BarMenuItem.of("undo", "Undo", "ctrl+z", enabled: #browser.undoable > 0),
+        BarMenuItem.separator(),
+        BarMenuItem.of("cut", "Cut", "ctrl+x", enabled: chosen),
+        BarMenuItem.of("copy", "Copy", "ctrl+c", enabled: chosen),
+        BarMenuItem.of("paste", "Paste", "ctrl+v", enabled: #browser.carried > 0),
+        BarMenuItem.separator(),
+        BarMenuItem.of("all", "Select All", "ctrl+a"),
+      }),
+      BarMenu.of("View", view),
+      BarMenu.of("Go", go),
+    }
+    WmApp.menus(menus, fn(id: string)
+      if String.starts(id, "go:") then
+        -- The desktop itself as a window of Files, asked for from here.
+        Apps.open("files", String.sub(id, 4))
+      elseif Table.contains({"newWindow", "open", "duplicate", "trash", "undo", "cut", "copy", "paste", "all"}, id) then
+        WmApp.pressKeys(menus, id)
+        return
+      else
+        DeskMenus.done(browser, id)
+      end
+      changed()
+    end)
+  end
+end

@@ -1,0 +1,319 @@
+-- Where each file lies on the desktop. From the top right corner down,
+-- then the next column to the left, as a Mac's; one dragged stays where
+-- it was let go. Kept in `~/.config/saule/desktop`, a line each of fields
+-- with a tab between them:
+--
+--   sort   name
+--   place  X  Y  the file's name
+--
+-- X is counted from the screen's right edge, so that the icons stay by it
+-- on another screen. A place outside the screen there is now is brought
+-- inside it as it is shown, or to a free cell where another lies there,
+-- and kept as it was for the screen it is for.
+
+from uikit import Offset
+from "fileskit" import Entry, Folder, Places
+
+export class DeskPlaces
+  -- "none", or the order they are kept in: "name", "kind", "date", "size".
+  sort: string = "none"
+
+  -- By the file's name: {from the right, from the top}, in points.
+  local kept: table<string, table<float>>
+  local changed: boolean = false
+
+  -- Those given a place here, not by hand (`again`).
+  local given: table<string, boolean>
+
+  -- Files just let go at a place, which have none yet: there, one beside
+  -- the next (`arrive`).
+  local landing: Offset? = nil
+  local landingUntil: float = 0.0
+
+  -- The room a file takes, and round all of them.
+  static cellWidth: float = 104.0
+  static cellHeight: float = 104.0
+  static edge: float = 10.0
+  -- How far a second layer of them, where the screen is full, lies off
+  -- the first.
+  static layer: float = 14.0
+
+  fn init()
+    self.kept = {}
+    self.given = {}
+    self.read()
+  end
+
+  static fn file() -> string
+    return Folder.join(Places.home(), ".config/saule/desktop")
+  end
+
+  fn read() -> nil
+    local file = Io.open(DeskPlaces.file(), IoMode.Read)
+    if file == nil then
+      return
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    for line in String.split(text, "\n") do
+      local fields = String.split(line, "\t")
+      if fields[1] == "sort" and #fields >= 2 then
+        self.sort = DeskPlaces.known(fields[2]!)
+      elseif fields[1] == "place" and #fields >= 4 then
+        local x = fields[2]! as float?
+        local y = fields[3]! as float?
+        if x != nil and y != nil then
+          self.kept[fields[4]!] = {x!, y!}
+        end
+      end
+    end
+  end
+
+  static fn known(sort: string) -> string
+    if Table.contains({"name", "kind", "date", "size"}, sort) then
+      return sort
+    end
+    return "none"
+  end
+
+  -- Written where something changed: the places of `entries` and no
+  -- others. Beside and renamed over, so that it is never half there.
+  fn save(entries: table<Entry>) -> nil
+    if not self.changed then
+      return
+    end
+    self.changed = false
+    local lines: table<string> = {"sort\t" .. self.sort}
+    for entry in entries do
+      local at: table<float>? = self.kept[entry.name]
+      if at != nil and not String.contains(entry.name, "\n") then
+        Table.insert(lines, "place\t" .. tostring(at![1]!) .. "\t" .. tostring(at![2]!) .. "\t" .. entry.name)
+      end
+    end
+    local path = DeskPlaces.file()
+    Os.mkdir(Folder.parent(path), true)
+    local file = Io.open(path .. ".part", IoMode.Write)
+    if file == nil then
+      return
+    end
+    file!.write(String.join("\n", lines) .. "\n")
+    file!.close()
+    Os.rename(path .. ".part", path)
+  end
+
+  -- `name` is at (`x`, `y`) of a desktop `width` wide.
+  fn put(name: string, x: float, y: float, width: float) -> nil
+    self.kept[name] = {Math.floor(width - x + 0.5) as float, Math.floor(y + 0.5) as float}
+    Table.removeKey(self.given, name)
+    self.changed = true
+  end
+
+  -- The desktop turned out to be of another size than the one they were
+  -- given a place on: given one again. Those put somewhere stay.
+  fn again() -> nil
+    for name, _ in self.given do
+      Table.removeKey(self.kept, name)
+    end
+    self.given = {}
+  end
+
+  -- It is called `now`, where it was.
+  fn renamed(name: string, now: string) -> nil
+    local at: table<float>? = self.kept[name]
+    if at != nil then
+      Table.removeKey(self.kept, name)
+      self.kept[now] = at!
+      self.changed = true
+    end
+  end
+
+  fn order(sort: string) -> nil
+    self.sort = DeskPlaces.known(sort)
+    self.changed = true
+  end
+
+  -- What comes next without a place goes to (`x`, `y`), for the next few
+  -- seconds: files let go there, a folder made from the menu there.
+  fn arrive(x: float, y: float) -> nil
+    self.landing = Offset(x, y)
+    self.landingUntil = Os.clock() + 10.0
+  end
+
+  -- The cells of a desktop `width` by `height`: how many down a column,
+  -- and how many columns.
+  static fn rows(height: float) -> integer
+    return Math.max(Math.floor((height - DeskPlaces.edge * 2.0) / DeskPlaces.cellHeight), 1)
+  end
+
+  static fn columns(width: float) -> integer
+    return Math.max(Math.floor((width - DeskPlaces.edge * 2.0) / DeskPlaces.cellWidth), 1)
+  end
+
+  -- The corner of the `at`th cell (from 1), from the top right down.
+  -- Past the last, they begin again over the first, a little aside.
+  static fn cell(at: integer, width: float, height: float) -> Offset
+    local rows = DeskPlaces.rows(height)
+    local columns = DeskPlaces.columns(width)
+    local within = (at - 1) % (rows * columns)
+    local layer = ((at - 1) / (rows * columns)) as float
+    local column = (within / rows) as float
+    local row = (within % rows) as float
+    local aside = (layer % 5.0) * DeskPlaces.layer
+    return DeskPlaces.inside(
+      width - DeskPlaces.edge - (column + 1.0) * DeskPlaces.cellWidth - aside * 0.5,
+      DeskPlaces.edge + row * DeskPlaces.cellHeight + aside,
+      width,
+      height
+    )
+  end
+
+  -- Which cell a file at (`x`, `y`) lies in.
+  static fn cellAt(x: float, y: float, width: float, height: float) -> integer
+    local rows = DeskPlaces.rows(height)
+    local column = Math.floor((width - DeskPlaces.edge - x - DeskPlaces.cellWidth / 2.0) / DeskPlaces.cellWidth)
+    local row = Math.floor((y - DeskPlaces.edge + DeskPlaces.cellHeight / 2.0) / DeskPlaces.cellHeight)
+    column = Math.clamp(column, 0, DeskPlaces.columns(width) - 1)
+    row = Math.clamp(row, 0, rows - 1)
+    return column * rows + row + 1
+  end
+
+  -- Where each of `entries` lies, by its path: the corner of its cell.
+  -- One without a place is given the first cell nothing lies in.
+  fn arrange(entries: table<Entry>, width: float, height: float) -> table<string, Offset>
+    local out: table<string, Offset> = {}
+    if self.sort != "none" then
+      for i = 1, #entries do
+        out[entries[i].path] = DeskPlaces.cell(i, width, height)
+      end
+      return out
+    end
+    local taken: table<integer, boolean> = {}
+    local without: table<Entry> = {}
+    local outside: table<Entry> = {}
+    for entry in entries do
+      local at: table<float>? = self.kept[entry.name]
+      if at == nil then
+        Table.insert(without, entry)
+      else
+        local x = width - at![1]!
+        local y = at![2]!
+        local place = DeskPlaces.inside(x, y, width, height)
+        out[entry.path] = place
+        if place.dx == x and place.dy == y then
+          taken[DeskPlaces.cellAt(x, y, width, height)] = true
+        else
+          Table.insert(outside, entry)
+        end
+      end
+    end
+    local next = 1
+    local cells = DeskPlaces.rows(height) * DeskPlaces.columns(width)
+    -- The first cell nothing lies in; past the last, over the first ones.
+    local free = fn() -> Offset
+      while next <= cells and taken[next] == true do
+        next += 1
+      end
+      taken[next] = true
+      local place = DeskPlaces.cell(next, width, height)
+      if next > cells then
+        next += 1
+      end
+      return place
+    end
+    for entry in outside do
+      local place = out[entry.path]!
+      local cell = DeskPlaces.cellAt(place.dx, place.dy, width, height)
+      if taken[cell] == true then
+        out[entry.path] = free()
+      else
+        taken[cell] = true
+      end
+    end
+    local landing = self.landing
+    if landing != nil and Os.clock() > self.landingUntil then
+      landing = nil
+    end
+    if #without > 0 then
+      self.landing = nil
+    end
+    for i = 1, #without do
+      local entry = without[i]
+      local place = DeskPlaces.cell(1, width, height)
+      if landing != nil then
+        -- Side by side from where they were let go, three to a row.
+        local column = ((i - 1) % 3) as float
+        local row = ((i - 1) / 3) as float
+        place = DeskPlaces.inside(
+          landing!.dx - DeskPlaces.cellWidth / 2.0 + column * DeskPlaces.cellWidth,
+          landing!.dy - DeskPlaces.cellHeight / 2.0 + row * DeskPlaces.cellHeight,
+          width,
+          height
+        )
+      else
+        place = free()
+      end
+      self.put(entry.name, place.dx, place.dy, width)
+      if landing == nil then
+        self.given[entry.name] = true
+      end
+      out[entry.path] = place
+    end
+    return out
+  end
+
+  static fn inside(x: float, y: float, width: float, height: float) -> Offset
+    return Offset(
+      Math.clamp(x, 0.0, Math.max(width - DeskPlaces.cellWidth, 0.0)),
+      Math.clamp(y, 0.0, Math.max(height - DeskPlaces.cellHeight, 0.0))
+    )
+  end
+
+  -- Each to the cell nearest to it that nothing else is in, as a Mac's
+  -- Clean Up: those nearest the corner they start from first.
+  fn cleanUp(entries: table<Entry>, width: float, height: float) -> nil
+    local places = self.arrange(entries, width, height)
+    local list: table<Entry> = {}
+    for entry in entries do
+      Table.insert(list, entry)
+    end
+    local at = fn(entry: Entry) -> integer
+      local place = places[entry.path]!
+      return DeskPlaces.cellAt(place.dx, place.dy, width, height)
+    end
+    Table.sort(list, fn(a: Entry, b: Entry) -> boolean
+      local one = at(a)
+      local two = at(b)
+      if one == two then
+        return a.folded < b.folded
+      end
+      return one < two
+    end)
+    local cells = DeskPlaces.rows(height) * DeskPlaces.columns(width)
+    local taken: table<integer, boolean> = {}
+    local past = cells
+    for entry in list do
+      local place = places[entry.path]!
+      local best = 0
+      local bestFar = 0.0
+      for cell = 1, cells do
+        if taken[cell] != true then
+          local corner = DeskPlaces.cell(cell, width, height)
+          local dx = corner.dx - place.dx
+          local dy = corner.dy - place.dy
+          local far = dx * dx + dy * dy
+          if best == 0 or far < bestFar then
+            best = cell
+            bestFar = far
+          end
+        end
+      end
+      if best == 0 then
+        past += 1
+        best = past
+      end
+      taken[best] = true
+      local corner = DeskPlaces.cell(best, width, height)
+      self.put(entry.name, corner.dx, corner.dy, width)
+    end
+  end
+end

@@ -1,0 +1,85 @@
+-- Which Linux apps open a file, by the end of its name: as the bridge
+-- their windows come through says (saule-linux's
+-- `wayland/src/openers.rs`), a line each, the end (`odt`), the app's
+-- desktop entry, its name and `text` where the file is text, tabs
+-- between; of one end's apps, the one to open it first.
+
+export class Opener
+  -- Its desktop entry, which the window manager opens it by.
+  id: string
+  name: string
+  text: boolean
+
+  fn init(id: string, name: string, text: boolean)
+    self.id = id
+    self.name = name
+    self.text = text
+  end
+end
+
+export class Openers
+  static list: string = "/tmp/saule-linux-files"
+
+  -- By the end of the name, as last read, and when the list was made.
+  static local known: table<string, table<Opener>> = {}
+  static local made: integer = -1
+  static local lookedAt: float = -10.0
+
+  -- The apps that open the file called `name`, the one to open it first.
+  static fn of(name: string) -> table<Opener>
+    Openers.read()
+    local ends = String.split(name, ".")
+    if #ends < 2 then
+      return {}
+    end
+    return Openers.known[String.lower(ends[#ends])] ?? {}
+  end
+
+  -- The app a double click opens it in: none for text, which Editor has.
+  static fn first(name: string) -> Opener?
+    local all = Openers.of(name)
+    if #all == 0 or all[1].text then
+      return nil
+    end
+    return all[1]
+  end
+
+  -- Read the list again, if it is another one than was read.
+  static local fn read() -> nil
+    if Os.clock() - Openers.lookedAt < 1.0 then
+      return
+    end
+    Openers.lookedAt = Os.clock()
+    local info = Os.fsInfo(Openers.list)
+    local made = -1
+    if info != nil then
+      made = info!.modifiedAt ?? 0
+    end
+    if made == Openers.made then
+      return
+    end
+    Openers.made = made
+    Openers.known = {}
+    local file = Io.open(Openers.list, IoMode.Read)
+    if file == nil then
+      return
+    end
+    local said = file!.read("a") ?? ""
+    file!.close()
+    for line in String.split(said, "\n") do
+      local parts = String.split(line, "\t")
+      if #parts == 4 then
+        local there = Openers.known[parts[1]] ?? {}
+        Table.insert(there, Opener(parts[2], parts[3], parts[4] == "text"))
+        Openers.known[parts[1]] = there
+      end
+    end
+  end
+
+  -- Forget what was read (tests give a list of their own).
+  static fn again(list: string) -> nil
+    Openers.list = list
+    Openers.made = -2
+    Openers.lookedAt = -10.0
+  end
+end

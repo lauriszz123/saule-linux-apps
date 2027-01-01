@@ -3,6 +3,9 @@ Files: the computer's folders and what is in them, as a Mac's Finder.
 
   saule run .            the home folder
   saule run . /data      that folder
+  saule run . info:/data  what there is to know of it (`InfoApp`)
+  saule run . desktop:   the files on the desktop, which the window
+                         manager starts (`DeskApp`)
 
     model   what the window is looking at (Browser), and asking the
             window manager to open something in another app (Apps)
@@ -14,10 +17,12 @@ Reading folders and doing things to files is fileskit's, shared with the
 editor's open and save panel.
 ]]
 
+from DeskApp import DeskApp
 from FilesApp import FilesApp
+from InfoApp import InfoApp
 from uikit import AppLoop
 from "wmapi" import SystemLook, WmApp
-from views import FilesWindow, Look
+from views import DeskWindow, FilesWindow, Info, Look
 from "fileskit" import FilePanel
 
 class Main
@@ -29,13 +34,21 @@ class Main
       -- out again for its Text size.
       Look.fit()
       FilesWindow.stale = true
+      DeskWindow.stale = true
     end)
     -- Each frame paints only what changed in it (uikit's
     -- `AppLoop.partial`): a scrolled list, not the sidebar, the bars and
     -- the headings round it as well, every frame of the scroll.
     AppLoop.partial = true
-    -- The smallest its window is laid out at as it should be.
-    WmApp.minimumSize(360.0, 260.0)
-    FilesApp().run()
+    local asked = Os.args()[1] ?? ""
+    if asked == DeskApp.argument then
+      DeskApp().run()
+    elseif String.starts(asked, Info.argument) then
+      InfoApp(String.sub(asked, String.len(Info.argument) + 1)).run()
+    else
+      -- The smallest its window is laid out at as it should be.
+      WmApp.minimumSize(360.0, 260.0)
+      FilesApp().run()
+    end
   end
 end

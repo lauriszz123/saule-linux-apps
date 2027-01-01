@@ -1,0 +1,239 @@
+-- The desktop as Files has it: the folder `~/Desktop`, never another,
+-- with a place for each thing in it (`DeskPlaces`). A folder on it opens
+-- in a window of Files.
+
+from uikit import Offset
+from "fileskit" import Entry, Folder, Places, SortBy
+from Apps import Apps
+from Browser import Browser
+from Picking import Picking
+from DeskPlaces import DeskPlaces
+
+export class DeskBrowser extends Browser
+  places: DeskPlaces
+
+  -- How large the desktop is, in points: 0 before it was laid out.
+  deskWidth: float = 0.0
+  deskHeight: float = 0.0
+  -- Till when the size may still be the one the window opened with, not
+  -- the screen's.
+  local opening: float = 0.0
+
+  -- Where each lies, by its path, and for which listing and size that was
+  -- worked out (`spots`).
+  local found: table<string, Offset>
+  local foundFor: string = ""
+  -- Goes up as something is moved by hand.
+  local moves: integer = 0
+
+  fn init()
+    local folder = DeskBrowser.desktop()
+    if not Os.exists(folder) then
+      Os.mkdir(folder, true)
+    end
+    self.found = {}
+    self.places = DeskPlaces()
+    self.super(folder)
+    self.sorted()
+  end
+
+  static fn desktop() -> string
+    return Folder.join(Places.home(), "Desktop")
+  end
+
+  -- A folder elsewhere is a window's to show.
+  fn go(folder: string) -> nil
+    if folder == self.folder then
+      self.reload()
+      return
+    end
+    if not Apps.open("files", folder) then
+      self.notice = "Files could not be opened."
+    end
+  end
+
+  fn open(entry: Entry) -> nil
+    if entry.folder then
+      self.go(entry.path)
+      return
+    end
+    self.super.open(entry)
+  end
+
+  -- Nowhere to go back to, and nothing but icons.
+  fn back() -> nil
+    return
+  end
+
+  fn forward() -> nil
+    return
+  end
+
+  fn finishRenaming() -> nil
+    local was = self.renaming
+    self.super.finishRenaming()
+    if was != "" and self.nameNow(was) != was then
+      self.places.renamed(Folder.nameOf(was), Folder.nameOf(self.nameNow(was)))
+      self.moves += 1
+      self.places.save(self.entries)
+    end
+  end
+
+  -- In the order `sort` from now on ("none": each where it is).
+  fn orderTo(sort: string) -> nil
+    if sort == self.places.sort then
+      return
+    end
+    if sort == "none" then
+      self.keepAll()
+    end
+    self.places.order(sort)
+    self.sorted()
+    self.moves += 1
+    self.places.save(self.entries)
+  end
+
+  local fn sorted() -> nil
+    self.by = match self.places.sort
+      case "kind" then SortBy.Kind
+      case "date" then SortBy.Modified
+      case "size" then SortBy.Size
+      case _ then SortBy.Name
+    end
+    self.ascending = self.by == SortBy.Name or self.by == SortBy.Kind
+    self.reload()
+  end
+
+  -- Each kept where it is shown now.
+  local fn keepAll() -> nil
+    local spots = self.spots()
+    for entry in self.entries do
+      local at: Offset? = spots[entry.path]
+      if at != nil then
+        self.places.put(entry.name, at!.dx, at!.dy, self.deskWidth)
+      end
+    end
+  end
+
+  fn cleanUp() -> nil
+    self.places.cleanUp(self.entries, self.deskWidth, self.deskHeight)
+    self.moves += 1
+    self.places.save(self.entries)
+  end
+
+  -- `paths`, which lie here, let go `dx` and `dy` from where they were.
+  -- In an order until now: every other stays where it is, and the order
+  -- is no more.
+  fn shift(paths: table<string>, dx: float, dy: float) -> nil
+    if self.places.sort != "none" then
+      self.keepAll()
+      self.places.order("none")
+      self.sorted()
+    end
+    local spots = self.spots()
+    for path in paths do
+      local entry = self.entry(path)
+      local at: Offset? = spots[path]
+      if entry != nil and at != nil then
+        local to = DeskPlaces.inside(at!.dx + dx, at!.dy + dy, self.deskWidth, self.deskHeight)
+        self.places.put(entry!.name, to.dx, to.dy, self.deskWidth)
+      end
+    end
+    self.moves += 1
+    self.places.save(self.entries)
+  end
+
+  -- Where each lies now, by its path: the corner of its cell.
+  fn spots() -> table<string, Offset>
+    if self.deskWidth <= 0.0 then
+      local none: table<string, Offset> = {}
+      return none
+    end
+    local of = tostring(self.turn) .. " " .. tostring(self.moves) .. " " .. tostring(self.deskWidth) .. " " .. tostring(self.deskHeight)
+    if of != self.foundFor then
+      self.found = self.places.arrange(self.entries, self.deskWidth, self.deskHeight)
+      self.foundFor = of
+      self.places.save(self.entries)
+    end
+    return self.found
+  end
+
+  -- The desktop is `width` by `height` now. True where that is new.
+  fn sized(width: float, height: float) -> boolean
+    if width == self.deskWidth and height == self.deskHeight then
+      return false
+    end
+    if self.deskWidth <= 0.0 then
+      self.opening = Os.clock() + 10.0
+    elseif Os.clock() < self.opening then
+      self.places.again()
+    end
+    self.deskWidth = width
+    self.deskHeight = height
+    return true
+  end
+
+  -- The next one chosen from the keys, `dx` across or `dy` down: the
+  -- nearest that way, those nearly in line first.
+  fn chooseToward(dx: float, dy: float, extend: boolean) -> nil
+    local spots = self.spots()
+    local now: Offset? = spots[self.chosen]
+    if now == nil then
+      self.chooseBy(1)
+      return
+    end
+    local best = ""
+    local bestFar = 0.0
+    for entry in self.entries do
+      local at: Offset? = spots[entry.path]
+      if at != nil and entry.path != self.chosen then
+        local along = (at!.dx - now!.dx) * dx + (at!.dy - now!.dy) * dy
+        local aside = Math.abs((at!.dx - now!.dx) * dy) + Math.abs((at!.dy - now!.dy) * dx)
+        if along > 1.0 and aside <= along * 2.0 then
+          local far = along + aside * 2.0
+          if best == "" or far < bestFar then
+            best = entry.path
+            bestFar = far
+          end
+        end
+      end
+    end
+    if best == "" then
+      return
+    end
+    if extend then
+      if not self.isPicked(best) then
+        self.toggle(best)
+      end
+      self.chosen = best
+    else
+      self.choose(best)
+    end
+  end
+
+  -- Everything whose cell touches the frame drawn from one corner to the
+  -- other picked; `before`, what was with Shift or Command held, as
+  -- `Picking.framed` has it.
+  fn pickWithin(left: float, top: float, right: float, bottom: float, before: table<string, boolean>) -> nil
+    local spots = self.spots()
+    local touched: table<string> = {}
+    for entry in self.entries do
+      local at: Offset? = spots[entry.path]
+      if at != nil then
+        local x = at!.dx + 14.0
+        local y = at!.dy + 2.0
+        if x < right and x + DeskPlaces.cellWidth - 28.0 > left and y < bottom and y + DeskPlaces.cellHeight - 12.0 > top then
+          Table.insert(touched, entry.path)
+        end
+      end
+    end
+    local picked = Picking.framed(touched, before)
+    local last = ""
+    for entry in self.entries do
+      if picked[entry.path] == true then
+        last = entry.path
+      end
+    end
+    self.pickThese(picked, last)
+  end
+end

@@ -1,0 +1,205 @@
+-- Get Info: what there is to know of a file or a folder, as a Mac's: its
+-- kind, size, where it is, and when it was made and last changed. On a
+-- computer a small window of its own beside the folder (`InfoApp`), on a
+-- tablet or phone a sheet over it.
+
+import shine
+from uikit import *
+from "fileskit" import Entry, FileIcon, Folder, Places, Said, Shell, Tags
+from model import Apps, Browser
+from Look import Look
+from "wmapi" import SystemLook
+
+export class Info
+  -- What Files is started with to show it in a window.
+  static argument: string = "info:"
+  static width: integer = 320
+  static height: integer = 400
+
+  -- The path a tablet's sheet is about (`Browser.asking` is "info").
+  static path: string = ""
+
+  static fn show(browser: Browser, path: string) -> nil
+    if Look.tablet then
+      Info.path = path
+      browser.asking = "info"
+      return
+    end
+    if not Apps.open("files", Info.argument .. path) then
+      browser.notice = "The information could not be shown."
+    end
+  end
+
+  -- What `stat` says of `path`: when it was made, in Unix seconds, 0 where
+  -- the disk does not keep that; and whether it can be changed.
+  static fn asked(path: string) -> (integer, boolean)
+    local quoted = Shell.quote(path)
+    local out = Shell.output("stat -c %W -- " .. quoted .. "; [ -w " .. quoted .. " ] && echo w") ?? ""
+    local lines = String.split(out, "\n")
+    local made = (String.trim(lines[1] ?? "") as integer?) ?? 0
+    return Math.max(made, 0), String.trim(lines[2] ?? "") == "w"
+  end
+
+  -- "/home/ada/Desktop" as a person goes there: "Home › Desktop".
+  static fn where(path: string) -> string
+    local parent = Folder.parent(path)
+    local home = Places.home()
+    local first = ""
+    local rest = parent
+    if parent == home or String.starts(parent, home .. "/") then
+      first = "Home"
+      rest = String.sub(parent, String.len(home) + 1)
+    end
+    local parts: table<string> = {}
+    if first != "" then
+      Table.insert(parts, first)
+    end
+    for part in String.split(rest, "/") do
+      if part != "" then
+        Table.insert(parts, part)
+      end
+    end
+    if #parts == 0 then
+      return "/"
+    end
+    return String.join(" › ", parts)
+  end
+end
+
+export class InfoView extends View
+  path: string
+
+  fn init(path: string, key: string? = nil)
+    self.super(key ?? path)
+    self.path = path
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- How much a folder holds is counted beside this, and said as it comes:
+  -- a large one takes a while.
+  fn tick(el: Element, dt: float) -> nil
+    local bag = el.data.scratch
+    local counting = bag.counting as Process?
+    if counting == nil then
+      el.rest()
+      return
+    end
+    local out = (bag.out as string?) ?? ""
+    out = out .. (Bytes.toString(counting!.read()) ?? "")
+    bag.out = out
+    if counting!.running() or not counting!.atEof() then
+      Repaint.requestMarkedAt(Timer.getTime() + 0.1)
+      return
+    end
+    counting!.wait()
+    bag.counting = nil
+    local bytes = String.split(out, "\t")[1] as integer?
+    if bytes != nil then
+      bag.total = Said.size(bytes!)
+    else
+      bag.total = "—"
+    end
+    el.markNeedsBuild()
+  end
+
+  fn unmounted(el: Element) -> nil
+    local counting = el.data.scratch.counting as Process?
+    if counting != nil then
+      counting!.kill()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local path = self.path
+    local bag = context.data().scratch
+    local entry = Folder.read(Folder.nameOf(path), path)
+    if entry == nil then
+      return Center(child: Text("This item no longer exists.").font(Look.detailSize).foregroundStyle(SystemLook.dimText))
+    end
+    local one = entry!
+    local size = Said.size(one.size)
+    local kind = "document"
+    if one.folder then
+      kind = "folder"
+      if bag.total == nil and bag.counting == nil then
+        bag.out = ""
+        bag.counting = Os.spawn("du", {"-s", "-x", "-B1", "--apparent-size", "--", path})
+        if bag.counting == nil then
+          bag.total = "—"
+        end
+      end
+      size = (bag.total as string?) ?? "Calculating…"
+    end
+    if bag.made == nil then
+      local made, writes = Info.asked(path)
+      bag.made = made
+      bag.writes = writes
+    end
+    local lines: table<View> = {
+      InfoView.line("Kind", one.kind()),
+      InfoView.line("Size", size),
+      InfoView.line("Where", Info.where(path)),
+    }
+    local made = (bag.made as integer?) ?? 0
+    if made > 0 then
+      Table.insert(lines, InfoView.line("Created", Said.date(made)))
+    end
+    Table.insert(lines, InfoView.line("Modified", Said.date(one.modified)))
+    local access = "Read only"
+    if bag.writes == true then
+      access = "Read and write"
+    end
+    Table.insert(lines, InfoView.line("Access", access))
+    local tags = Tags.names(path)
+    if #tags > 0 then
+      Table.insert(lines, InfoView.line("Tags", String.join(", ", tags)))
+    end
+    local name = Text(one.name).role(TextRole.Headline).foregroundStyle(SystemLook.text).lineLimit(3).multilineTextAlignment(TextAlign.Center)
+    return VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: Space.s2) do
+      HStack(alignment: StackAlignment.Center) do
+        Spacer()
+        FileIcon(kind).frame(width: 64.0, height: 64.0)
+        Spacer()
+      end
+      show(name)
+      Divider(color: SystemLook.edge, thickness: 1.0).padding(insets: EdgeInsets.symmetric(vertical: Space.s1))
+      VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: Space.s2, children: lines)
+    end
+  end
+
+  static local fn line(title: string, value: string) -> View
+    local said = Text(title .. ":").font(Look.detailSize).foregroundStyle(SystemLook.dimText).lineLimit(1)
+      .multilineTextAlignment(TextAlign.Trailing)
+    return HStack(alignment: StackAlignment.Leading, spacing: Space.s2) do
+      show(said.frame(width: 76.0 * Look.wide(1.0)))
+      Text(value).font(Look.detailSize).foregroundStyle(SystemLook.text).lineLimit(4).expanded()
+    end.accessibility(label: title, value: value)
+  end
+end
+
+-- It over a tablet's or a phone's folder.
+export class InfoSheet extends View
+  path: string
+  close: Action
+
+  fn init(path: string, close: Action, key: string? = nil)
+    self.super(key ?? "info " .. path)
+    self.path = path
+    self.close = close
+  end
+
+  fn body(context: BuildContext) -> View
+    local close = self.close
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: Space.s4) do
+      InfoView(self.path)
+      HStack(alignment: StackAlignment.Center) do
+        Spacer()
+        Button(label: "Done", onPressed: close, autofocus: true)
+      end
+    end
+    return Sheet(column, close, width: 400.0, holdKeys: true)
+  end
+end

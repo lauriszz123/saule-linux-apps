@@ -14,7 +14,9 @@ from FileList import FileList
 from FileTiles import FileTiles
 from ComputerView import ComputerView
 from PathBar import PathBar
+from PickFrame import PickFrame
 from Menus import Menus
+from DropPlace import DropPlace
 from "wmapi" import DeviceForm
 
 export class FolderScreen
@@ -113,14 +115,18 @@ export class FolderScreen
         )
       end
     end
-    return ZStack(children: {Appear(shown!, id: id, rise: 0.0), Presence(nothing, fade: true)})
+    return ZStack(children: {
+      Appear(shown!, id: id, rise: 0.0),
+      Presence(nothing, fade: true),
+      PickFrame(browser, refresh, key: "frame"),
+    })
   end
 
   -- The folder's own space: a press there chooses nothing; a right click
   -- brings the folder's menu.
   static fn space(browser: Browser, refresh: Action, context: BuildContext) -> View
     return GestureArea(
-      child: FolderScreen.content(browser, refresh),
+      child: DropPlace(browser.folder, FolderScreen.content(browser, refresh), space: true),
       onTapDown: fn()
         if browser.renaming != "" then
           browser.finishRenaming()

@@ -1,0 +1,492 @@
+-- Files let go over a folder, on their way into it: moved, copied or
+-- thrown away. What is on the same disk is there at once; a copy, or a
+-- move from one disk to another, is the system's `cp`, not waited for, and
+-- can be watched and stopped. It goes on where the window is closed.
+--
+-- A name taken in the folder is asked about before anything is done
+-- (`asking`): replace what is there, keep both, or stop. What is replaced
+-- goes to the Trash, so that Undo has it back.
+
+from "fileskit" import FileOps, Folder, Places, Shell, Way
+
+-- One thing on its way: from where to where, whether it replaces what
+-- stands there, and where in the Trash that goes ("" until it does).
+class Parcel
+  path: string
+  target: string
+  replaces: boolean = false
+  aside: string = ""
+  copied: boolean
+
+  fn init(path: string, target: string, copied: boolean)
+    self.path = path
+    self.target = target
+    self.copied = copied
+  end
+end
+
+export class Transfer
+  folder: string
+  -- "copy" or "move".
+  how: string
+  -- What it is taking back, being an Undo.
+  undoing: boolean = false
+
+  -- The one whose name is taken, waiting for an answer, or "".
+  asking: string = ""
+  -- How many are still to be looked at after it.
+  after: integer = 0
+
+  -- What went wrong first, or "", and what was done: each where it is
+  -- now and where it was, "" for a copy.
+  problem: string = ""
+  done: table<table<string>> = {}
+  finished: boolean = false
+  began: float
+
+  -- Which is on its way, and how far along all of it is, 0 to 1; below 0
+  -- where it cannot be told yet.
+  current: string = ""
+  share: float = -1.0
+
+  local paths: table<string>
+  local at: integer = 1
+  local gone: integer = 0
+  -- What the answer was for all the rest: "replace", "keep" or "".
+  local always: string = ""
+  local parcels: table<Parcel> = {}
+  local taken: table<string, boolean> = {}
+
+  -- The system's, once something has to be copied.
+  local job: Process? = nil
+  local said: string = ""
+  local waiting: table<Parcel> = {}
+  local total: integer = 0
+  local before: integer = 0
+  local sizes: table<integer> = {}
+  local sizing: Process? = nil
+  local sizedAt: float = 0.0
+  local reached: integer = 0
+  local stopped: boolean = false
+
+  fn init(paths: table<string>, folder: string, how: string)
+    self.paths = paths
+    self.folder = folder
+    self.how = how
+    self.began = Os.clock()
+  end
+
+  -- What of `done` was put in the folder, without what it replaced.
+  fn landed() -> table<table<string>>
+    local out: table<table<string>> = {}
+    for pair in self.done do
+      if Folder.parent(pair[1]!) == self.folder then
+        Table.insert(out, pair)
+      end
+    end
+    return out
+  end
+
+  -- `done` taken back, the last first: each moved to where it was, each
+  -- copy thrown away.
+  static fn undo(done: table<table<string>>) -> Transfer
+    local back = Transfer({}, "", "move")
+    back.undoing = true
+    for i = #done, 1, -1 do
+      local now = done[i]![1]!
+      local was = done[i]![2]!
+      if was == "" then
+        was = back.inTrash(now)
+      end
+      Table.insert(back.parcels, Parcel(now, was, false))
+    end
+    return back
+  end
+
+  -- Where `path` goes in the Trash: under a name not taken there.
+  local fn inTrash(path: string) -> string
+    local trash = Places.trash()
+    if not Os.exists(trash) then
+      Os.mkdir(trash, true)
+    end
+    return self.free(trash, Folder.nameOf(path))
+  end
+
+  -- `name`, or one like it, that neither `folder` has nor another of
+  -- these is on its way to.
+  local fn free(folder: string, name: string) -> string
+    local wanted = FileOps.free(folder, name)
+    local number = 2
+    while self.taken[Folder.join(folder, wanted)] == true or Os.exists(Folder.join(folder, wanted)) do
+      wanted = FileOps.numbered(name, number)
+      number += 1
+    end
+    local target = Folder.join(folder, wanted)
+    self.taken[target] = true
+    return target
+  end
+
+  -- On to the next step. Whether anything to be shown changed.
+  fn step() -> boolean
+    if self.finished or self.asking != "" then
+      return false
+    end
+    if self.job != nil then
+      return self.watch()
+    end
+    while self.at <= #self.paths do
+      if not self.look(self.paths[self.at]!) then
+        self.after = #self.paths - self.at
+        return true
+      end
+      self.at += 1
+    end
+    self.begin()
+    return true
+  end
+
+  -- Where `path` is to go. False where that has to be asked first.
+  local fn look(path: string) -> boolean
+    if not Os.exists(path) then
+      self.gone += 1
+      return true
+    end
+    local name = Folder.nameOf(path)
+    local target = Folder.join(self.folder, name)
+    local copied = self.how == "copy"
+    if self.folder == Places.trash() then
+      Table.insert(self.parcels, Parcel(path, self.inTrash(path), false))
+      return true
+    end
+    if target == path then
+      -- Copied where it is: "name copy", as Duplicate has it.
+      if copied then
+        Table.insert(self.parcels, Parcel(path, self.free(self.folder, FileOps.copyName(name)), true))
+      end
+      return true
+    end
+    if not Os.exists(target) and self.taken[target] != true then
+      self.taken[target] = true
+      Table.insert(self.parcels, Parcel(path, target, copied))
+      return true
+    end
+    if self.always == "" then
+      self.asking = path
+      return false
+    end
+    if self.always == "keep" or self.taken[target] == true then
+      Table.insert(self.parcels, Parcel(path, self.free(self.folder, name), copied))
+      return true
+    end
+    if Way.within(path, target) then
+      self.wrong("“" .. name .. "” cannot be replaced by an item it contains.")
+      return true
+    end
+    self.taken[target] = true
+    local parcel = Parcel(path, target, copied)
+    parcel.replaces = true
+    Table.insert(self.parcels, parcel)
+    return true
+  end
+
+  -- The answer to `asking`: "replace", "keep" (both) or "stop", and
+  -- whether it is that for all the rest.
+  fn answer(choice: string, all: boolean = false) -> nil
+    if self.asking == "" then
+      return
+    end
+    self.asking = ""
+    if choice == "stop" then
+      self.parcels = {}
+      self.finished = true
+      return
+    end
+    self.always = choice
+    self.look(self.paths[self.at]!)
+    self.at += 1
+    if not all then
+      self.always = ""
+    end
+  end
+
+  local fn wrong(said: string) -> nil
+    if self.problem == "" then
+      self.problem = said
+    end
+  end
+
+  -- What can be is put in its place at once; the rest handed to the
+  -- system, in its turn.
+  local fn begin() -> nil
+    if self.gone > 0 then
+      if self.gone == #self.paths then
+        self.wrong("The items no longer exist.")
+      else
+        self.wrong("Some of the items no longer exist.")
+      end
+    end
+    for parcel in self.parcels do
+      if #self.waiting > 0 or not self.quick(parcel) then
+        Table.insert(self.waiting, parcel)
+      end
+    end
+    if #self.waiting == 0 then
+      self.finished = true
+      return
+    end
+    local arguments: table<string> = {"-c", Transfer.script, "sh"}
+    for parcel in self.waiting do
+      local work = "move"
+      if parcel.copied then
+        work = "copy"
+      end
+      if parcel.replaces then
+        parcel.aside = self.inTrash(parcel.target)
+      end
+      for word in {work, parcel.path, parcel.target, parcel.aside} do
+        Table.insert(arguments, word)
+      end
+    end
+    self.current = self.waiting[1]!.path
+    self.job = Os.spawn("sh", arguments)
+    if self.job == nil then
+      self.wrong("The operation could not be completed.")
+      self.finished = true
+    end
+  end
+
+  -- Moved within its disk: only renamed. False where it is not that, or
+  -- could not be.
+  local fn quick(parcel: Parcel) -> boolean
+    if parcel.copied then
+      return false
+    end
+    if self.undoing then
+      if not Os.exists(parcel.path) then
+        return true
+      end
+      if Os.exists(parcel.target) then
+        self.wrong("“" .. Folder.nameOf(parcel.target) .. "” is already there.")
+        return true
+      end
+    end
+    local aside = ""
+    if parcel.replaces then
+      aside = self.inTrash(parcel.target)
+      if not Os.rename(parcel.target, aside) then
+        return false
+      end
+    end
+    if Os.rename(parcel.path, parcel.target) then
+      if aside != "" then
+        Table.insert(self.done, {aside, parcel.target})
+      end
+      Table.insert(self.done, {parcel.target, parcel.path})
+      return true
+    end
+    if aside != "" then
+      Os.rename(aside, parcel.target)
+    end
+    return false
+  end
+
+  -- For each four words WORK, FROM, TO and ASIDE (where what is replaced
+  -- goes, or ""): "ok", or "no" and why. What is copied has a hidden name
+  -- until all of it is there; what it was moved from is removed only
+  -- after that. Before the first, "all" and how much there is to copy, and
+  -- the room there is, in kilobytes.
+  static local script: string = "
+LC_ALL=C; export LC_ALL
+trap '' PIPE
+now=; child=
+trap 'kill $child 2>/dev/null; wait $child 2>/dev/null; [ -n \"$now\" ] && rm -rf -- \"$now\"; rm -f \"$err\"; exit 143' TERM
+disk() { stat -c %d -- \"$1\" 2>/dev/null; }
+fail() { echo \"no $(tr '\\n' ' ' < \"$err\")\"; }
+err=$(mktemp) || exit 1
+(
+  sum=0
+  while [ $# -ge 4 ]; do
+    if [ \"$1\" = copy ] || [ \"$(disk \"$2\")\" != \"$(disk \"\${3%/*}/\")\" ]; then
+      k=$(du -sk -- \"$2\" 2>/dev/null | tail -n 1 | cut -f 1); sum=$((sum + \${k:-0})); to=\${3%/*}/
+    fi
+    shift 4
+  done
+  [ -n \"$to\" ] && echo \"all $sum $(df -Pk -- \"$to\" | tail -n 1 | awk '{print $4}')\"
+) &
+while [ $# -ge 4 ]; do
+  work=$1; src=$2; dst=$3; aside=$4; shift 4
+  echo \"on\"
+  if [ -e \"$dst\" ] && [ -z \"$aside\" ]; then echo 'no File exists'; continue; fi
+  if [ \"$work\" = move ] && [ ! -w \"\${src%/*}/\" ]; then echo 'no Permission denied'; continue; fi
+  if [ \"$work\" = move ] && [ \"$(disk \"$src\")\" = \"$(disk \"\${dst%/*}/\")\" ]; then
+    if [ -n \"$aside\" ]; then mv -- \"$dst\" \"$aside\" 2>\"$err\" || { fail; continue; }; fi
+    if mv -- \"$src\" \"$dst\" 2>\"$err\"; then echo ok; else fail; [ -n \"$aside\" ] && mv -- \"$aside\" \"$dst\"; fi
+    continue
+  fi
+  now=\"\${dst%/*}/.copying \${dst##*/}\"
+  rm -rf -- \"$now\"
+  cp -a -- \"$src\" \"$now\" 2>\"$err\" & child=$!
+  if ! wait $child; then child=; fail; rm -rf -- \"$now\"; now=; continue; fi
+  child=
+  if [ -n \"$aside\" ]; then mv -- \"$dst\" \"$aside\" 2>\"$err\" || { fail; rm -rf -- \"$now\"; now=; continue; }; fi
+  if ! mv -- \"$now\" \"$dst\" 2>\"$err\"; then fail; rm -rf -- \"$now\"; now=; [ -n \"$aside\" ] && mv -- \"$aside\" \"$dst\"; continue; fi
+  now=
+  if [ \"$work\" = move ]; then rm -rf -- \"$src\" 2>/dev/null; fi
+  echo ok
+done
+rm -f \"$err\"
+wait
+"
+
+  -- Where the one on its way is until it is whole.
+  static local fn hidden(target: string) -> string
+    return Folder.join(Folder.parent(target), ".copying " .. Folder.nameOf(target))
+  end
+
+  -- What the system has said since. Whether anything changed.
+  local fn watch() -> boolean
+    local job = self.job!
+    self.said ..= Bytes.toString(job.read()) ?? ""
+    local changed = false
+    local lines = String.split(self.said, "\n")
+    self.said = lines[#lines]!
+    for i = 1, #lines - 1 do
+      changed = self.heard(lines[i]!) or changed
+    end
+    if self.stopped then
+      return true
+    end
+    if job.poll() != nil and job.atEof() then
+      -- Ended before all of them were answered for: killed.
+      if #self.waiting > 0 then
+        self.wrong("The operation could not be completed.")
+      end
+      self.close()
+      return true
+    end
+    return self.measure() or changed
+  end
+
+  local fn heard(line: string) -> boolean
+    local words = String.split(line, " ")
+    if words[1] == "all" then
+      self.total = ((words[2] ?? "0") as integer?) ?? 0
+      local room = ((words[3] ?? "") as integer?) ?? -1
+      -- No room for it: not begun, or stopped where it was.
+      if room >= 0 and self.total > room + self.before + self.reached then
+        self.wrong("There is not enough space available on “" .. Transfer.diskOf(self.folder) .. "”.")
+        self.stop()
+      end
+      return true
+    end
+    if words[1] == "on" then
+      self.current = (self.waiting[1])!.path
+      self.reached = 0
+      return true
+    end
+    if words[1] != "ok" and words[1] != "no" then
+      return false
+    end
+    local parcel = Table.remove(self.waiting, 1)
+    if parcel == nil then
+      return false
+    end
+    if words[1] == "no" then
+      self.wrong(self.why(parcel!, String.sub(line, 4)))
+      return true
+    end
+    self.before += self.reached
+    if parcel!.aside != "" then
+      Table.insert(self.done, {parcel!.aside, parcel!.target})
+    end
+    if parcel!.copied then
+      Table.insert(self.done, {parcel!.target, ""})
+    else
+      Table.insert(self.done, {parcel!.target, parcel!.path})
+    end
+    return true
+  end
+
+  -- What the system said of `parcel`, as a person is told it.
+  local fn why(parcel: Parcel, said: string) -> string
+    local name = "“" .. Folder.nameOf(parcel.path) .. "”"
+    local work = "moved"
+    if parcel.copied then
+      work = "copied"
+    end
+    if String.contains(said, "No space left") then
+      return "There is not enough space available on “" .. Transfer.diskOf(parcel.target) .. "”."
+    end
+    if String.contains(said, "Permission denied") or String.contains(said, "not permitted") then
+      return name .. " could not be " .. work .. ". You do not have permission."
+    end
+    if String.contains(said, "Read-only") then
+      return name .. " could not be " .. work .. ". “" .. Transfer.diskOf(parcel.target) .. "” can only be read."
+    end
+    if String.contains(said, "File exists") then
+      return "“" .. Folder.nameOf(parcel.target) .. "” is already there."
+    end
+    return name .. " could not be " .. work .. "."
+  end
+
+  -- The name of the disk `path` is on.
+  static fn diskOf(path: string) -> string
+    local best = Places.system
+    local far = 0
+    for place in Way.disks() do
+      if Way.within(path, place.path) and String.len(place.path) > far then
+        best = place.title
+        far = String.len(place.path)
+      end
+    end
+    return best
+  end
+
+  -- How far along it is: looked at now and then, by what has arrived.
+  local fn measure() -> boolean
+    if #self.waiting == 0 or self.total <= 0 then
+      return false
+    end
+    if self.sizing != nil then
+      if self.sizing!.poll() == nil or not self.sizing!.atEof() then
+        return false
+      end
+      local out = Bytes.toString(self.sizing!.read()) ?? ""
+      self.sizing = nil
+      local size = (String.split(out, "\t")[1] ?? "") as integer?
+      if size != nil then
+        self.reached = Math.max(size!, self.reached)
+      end
+      local share = Math.clamp(((self.before + self.reached) as float) / (self.total as float), 0.0, 1.0)
+      if share == self.share then
+        return false
+      end
+      self.share = share
+      return true
+    end
+    if Os.clock() - self.sizedAt < 0.5 then
+      return false
+    end
+    self.sizedAt = Os.clock()
+    self.sizing = Os.spawn("du", {"-sk", "--", Transfer.hidden(self.waiting[1]!.target)})
+    return false
+  end
+
+  -- Stop, and take away what was not all there yet. What was done stays,
+  -- and can be taken back.
+  fn stop() -> nil
+    if self.job != nil and not self.stopped then
+      self.stopped = true
+      Shell.run("kill " .. tostring(self.job!.pid()))
+    end
+    self.close()
+  end
+
+  local fn close() -> nil
+    self.asking = ""
+    self.job = nil
+    self.sizing = nil
+    self.waiting = {}
+    self.finished = true
+  end
+end

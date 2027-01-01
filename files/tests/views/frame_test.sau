@@ -1,0 +1,236 @@
+-- A frame drawn round files with the pointer: what it picks, what it
+-- leaves, and what it is not (a click, a drag of a file, a finger).
+
+from shine import Headless
+from uikit import *
+from "wmapi" import FakeWm
+from model import Browser
+from views import FilesWindow, FolderScroll, Look, PickFrame, Picks
+from support.Home import home, file
+
+class On
+  static t: Tester? = nil
+  static browser: Browser? = nil
+  static wm: FakeWm? = nil
+  static home: string = ""
+end
+
+fn opened(layout: string, more: integer = 0, device: Device? = nil) -> Tester
+  On.home = home()
+  Look.fit()
+  if device != nil and device!.touch then
+    Look.useTablet()
+  end
+  for i = 1, more do
+    file(here("z " .. tostring(100 + i) .. ".txt"))
+  end
+  On.browser = Browser(On.home .. "/Documents")
+  On.browser!.layout = layout
+  On.t = Tester(FilesWindow(On.browser!), width: 900, height: 500, device: device)
+  On.t!.settle()
+  return On.t!
+end
+
+fn here(name: string) -> string
+  return On.home .. "/Documents/" .. name
+end
+
+-- Pressed at (`x`, `y`) and carried on by (`dx`, `dy`), still held.
+fn drawn(x: float, y: float, dx: float, dy: float) -> nil
+  Headless.moveMouse(x, y)
+  Headless.pressMouse(1)
+  On.t!.pump()
+  for i = 1, 8 do
+    Headless.moveMouse(x + dx * (i as float) / 8.0, y + dy * (i as float) / 8.0)
+    On.t!.pump()
+  end
+end
+
+fn letGo() -> nil
+  Headless.releaseMouse(1)
+  On.t!.settle()
+end
+
+fn names() -> string
+  local out: table<string> = {}
+  for path in On.browser!.pickedPaths() do
+    Table.insert(out, String.sub(path, String.len(here("")) + 1))
+  end
+  return String.join(", ", out)
+end
+
+describe "A frame drawn round files" do
+  before do
+    On.wm = FakeWm.install()
+  end
+
+  after do
+    Headless.releaseMouse(1)
+    On.t!.close()
+    FakeWm.remove()
+    Look.tablet = false
+  end
+
+  test "over the icons picks what it touches, as it is drawn" do
+    local t = opened("icons")
+    local x, y = t.middle("Old", AccessRole.ListItem)
+    -- From under the third up over the second and the third.
+    drawn(x + 40.0, y + 120.0, -130.0, -130.0)
+    expect(PickFrame.on()).toBe(true)
+    expect(names()).toBe("notes.txt, Old")
+    -- Drawn in again, the second is left.
+    Headless.moveMouse(x - 30.0, y)
+    t.pump(2)
+    expect(names()).toBe("Old")
+    letGo()
+    expect(PickFrame.on()).toBe(false)
+    expect(names()).toBe("Old")
+    expect(#On.wm!.dragged).toBe(0)
+  end
+
+  test "begins beside an icon's name, and on the icon the file is dragged" do
+    local t = opened("icons")
+    local x, y = t.middle("Old", AccessRole.ListItem)
+    -- The corner of its cell, where neither picture nor name is.
+    drawn(x - Look.tileWidth / 2.0 + 4.0, y - 40.0, -90.0, 30.0)
+    expect(PickFrame.on()).toBe(true)
+    expect(names()).toBe("notes.txt")
+    letGo()
+    expect(#On.wm!.dragged).toBe(0)
+    drawn(x, y - 20.0, 60.0, 60.0)
+    expect(PickFrame.on()).toBe(false)
+    expect(On.wm!.dragged).toEqual({here("Old") .. "/"})
+    letGo()
+  end
+
+  test "over the list begins beside a name, and on the name the file is dragged" do
+    local t = opened("list")
+    local x, y = t.middle("notes.txt", AccessRole.ListItem)
+    drawn(x, y, 30.0, Look.rowHeight)
+    expect(PickFrame.on()).toBe(true)
+    expect(names()).toBe("notes.txt, Old")
+    letGo()
+    expect(names()).toBe("notes.txt, Old")
+    expect(#On.wm!.dragged).toBe(0)
+    -- Those picked are dragged together, by any part of the row.
+    drawn(x, y, 60.0, 60.0)
+    expect(#On.wm!.dragged).toBe(2)
+    letGo()
+    t.tap("photo.png", AccessRole.ListItem)
+    local _, at = t.middle("Report.pdf", AccessRole.ListItem)
+    drawn(Look.sidebarWidth + 60.0, at, 60.0, 60.0)
+    expect(On.wm!.dragged).toEqual({here("Report.pdf")})
+  end
+
+  test "a click beside a name picks the row, and twice opens it" do
+    local t = opened("list")
+    t.tap("Letters", AccessRole.ListItem)
+    expect(names()).toBe("Letters")
+    t.doubleTap("Letters", AccessRole.ListItem)
+    expect(On.browser!.folder).toBe(here("Letters"))
+  end
+
+  test "with Shift or Command adds to what is picked, and takes away what was" do
+    for key in {"shift", "ctrl"} do
+      local t = opened("icons")
+      t.tap("Letters", AccessRole.ListItem)
+      Picks.holds = key
+      local x, y = t.middle("Old", AccessRole.ListItem)
+      drawn(x, y + 120.0, 10.0, -100.0)
+      letGo()
+      Picks.holds = ""
+      expect(names()).toBe("Letters, Old")
+      -- Round one of them again: that one goes, the other stays.
+      Picks.holds = key
+      drawn(x, y + 120.0, 10.0, -100.0)
+      letGo()
+      Picks.holds = ""
+      expect(names()).toBe("Letters")
+      t.close()
+    end
+    opened("icons")
+  end
+
+  test "Escape gives it up, and what was picked is again" do
+    local t = opened("icons")
+    t.tap("Letters", AccessRole.ListItem)
+    local x, y = t.middle("Old", AccessRole.ListItem)
+    drawn(x, y + 120.0, 10.0, -100.0)
+    expect(names()).toBe("Old")
+    t.press("escape")
+    expect(PickFrame.on()).toBe(false)
+    expect(names()).toBe("Letters")
+    Headless.moveMouse(x + 60.0, y)
+    t.pump(2)
+    letGo()
+    expect(names()).toBe("Letters")
+  end
+
+  test "a click on empty ground picks nothing" do
+    local t = opened("icons")
+    t.tap("Letters", AccessRole.ListItem)
+    local x, y = t.middle("Letters", AccessRole.ListItem)
+    t.tapAt(x, y + 200.0)
+    expect(names()).toBe("")
+  end
+
+  test "held at the foot the folder scrolls, and all it passed are picked" do
+    for layout in {"list", "icons"} do
+      local t = opened(layout, more: 120)
+      local scroll = FolderScroll.current()!
+      expect(scroll.maxOffset > 300.0).toBe(true)
+      local x, y = t.middle("Letters", AccessRole.ListItem)
+      local left = x + 30.0
+      if layout == "icons" then
+        left = x + Look.tileWidth / 2.0 - 2.0
+      end
+      drawn(left, y, 200.0, 485.0 - y)
+      t.wait(1.2)
+      expect(scroll.offset > 200.0).toBe(true)
+      local first = On.browser!.pickedCount()
+      expect(first > 15).toBe(true)
+      expect(On.browser!.isPicked(here("Letters"))).toBe(layout == "list")
+      local stays = scroll.offset
+      letGo()
+      -- It stays where it was let go.
+      expect(Math.abs(scroll.offset - stays) < 40.0).toBe(true)
+      expect(On.browser!.pickedCount() >= first).toBe(true)
+      t.close()
+    end
+    opened("list")
+  end
+
+  test "a finger draws none: it scrolls" do
+    local t = opened("icons", more: 60, device: Device.tabletUpright())
+    t.useFinger()
+    local x, y = t.middle("Old", AccessRole.ListItem)
+    t.dragAt(x + 56.0, y + 60.0, -60.0, -200.0)
+    expect(On.browser!.pickedCount()).toBe(0)
+    expect(FolderScroll.current()!.offset > 50.0).toBe(true)
+  end
+end
+
+describe "A new window" do
+  before do
+    On.wm = FakeWm.install()
+  end
+
+  after do
+    On.t!.close()
+    FakeWm.remove()
+  end
+
+  test "is asked for with Command+N, and from the File menu" do
+    local t = opened("icons")
+    t.press("ctrl+n")
+    expect(#On.wm!.launched).toBe(1)
+    expect(On.wm!.launched[1].name).toBe("files")
+    On.wm!.choose("File", "New Window")
+    t.settle()
+    expect(#On.wm!.launched).toBe(2)
+    -- And a new folder is still Shift+Command+N.
+    t.press("ctrl+shift+n")
+    expect(#On.wm!.launched).toBe(2)
+    expect(On.browser!.renaming != "").toBe(true)
+  end
+end

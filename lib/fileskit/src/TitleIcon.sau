@@ -1,0 +1,105 @@
+-- The small picture of a document's file beside its name in a window's
+-- title, as on a Mac: dragged, it is the file, to be moved or copied into
+-- a folder, opened in an app in the Dock, or given to another window. Only
+-- for a document that has a file (`has`), and on a computer: iPadOS has
+-- none in an app's bar.
+
+from uikit import *
+from "wmapi" import DeviceForm, WmApp
+from FileIcon import FileIcon
+from Folder import Folder
+
+export class TitleIcon extends View
+  path: string
+
+  -- Its room on each side of the picture is the press's too.
+  static const size: float = 16.0
+  static const room: float = 3.0
+  -- How far the pointer goes before the file is dragged.
+  static const far: float = 4.0
+
+  static local x: float = 0.0
+  static local y: float = 0.0
+  static local started: boolean = false
+
+  fn init(path: string, key: string? = nil)
+    self.super(key)
+    self.path = path
+  end
+
+  static fn has(path: string) -> boolean
+    return path != "" and not DeviceForm.tablet() and Os.exists(path)
+  end
+
+  static fn wide() -> float
+    return (Math.ceil(TitleIcon.size * Touch.chosenText) as float) + TitleIcon.room * 2.0
+  end
+
+  fn body(context: BuildContext) -> View
+    local path = self.path
+    local wide = TitleIcon.wide()
+    return GestureArea(
+      child: FileIcon("document").padding(TitleIcon.room).frame(width: wide, height: wide),
+      onTapAt: fn(x: float, y: float)
+        TitleIcon.x = x
+        TitleIcon.y = y
+        TitleIcon.started = false
+      end,
+      onDragTo: fn(x: float, y: float)
+        local dx = x - TitleIcon.x
+        local dy = y - TitleIcon.y
+        if TitleIcon.started or dx * dx + dy * dy < TitleIcon.far * TitleIcon.far then
+          return
+        end
+        TitleIcon.started = true
+        WmApp.drag({path}, Folder.nameOf(path))
+      end
+    ).accessibility(role: AccessRole.Image, label: "File of “" .. Folder.nameOf(path) .. "”")
+  end
+end
+
+-- A document's `name` (a `Text` of one line) with its file's picture before
+-- it, as wide as the two are; the name alone where there is no file to
+-- drag.
+export class TitleName extends View
+  path: string
+  name: View
+  local icon: boolean
+
+  fn init(path: string, name: View, key: string? = nil)
+    self.super(key)
+    self.path = path
+    self.name = claimed(name) ?? name
+    self.icon = TitleIcon.has(path)
+  end
+
+  fn childViews() -> table<View>
+    if self.icon then
+      return {self.name, TitleIcon(self.path, key: "icon")}
+    end
+    return {self.name}
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local room = 0.0
+    local high = 0.0
+    if el.childCount() > 1 then
+      room = TitleIcon.wide()
+      high = room
+      el.childAt(2)!.layout(Constraints.tight(Size(room, room)))
+    end
+    local name = el.childAt(1)!.layout(Constraints(0.0, Math.max(constraints.maxWidth - room, 0.0), 0.0, constraints.maxHeight))
+    high = Math.max(high, name.height)
+    local first = 0.0
+    local second = room
+    if Locale.rightToLeft() then
+      first = name.width
+      second = 0.0
+    end
+    el.childAt(1)!.offset = Offset(second, (high - name.height) / 2.0)
+    if room > 0.0 then
+      el.childAt(2)!.offset = Offset(first, (high - room) / 2.0)
+    end
+    return constraints.constrain(Size(room + name.width, high))
+  end
+end

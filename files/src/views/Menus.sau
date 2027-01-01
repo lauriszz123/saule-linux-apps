@@ -3,8 +3,10 @@
 
 from uikit import *
 from "fileskit" import Entry, SortBy
-from model import Browser
+from model import Apps, Browser, Openers
+from Info import Info
 from Look import Look
+from Looking import Looking
 
 export class Menus
   -- What can be done with `entry`, or with everything picked where
@@ -36,9 +38,33 @@ export class Menus
           browser.edit(entry)
         end)))
       end
+      if not entry.folder then
+        -- And in the Linux apps for it but the one Open is.
+        local first = Openers.first(entry.name)
+        for app in Openers.of(entry.name) do
+          if entry.previewed() or first == nil or first!.id != app.id then
+            Table.insert(items, MenuItem("Open in " .. app.name, done(fn()
+              if not Apps.open(app.id, entry.path) then
+                browser.notice = "“" .. app.name .. "” could not be opened."
+              end
+            end)))
+          end
+        end
+      end
       Table.insert(items, MenuItem("Rename", done(fn()
         browser.startRenaming()
       end)))
+    end
+    if count <= 1 then
+      Table.insert(items, MenuItem("Get Info", done(fn()
+        Info.show(browser, entry.path)
+      end)))
+      if not browser.inTrash() and not browser.selecting then
+        Table.insert(items, MenuItem("Quick Look", done(fn()
+          browser.choose(entry.path)
+          Looking.start(browser)
+        end)))
+      end
     end
     Table.insert(items, MenuItem("Duplicate" .. many, done(fn()
       browser.duplicate()

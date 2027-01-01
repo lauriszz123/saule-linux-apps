@@ -1,8 +1,9 @@
 -- The field a name is typed in, where the name was: Enter keeps it,
--- Escape (see `FilesWindow`) leaves the name as it was.
+-- Escape (see `FilesWindow`) leaves the name as it was. The name comes
+-- selected without its ending, which stays as another is typed.
 
 from uikit import *
-from "fileskit" import Folder
+from "fileskit" import FileOps, Folder
 from model import Browser
 from Look import Look
 from "wmapi" import SystemLook
@@ -29,6 +30,11 @@ export class NameField extends View
     if browser.fresh then
       behind = Folder.nameOf(browser.renaming)
     end
+    local chosen = browser.typed
+    local entry = browser.entry(browser.renaming)
+    if entry != nil and not entry!.folder then
+      chosen = FileOps.stem(chosen)
+    end
     return TextField(
       value: browser.typed,
       placeholder: behind,
@@ -40,6 +46,7 @@ export class NameField extends View
       padding: EdgeInsets.symmetric(horizontal: 4.0, vertical: 1.0),
       radius: SystemLook.corner(4.0),
       autofocus: true,
+      selectTo: String.len(chosen),
       node: NameField.node,
       onChanged: fn(text: string)
         browser.typed = text

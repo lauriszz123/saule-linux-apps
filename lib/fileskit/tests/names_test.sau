@@ -1,0 +1,19 @@
+from FileOps import FileOps
+
+describe "A name without its ending" do
+  test "is what is typed anew" do
+    expect(FileOps.stem("Holiday film.mp4")).toBe("Holiday film")
+    expect(FileOps.stem("archive.tar.gz")).toBe("archive")
+    expect(FileOps.stem("Report 1.2.pdf")).toBe("Report 1.2")
+    expect(FileOps.stem(".bashrc.old")).toBe(".bashrc")
+  end
+
+  test "is all of it where it has none" do
+    expect(FileOps.stem(".hidden")).toBe(".hidden")
+    expect(FileOps.stem("notes")).toBe("notes")
+    expect(FileOps.stem("Dr. Who")).toBe("Dr. Who")
+    expect(FileOps.stem("end.")).toBe("end.")
+    expect(FileOps.stem(".tar.gz")).toBe(".tar")
+    expect(FileOps.stem("")).toBe("")
+  end
+end

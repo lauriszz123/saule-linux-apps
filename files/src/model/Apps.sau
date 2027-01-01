@@ -4,7 +4,8 @@
 -- to ask, and nothing opens.
 
 from "fileskit" import Entry
-from "wmapi" import WmApp
+from "wmapi" import Clipping, DeviceForm, WmApp
+from Openers import Openers
 
 export class Apps
   -- Start the app called `name` with `argument`. False when it could
@@ -13,14 +14,41 @@ export class Apps
     return WmApp.launch(name, {argument})
   end
 
+  -- Files were moved or renamed, `done` each where it is now and where it
+  -- was ("" for a copy): the app that has one open follows it there.
+  static fn moved(done: table<table<string>>) -> nil
+    local moves: table<string> = {}
+    for pair in done do
+      if pair[2]! != "" then
+        Table.insert(moves, pair[2]!)
+        Table.insert(moves, pair[1]!)
+      end
+    end
+    WmApp.filesMoved(moves)
+  end
+
+  -- Another window of Files, on the home folder, as the Dock's New Window
+  -- opens. Not on a tablet, where an app runs once.
+  static fn newWindow() -> boolean
+    return not DeviceForm.tablet() and WmApp.launch("files")
+  end
+
   -- Open a file that is not a folder or an archive: an app's package (a
-  -- `.deb` or an AppImage) in the App Store, to be installed; what
-  -- Preview shows in Preview; text in the editor. What went wrong, or "".
+  -- `.deb` or an AppImage) in the App Store, to be installed; a link
+  -- dragged out of a page in Web; what
+  -- Preview shows in Preview; what a Linux app is there for in that app;
+  -- text in the editor. What went wrong, or "".
   static fn opening(entry: Entry) -> string
     local lower = String.lower(entry.name)
     if String.ends(lower, ".deb") or String.ends(lower, ".appimage") then
       if not Apps.open("app-store", entry.path) then
         return "App Store could not be opened."
+      end
+      return ""
+    end
+    if Clipping.isLink(entry.name) then
+      if not Apps.open("web", entry.path) then
+        return "Web could not be opened."
       end
       return ""
     end
@@ -30,12 +58,23 @@ export class Apps
       end
       return ""
     end
+    local app = Openers.first(entry.name)
+    if app != nil then
+      if not Apps.open(app!.id, entry.path) then
+        return "“" .. app!.name .. "” could not be opened."
+      end
+      return ""
+    end
     return Apps.editing(entry)
   end
 
   -- Open `entry` in the editor: what is done with text, and what can be
   -- asked for a Markdown file, which opens in Preview otherwise.
   static fn editing(entry: Entry) -> string
+    local lower = String.lower(entry.name)
+    if String.ends(lower, ".exe") or String.ends(lower, ".msi") then
+      return "“" .. entry.name .. "” is a Windows program. To open it, install Wine from the App Store."
+    end
     if not entry.text() then
       return "No app is available to open “" .. entry.name .. "”."
     end

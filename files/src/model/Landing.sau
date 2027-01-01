@@ -1,0 +1,98 @@
+-- What letting go of files over a folder does, as a Mac's Finder has it:
+-- moved on their own disk and copied to another, copied with Option held
+-- and moved with Command; and where they are not taken at all: where they
+-- are already, in themselves or in what is in them, in a folder that
+-- cannot be written to, and in the Trash's folders.
+
+from "fileskit" import FileOps, Folder, Places, Shell, Way
+
+export class Landing
+  -- Each folder asked about while the files are carried: the disk it is
+  -- on ("-" where there is no such folder), and "w" where it can be
+  -- written to.
+  static local known: table<string, table<string>> = {}
+
+  -- Forget what was found: carried anew, it may be otherwise.
+  static fn begin() -> nil
+    Landing.known = {}
+  end
+
+  static local fn ask(folders: table<string>) -> nil
+    local wanted: table<string> = {}
+    local words = ""
+    for folder in folders do
+      if Landing.known[folder] == nil then
+        Landing.known[folder] = {"-", "-"}
+        Table.insert(wanted, folder)
+        words = words .. " " .. Shell.quote(folder)
+      end
+    end
+    if #wanted == 0 then
+      return
+    end
+    local code, said, wrong = Os.capture("for f in" .. words .. "; do w=-; [ -d \"$f\" ] && [ -w \"$f\" ] && w=w; echo \"$(stat -L -c %d -- \"$f\" 2>/dev/null || echo -) $w\"; done")
+    local lines = String.split(said, "\n")
+    for i = 1, #wanted do
+      local parts = String.split(lines[i] ?? "- -", " ")
+      Landing.known[wanted[i]!] = {parts[1] ?? "-", parts[2] ?? "-"}
+    end
+  end
+
+  -- `path` as Files has it: a folder is carried with a "/" after it.
+  static fn plain(path: string) -> string
+    if String.len(path) > 1 and String.ends(path, "/") then
+      return String.sub(path, 1, String.len(path) - 1)
+    end
+    return path
+  end
+
+  -- What `paths`, let go over `folder` with the keys held asking for
+  -- `wish` ("copy", "move" or ""), would be: "copy", "move" or "".
+  static fn how(paths: table<string>, folder: string, wish: string) -> string
+    if #paths == 0 or not String.starts(folder, "/") then
+      return ""
+    end
+    local trash = Places.trash()
+    local parents: table<string> = {folder}
+    local there = true
+    for path in paths do
+      if Way.within(folder, path) then
+        return ""
+      end
+      local parent = Folder.parent(path)
+      there = there and parent == folder
+      Table.insert(parents, parent)
+    end
+    -- Thrown away, whatever is held. The Trash is made as it is needed.
+    if folder == trash then
+      if there then
+        return ""
+      end
+      return "move"
+    end
+    if FileOps.trashed(folder) then
+      return ""
+    end
+    Landing.ask(parents)
+    local to = Landing.known[folder]!
+    if to[2] != "w" then
+      return ""
+    end
+    if wish == "copy" then
+      return "copy"
+    end
+    if there then
+      return ""
+    end
+    if wish == "move" then
+      return "move"
+    end
+    for parent in parents do
+      local at = Landing.known[parent]!
+      if at[1] != to[1] or at[2] != "w" then
+        return "copy"
+      end
+    end
+    return "move"
+  end
+end

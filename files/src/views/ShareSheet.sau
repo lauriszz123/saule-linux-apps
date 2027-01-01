@@ -4,7 +4,7 @@
 
 from uikit import *
 from "fileskit" import Entry
-from model import Apps, Browser
+from model import Apps, Browser, Openers
 from FolderPicker import FolderPicker
 from "wmapi" import SystemLook
 
@@ -29,7 +29,7 @@ export class ShareSheet extends View
       if entry.folder or not entry.previewed() then
         previewed = false
       end
-      if entry.folder or not entry.text() then
+      if entry.folder or not entry.text() or Openers.first(entry.name) != nil then
         texts = false
       end
       if not (String.ends(lower, ".deb") or String.ends(lower, ".appimage")) then
@@ -45,6 +45,22 @@ export class ShareSheet extends View
     end
     if packages then
       Table.insert(found, {"App Store", "app-store"})
+    end
+    -- The Linux apps that open every one of them.
+    if #entries > 0 then
+      for app in Openers.of(entries[1].name) do
+        local all = true
+        for entry in entries do
+          local opens = false
+          for other in Openers.of(entry.name) do
+            opens = opens or other.id == app.id
+          end
+          all = all and opens and not entry.folder
+        end
+        if all then
+          Table.insert(found, {app.name, app.id})
+        end
+      end
     end
     return found
   end

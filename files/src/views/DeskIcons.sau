@@ -1,0 +1,318 @@
+-- Everything on the desktop, each where it lies (`DeskBrowser.spots`),
+-- and the pointer over it: a press picks, two open, a press that moves
+-- drags what is picked (`Carry`), one on the empty desktop draws a frame
+-- that picks what it touches. A right click opens the menu, which the
+-- window manager draws, over the windows this is under.
+--
+-- All round it the window is clear, and the wallpaper is seen; what is
+-- drawn on is said to the window manager (`Window.setGlass`), which
+-- draws that part over the wallpaper and no more.
+
+import shine
+from uikit import *
+from "fileskit" import Entry
+from model import DeskBrowser, DeskPlaces
+from Carry import Carry
+from DeskMenus import DeskMenus
+from DeskTile import DeskTile
+from PickFrame import PickFrame
+from Picks import Picks
+from "wmapi" import SystemLook
+
+export class DeskIcons extends View
+  browser: DeskBrowser
+  refresh: Action
+  tiles: table<View>
+  paths: table<string>
+  -- Something is drawn over the whole of it (a question).
+  covered: boolean
+
+  -- How dark the shadow under the names is.
+  static shade: float = 0.75
+
+  -- Where the last press was, for a drag that ends here to move by, and
+  -- what of it the files hold.
+  static pressX: float = 0.0
+  static pressY: float = 0.0
+
+  static local drawing: Element? = nil
+  static local told: string = "-"
+
+  fn init(browser: DeskBrowser, refresh: Action, covered: boolean, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.refresh = refresh
+    self.covered = covered
+    self.paths = {}
+    local made: table<View> = {}
+    for entry in browser.entries do
+      Table.insert(self.paths, entry.path)
+      Table.insert(made, Memo(DeskTile.stamp(browser, entry), DeskTile(browser, entry, refresh), key: entry.path))
+    end
+    self.tiles = claimedAll(made)
+  end
+
+  fn childViews() -> table<View>
+    return self.tiles
+  end
+
+  -- From the right in every language, as the places are kept.
+  fn mirrors() -> boolean
+    return false
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    local size = constraints.biggest()
+    self.browser.sized(size.width, size.height)
+    local spots = self.browser.spots()
+    local cell = Constraints.tight(Size(DeskPlaces.cellWidth, DeskPlaces.cellHeight))
+    for i = 1, #self.paths do
+      local child = el.childAt(i)
+      local at: Offset? = spots[self.paths[i]!]
+      if child != nil then
+        child!.layout(cell)
+        child!.offset = at ?? Offset(0.0, 0.0)
+      end
+    end
+    self.tell(el, size)
+    return size
+  end
+
+  -- The part of the window that is drawn on, where that changed.
+  local fn tell(el: Element, size: Size) -> nil
+    local left = size.width
+    local top = size.height
+    local right = 0.0
+    local foot = 0.0
+    if self.covered then
+      left = 0.0
+      top = 0.0
+      right = size.width
+      foot = size.height
+    else
+      local spots = self.browser.spots()
+      for path in self.paths do
+        local at: Offset? = spots[path]
+        if at != nil then
+          left = Math.min(left, at!.dx)
+          top = Math.min(top, at!.dy)
+          right = Math.max(right, at!.dx + DeskPlaces.cellWidth)
+          foot = Math.max(foot, at!.dy + DeskPlaces.cellHeight)
+        end
+      end
+      local band = DeskIcons.band(el)
+      if band != nil then
+        left = Math.min(left, band!.x)
+        top = Math.min(top, band!.y)
+        right = Math.max(right, band!.x + band!.width)
+        foot = Math.max(foot, band!.y + band!.height)
+      end
+    end
+    local s = Display.scale()
+    local rects: table<table<integer>> = {}
+    if right > left and foot > top then
+      local x = Math.floor(Math.max(left - 2.0, 0.0) * s)
+      local y = Math.floor(Math.max(top - 2.0, 0.0) * s)
+      Table.insert(rects, {x, y, Math.ceil((right + 2.0) * s) - x, Math.ceil((foot + 2.0) * s) - y})
+    end
+    local said = ""
+    for r in rects do
+      said = tostring(r[1]!) .. " " .. tostring(r[2]!) .. " " .. tostring(r[3]!) .. " " .. tostring(r[4]!)
+    end
+    if said != DeskIcons.told then
+      DeskIcons.told = said
+      -- With none at all the window would be taken for one without a
+      -- see-through part, and be drawn whole.
+      if #rects == 0 then
+        rects = {{0, 0, 1, 1}}
+      end
+      Window.setGlass(rects)
+    end
+  end
+
+  -- The frame being drawn; nil for none.
+  static local fn band(el: Element) -> Rect?
+    local scratch = el.data.scratch
+    local start = scratch.bandFrom as Offset?
+    local to = scratch.bandTo as Offset?
+    if start == nil or to == nil then
+      return nil
+    end
+    return PickFrame.rect(start!, to!)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    Graphics.clear(0.0, 0.0, 0.0, 0.0)
+    local was = TextStyle.shadow
+    TextStyle.shadow = DeskIcons.shade
+    el.paintChildren(x, y)
+    TextStyle.shadow = was
+    local band = DeskIcons.band(el)
+    if band != nil then
+      PickFrame.draw(band!, x, y, Color(1.0, 1.0, 1.0))
+    end
+  end
+
+  -- What lies at (`x`, `y`), the one drawn last first: its picture and its
+  -- name, not the room beside them.
+  static fn at(browser: DeskBrowser, x: float, y: float) -> Entry?
+    local spots = browser.spots()
+    for i = #browser.entries, 1, -1 do
+      local entry = browser.entries[i]
+      local at: Offset? = spots[entry.path]
+      if at != nil then
+        local dx = x - at!.dx
+        local dy = y - at!.dy
+        local across = Math.abs(dx - DeskPlaces.cellWidth / 2.0)
+        local onIcon = across <= DeskTile.icon / 2.0 + 4.0 and dy >= 2.0 and dy < DeskTile.icon + 12.0
+        local onName = across <= DeskPlaces.cellWidth / 2.0 - 4.0 and dy >= DeskTile.icon + 12.0 and dy < DeskPlaces.cellHeight - 4.0
+        if onIcon or onName then
+          return entry
+        end
+      end
+    end
+    return nil
+  end
+
+  -- Where the icon of `path` is in the window: left, top, width, height.
+  static fn iconPlace(browser: DeskBrowser, path: string) -> table<float>
+    local at: Offset? = browser.spots()[path]
+    if at == nil then
+      return {browser.deskWidth / 2.0, browser.deskHeight / 2.0, 1.0, 1.0}
+    end
+    return {at!.dx + (DeskPlaces.cellWidth - DeskTile.icon) / 2.0, at!.dy + 6.0, DeskTile.icon, DeskTile.icon}
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local browser = self.browser
+    local scratch = el.data.scratch
+    match event.kind
+      case PointerKind.Down then
+        if not inside or self.covered then
+          return false
+        end
+        self.pressed(el, event, x, y)
+        self.refresh()
+        return true
+      case PointerKind.Move then
+        if not el.data.pressed then
+          return false
+        end
+        local on = browser.entry((scratch.on as string?) ?? "")
+        if on != nil then
+          Carry.moved(browser, on!, x, y)
+        elseif scratch.bandFrom != nil then
+          self.stretch(el, x, y)
+        end
+        return true
+      case PointerKind.Up then
+        if not el.data.pressed then
+          return false
+        end
+        el.data.pressed = false
+        local on = browser.entry((scratch.on as string?) ?? "")
+        scratch.on = nil
+        if scratch.bandFrom != nil then
+          self.mark(el)
+          scratch.bandFrom = nil
+          scratch.bandTo = nil
+          self.tell(el, el.size)
+        elseif on != nil then
+          if Carry.opens(on!) then
+            browser.open(on!)
+          else
+            Picks.released(browser, on!, Carry.dragged())
+          end
+        end
+        self.refresh()
+        return true
+      case _ then
+        return false
+    end
+  end
+
+  local fn pressed(el: Element, event: PointerEvent, x: float, y: float) -> nil
+    local browser = self.browser
+    local scratch = el.data.scratch
+    local entry = DeskIcons.at(browser, x, y)
+    if browser.renaming != "" then
+      browser.finishRenaming()
+    end
+    if event.button == 2 then
+      DeskMenus.open(browser, entry, self.refresh, x, y)
+      return
+    end
+    if event.button != 1 then
+      return
+    end
+    el.data.pressed = true
+    scratch.on = nil
+    DeskIcons.pressX = x
+    DeskIcons.pressY = y
+    Carry.pressed(x, y)
+    if entry != nil then
+      scratch.on = entry!.path
+      local now = Os.clock()
+      local again = scratch.last == entry!.path and now - ((scratch.lastAt as float?) ?? -10.0) < Mouse.getDoubleClickTime()
+      scratch.last = entry!.path
+      scratch.lastAt = now
+      if again and not Picks.ctrl() and not Picks.shift() then
+        scratch.last = nil
+        Carry.again(entry!)
+      end
+      Picks.pressed(browser, entry!)
+      return
+    end
+    scratch.last = nil
+    scratch.was = browser.picked
+    scratch.chosen = browser.chosen
+    if not Picks.ctrl() and not Picks.shift() then
+      browser.choose("")
+    end
+    scratch.before = browser.picked
+    scratch.bandFrom = Offset(x, y)
+    DeskIcons.drawing = el
+    scratch.bandTo = nil
+  end
+
+  -- The frame drawn on to (`x`, `y`).
+  local fn stretch(el: Element, x: float, y: float) -> nil
+    local scratch = el.data.scratch
+    self.mark(el)
+    scratch.bandTo = Offset(Math.clamp(x, 0.0, el.size.width), Math.clamp(y, 0.0, el.size.height))
+    local band = DeskIcons.band(el)!
+    local none: table<string, boolean> = {}
+    local before = (scratch.before as table<string, boolean>?) ?? none
+    local was = String.join("\n", self.browser.pickedPaths())
+    self.browser.pickWithin(band.x, band.y, band.x + band.width, band.y + band.height, before)
+    self.tell(el, el.size)
+    self.mark(el)
+    if String.join("\n", self.browser.pickedPaths()) != was then
+      self.refresh()
+    end
+  end
+
+  -- Escape: the frame given up, and what was picked before it is again.
+  static fn cancel(browser: DeskBrowser) -> boolean
+    local el = DeskIcons.drawing
+    if el == nil or el!.data.scratch.bandTo == nil then
+      return false
+    end
+    local scratch = el!.data.scratch
+    local none: table<string, boolean> = {}
+    browser.pickThese((scratch.was as table<string, boolean>?) ?? none, (scratch.chosen as string?) ?? "")
+    scratch.bandFrom = nil
+    scratch.bandTo = nil
+    DeskIcons.drawing = nil
+    el!.markNeedsBuild()
+    el!.markNeedsPaint()
+    return true
+  end
+
+  local fn mark(el: Element) -> nil
+    local band = DeskIcons.band(el)
+    if band != nil then
+      el.markMovedWithin(band!.x - 2.0, band!.y - 2.0, band!.x + band!.width + 2.0, band!.y + band!.height + 2.0, false)
+    end
+  end
+end

@@ -8,6 +8,8 @@ from model import Browser
 from Look import Look
 from TagViews import TagDots
 from Picks import Picks
+from PickFrame import PickFrame
+from TileSizes import TileSizes
 from FileRow import FileRow
 from MovingCells import MovingCells
 from "wmapi" import SystemLook
@@ -51,14 +53,14 @@ export class FileList extends View
       return told[i]!
     end
     local fill = StackAlignment.Fill
-    local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0)
+    local inset = EdgeInsets.symmetric(horizontal: 6.0, vertical: TileSizes.listTop)
     local list = fn(scrolling: ScrollController) -> View
       return LazyList(
         #entries,
         FileRow.tall(),
         row,
         stamp: said,
-        reveal: browser.chosenAt(),
+        reveal: PickFrame.reveals(browser),
         padding: inset,
         controller: scrolling
       )

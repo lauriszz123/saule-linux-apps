@@ -66,6 +66,30 @@ export class PathBar extends View
       ).accessibility(role: AccessRole.Button, label: "Stop"))
     end
 
+    -- Files on their way to where they were let go, in the same way.
+    local putting = browser.underWay()
+    if putting != nil and unpacking == "" then
+      local verb = "Moving"
+      if putting!.how == "copy" then
+        verb = "Copying"
+      end
+      saying = "putting"
+      local share: float? = nil
+      if putting!.share >= 0.0 then
+        share = putting!.share
+      end
+      local named = Text(verb .. " “" .. Folder.nameOf(putting!.current) .. "”").font(Look.smallSize).foregroundStyle(SystemLook.dimText)
+      Table.insert(parts, named.lineLimit(1))
+      Table.insert(parts, ProgressView(value: share, height: 4.0).frame(width: 90.0))
+      Table.insert(parts, Pressable(
+        Icon(Icons.close, size: 12.0, color: SystemLook.dimText).padding(Touch.pick(2.0, 14.0)),
+        onTap: fn()
+          putting!.stop()
+          refresh()
+        end
+      ).accessibility(role: AccessRole.Button, label: "Stop"))
+    end
+
     Table.insert(parts, Spacer())
     local count = Said.items(#browser.entries)
     local counting = count
@@ -81,7 +105,7 @@ export class PathBar extends View
       Table.insert(parts, counted.lineLimit(1))
     end
     -- Centred, as a Mac's status bar has it, unless something is said.
-    if self.notice == "" and unpacking == "" then
+    if self.notice == "" and unpacking == "" and putting == nil then
       -- The room on the disk is known a moment after the folder is shown:
       -- it is put in, the count not fading for it as the window opens.
       saying = counting

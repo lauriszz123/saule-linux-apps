@@ -38,6 +38,11 @@ export class FolderScroll
     return made
   end
 
+  -- The one in use, if a list or icons are shown.
+  static fn current() -> ScrollController?
+    return FolderScroll.now
+  end
+
   -- Whether it is on its way, turned by a wheel or let go of by a finger.
   static fn gliding() -> boolean
     return FolderScroll.now != nil and FolderScroll.now!.offset != FolderScroll.now!.target

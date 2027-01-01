@@ -1,7 +1,7 @@
--- The work behind Copy, Paste, Duplicate, Move to Trash and Undo: the
--- files themselves moved, copied and thrown away, and what was done
--- kept as pairs, each where it is now and where it was ("" for a copy,
--- which Undo throws away).
+-- The work behind Copy, Paste, Duplicate and Move to Trash: the files
+-- themselves moved, copied and thrown away, and what was done kept as
+-- pairs, each where it is now and where it was ("" for a copy), which
+-- Undo takes back (`Transfer.undo`).
 
 import shine
 from "fileskit" import FileOps, Folder
@@ -111,30 +111,5 @@ export class Carry
       what = tostring(#done) .. " items"
     end
     return verb .. " " .. what .. where
-  end
-
-  -- What was done taken back, the last first: each thing moved back
-  -- where it was, each copy thrown away. What went wrong first, or "".
-  static fn undo(done: table<table<string>>) -> string
-    local problem = ""
-    local i = #done
-    while i >= 1 do
-      local pair = done[i]!
-      local now = pair[1]!
-      local was = pair[2]!
-      if Os.exists(now) then
-        local said = ""
-        if was == "" then
-          said = FileOps.trash(now)
-        else
-          said = FileOps.moveTo(now, was)
-        end
-        if problem == "" then
-          problem = said
-        end
-      end
-      i -= 1
-    end
-    return problem
   end
 end

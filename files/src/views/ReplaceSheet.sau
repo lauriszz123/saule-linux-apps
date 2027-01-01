@@ -1,0 +1,76 @@
+-- The question for a name that is taken where files were let go, as a
+-- Mac's Finder asks it: keep both, stop, or replace what is there, once
+-- or for all of them. Return stops: nothing is replaced by a key pressed
+-- too soon.
+
+from uikit import *
+from "fileskit" import Folder
+from model import Transfer
+from Sidebar import Sidebar
+from "wmapi" import SystemLook
+
+export class ReplaceSheet extends View
+  transfer: Transfer
+  -- After an answer, the choice with it for all the rest.
+  answered: Action
+
+  fn init(transfer: Transfer, answered: Action, key: string? = nil)
+    self.super(key ?? transfer.asking)
+    self.transfer = transfer
+    self.answered = answered
+  end
+
+  fn body(context: BuildContext) -> View
+    local transfer = self.transfer
+    local answered = self.answered
+    local all = context.state("all", 0)
+    local answer = fn(choice: string) -> Action
+      return fn()
+        transfer.answer(choice, all.int(0) == 1)
+        answered()
+      end
+    end
+    local verb = "moving"
+    if transfer.how == "copy" then
+      verb = "copying"
+    end
+    local name = Folder.nameOf(transfer.asking)
+    local question = Text("An item named “" .. name .. "” already exists in this location. Do you want to replace it with the one you're " .. verb .. "?")
+    local stop = answer("stop")
+    local column = VStack(alignment: StackAlignment.Fill, sizing: StackSize.Fit, spacing: Space.s2) do
+      question.role(TextRole.Headline).foregroundStyle(SystemLook.text).lineLimit(5)
+      if transfer.after > 0 then
+        HStack(alignment: StackAlignment.Center) do
+          Checkbox(value: all.int(0) == 1, label: "Apply to All", onChanged: fn(on: boolean)
+            if on then
+              all.set(1)
+            else
+              all.set(0)
+            end
+          end)
+          Spacer()
+        end
+      end
+      Spacer().frame(height: Space.s2)
+      -- Three do not fit side by side on a phone: one over another, as in
+      -- an iPhone's alert.
+      if Sidebar.phone() then
+        show(ReplaceSheet.button("Keep Both", answer("keep"), false))
+        show(ReplaceSheet.button("Replace", answer("replace"), false))
+        show(ReplaceSheet.button("Stop", stop, true))
+      else
+        HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
+          show(ReplaceSheet.button("Keep Both", answer("keep"), false))
+          Spacer()
+          show(ReplaceSheet.button("Stop", stop, true))
+          show(ReplaceSheet.button("Replace", answer("replace"), false))
+        end
+      end
+    end
+    return Sheet(column, stop, width: 400.0, holdKeys: true)
+  end
+
+  static local fn button(label: string, action: Action, focused: boolean) -> View
+    return FrameLimits(Button(label: label, onPressed: action, autofocus: focused), minWidth: 84.0)
+  end
+end

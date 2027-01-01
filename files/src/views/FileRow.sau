@@ -11,6 +11,7 @@ from TagViews import TagDots
 from Menus import Menus
 from Picks import Picks
 from Carry import Carry
+from DropPlace import DropPlace
 from NameField import NameField
 from MovingCells import MovingCells
 from FolderScroll import FolderScroll
@@ -150,14 +151,7 @@ export class FileRow extends View
     local kinded = Text(entry.kind()).font(Look.detailSize).foregroundStyle(dim)
     -- Its menu: a computer's right click, a finger held on it.
     local menu = fn(x: float, y: float)
-      local origin = absoluteOf(context.element())
-      local items = Picks.menu(browser, entry, refresh)
-      showMenu(
-        context,
-        origin.dx + x,
-        origin.dy + y,
-        items: items
-      )
+      Carry.menu(context, browser, entry, refresh, x, y)
     end
     local right = Alignment.centerRight()
     local columns = Look.columns(browser.width)
@@ -202,18 +196,26 @@ export class FileRow extends View
       end
     end
     local inset = EdgeInsets.symmetric(horizontal: 10.0)
-    local shown = row.padding(insets: inset).frame(
+    local shown: View = row.padding(insets: inset).frame(
       height: FileRow.tall()
     ).background(fill, SystemLook.corner(5.0))
 
     if self.gone then
       return shown.accessibilityHidden()
     end
+    if entry.folder then
+      shown = DropPlace(entry.path, shown)
+    end
 
     -- On a tablet a tap opens it, as iPadOS Files does, or in Select
     -- picks it; on a computer a click chooses it and a double click
     -- opens it.
     local opened: Action = fn()
+      if Carry.opens(entry) then
+        browser.open(entry)
+        refresh()
+        return
+      end
       if Picks.released(browser, entry, Carry.dragged()) then
         refresh()
       end
@@ -248,9 +250,11 @@ export class FileRow extends View
         if Look.tablet then
           return
         end
-        Carry.pressed()
         Picks.pressed(browser, entry)
         refresh()
+      end,
+      onTapAt: fn(x: float, y: float)
+        Carry.pressed(x, y)
       end,
       onDragTo: fn(x: float, y: float)
         Carry.moved(browser, entry, x, y)
@@ -259,8 +263,7 @@ export class FileRow extends View
         if browser.selecting or Picks.ctrl() or Picks.shift() then
           return
         end
-        browser.open(entry)
-        refresh()
+        Carry.again(entry)
       end,
       onSecondaryTapAt: menu
     )

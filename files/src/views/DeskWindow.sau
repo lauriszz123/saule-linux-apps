@@ -1,0 +1,191 @@
+-- The desktop's window: as large as the screen between the bar and its
+-- foot, under every other, clear but for the icons (`DeskIcons`). The
+-- window manager says when the folder changed (`look`), so nothing here
+-- asks: at rest it does nothing at all.
+--
+-- The keys are Files' (`FilesWindow.key`), but that the arrows go to the
+-- nearest icon that way.
+
+import shine
+from uikit import *
+from "fileskit" import Archive, Folder, Places
+from model import DeskBrowser, Transfer
+from Dropping import Dropping
+from DeskDrop import DeskDrop
+from DeskIcons import DeskIcons
+from DeskMenus import DeskMenus
+from FilesWindow import FilesWindow
+from Info import Info
+from Look import Look
+from Looking import Looking
+from NameField import NameField
+from ReplaceSheet import ReplaceSheet
+from "wmapi" import SystemLook
+
+export class DeskWindow extends View
+  browser: DeskBrowser
+  local drop: DeskDrop
+
+  -- Something outside changed what is shown.
+  static stale: boolean = false
+  -- The window manager told of a question here, which goes over the
+  -- windows while it is asked (`DeskFiles.above`).
+  static local asks: boolean = false
+  static title: string = "Desktop"
+  static asking: string = "\tasks"
+
+  fn init(browser: DeskBrowser, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.drop = DeskDrop.listen(browser)
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  fn tick(el: Element, dt: float) -> nil
+    local browser = self.browser
+    self.drop.window = el
+    if self.drop.takenOff() then
+      Looking.follow(browser)
+      DeskWindow.stale = true
+    end
+    if DeskWindow.stale then
+      DeskWindow.stale = false
+      el.markNeedsBuild()
+    end
+    DeskMenus.give(browser, fn()
+      el.markNeedsBuild()
+    end)
+    if browser.putting() then
+      if browser.step() then
+        el.markNeedsBuild()
+      end
+      Repaint.requestMarkedAt(Timer.getTime() + 0.1)
+    end
+    local unpacking = Archive.unpacking()
+    if browser.unpacked() or (el.data.scratch.unpacking as string?) != unpacking then
+      el.data.scratch.unpacking = unpacking
+      el.markNeedsBuild()
+    end
+    if unpacking != "" then
+      Repaint.requestMarkedAt(Timer.getTime() + 0.2)
+    end
+    if browser.renaming != "" and not NameField.node.hasFocus() then
+      NameField.node.requestFocus()
+    end
+  end
+
+  fn body(context: BuildContext) -> View
+    local browser = self.browser
+    local revision = context.state("revision", 0)
+    local refresh = fn()
+      revision.set(revision.int(0) + 1)
+    end
+    Looking.changed = refresh
+    Looking.place = fn(path: string) -> table<float>
+      return DeskIcons.iconPlace(browser, path)
+    end
+    -- Done is seen here, and Undo is in the menu.
+    browser.toast = ""
+
+    local sheet: View? = nil
+    if browser.clash() != nil then
+      sheet = ReplaceSheet(browser.clash()!, refresh)
+    elseif browser.notice != "" then
+      local close = fn()
+        browser.notice = ""
+        refresh()
+      end
+      sheet = Alert(browser.notice, "", {SheetButton("OK", close)}, onCancel: close)
+    end
+    if (sheet != nil) != DeskWindow.asks then
+      DeskWindow.asks = sheet != nil
+      if DeskWindow.asks then
+        Window.setTitle(DeskWindow.asking)
+      else
+        Window.setTitle(DeskWindow.title)
+      end
+    end
+
+    local layers: table<View> = {
+      DeskIcons(browser, refresh, sheet != nil, key: "icons"),
+      Presence(sheet, key: "sheet"),
+    }
+    local going = browser.underWay()
+    if going != nil and sheet == nil then
+      Table.insert(layers, Positioned(right: 16.0, bottom: 16.0, child: DeskWindow.progress(going!, refresh), key: "going"))
+    end
+    local keys = fn(e: KeyEvent) -> boolean
+      local handled = DeskWindow.key(browser, e)
+      if handled then
+        Looking.follow(browser)
+        refresh()
+      end
+      return handled
+    end
+    return Theme(data: Look.theme(), child: KeyboardListener(onKeyDown: keys, child: ZStack(children: layers)))
+  end
+
+  -- Files on their way here, with how far they have come.
+  static local fn progress(going: Transfer, refresh: Action) -> View
+    local verb = "Moving"
+    if going.how == "copy" then
+      verb = "Copying"
+    end
+    local share: float? = nil
+    if going.share >= 0.0 then
+      share = going.share
+    end
+    local row: View = HStack(alignment: StackAlignment.Center, spacing: Space.s2) do
+      Text(verb .. " “" .. Folder.nameOf(going.current) .. "”").font(Look.smallSize).foregroundStyle(SystemLook.text).lineLimit(1).expanded()
+      ProgressView(value: share, height: 4.0).frame(width: 90.0)
+      Pressable(Icon(Icons.close, size: 12.0, color: SystemLook.dimText).padding(4.0), onTap: fn()
+        going.stop()
+        refresh()
+      end).accessibility(role: AccessRole.Button, label: "Stop")
+    end
+    return row.padding(10.0).background(SystemLook.sheet, SystemLook.corner(10.0), border: SystemLook.edge).frame(width: 320.0)
+  end
+
+  static fn key(browser: DeskBrowser, e: KeyEvent) -> boolean
+    if browser.renaming != "" or browser.clash() != nil or browser.notice != "" then
+      return FilesWindow.key(browser, e)
+    end
+    if e.key == "escape" and DeskIcons.cancel(browser) then
+      return true
+    end
+    if e.command() then
+      match e.key
+        case "up" then
+          browser.go(Places.home())
+          return true
+        case "1" then
+          return false
+        case "2" then
+          return false
+        case _ then
+          return FilesWindow.key(browser, e)
+      end
+    end
+    if not e.alt then
+      match e.key
+        case "left" then
+          browser.chooseToward(-1.0, 0.0, e.shift)
+          return true
+        case "right" then
+          browser.chooseToward(1.0, 0.0, e.shift)
+          return true
+        case "up" then
+          browser.chooseToward(0.0, -1.0, e.shift)
+          return true
+        case "down" then
+          browser.chooseToward(0.0, 1.0, e.shift)
+          return true
+        case _ then nil
+      end
+    end
+    return FilesWindow.key(browser, e)
+  end
+end

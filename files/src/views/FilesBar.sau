@@ -11,6 +11,7 @@ from "fileskit" import Folder, Places, Way
 from model import Browser
 from Look import Look
 from Menus import Menus
+from DropPlace import DropPlace
 from Sidebar import Sidebar
 from ToolGlyph import ToolGlyph
 from "wmapi" import SystemLook
@@ -265,7 +266,7 @@ export class FilesBar extends View
         local name = Text(step.title).font(size).foregroundStyle(SystemLook.dimText).lineLimit(1)
         -- A finger's height to tap on a tablet, the text as it is.
         local reach = Align(alignment: Alignment.center(), child: name, fit: true).frame(minHeight: Touch.pick(0.0, 40.0))
-        Table.insert(parts, Pressable(reach, onTap: go).accessibility(role: AccessRole.Button, label: step.title))
+        Table.insert(parts, DropPlace(path, Pressable(reach, onTap: go).accessibility(role: AccessRole.Button, label: step.title)))
       end
     end
     Table.insert(parts, Spacer())

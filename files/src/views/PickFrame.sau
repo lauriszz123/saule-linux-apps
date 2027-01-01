@@ -1,0 +1,462 @@
+-- The frame drawn with the pointer to pick what it touches, as in a Mac's
+-- Finder: over the icons and the list alike. It lies in front of them,
+-- drawing nothing until it is used. A press on empty ground begins it, and
+-- one beside an icon's name or a row's; a press on a picture or a name is
+-- theirs, to click or to drag (`Carry`). With Command or Shift held it adds
+-- to what was picked, and takes away what was already; near the top or the foot the folder scrolls under
+-- it; Escape gives it up, and what was picked before is again.
+--
+-- A finger draws none: it scrolls.
+
+import shine
+from uikit import *
+from "fileskit" import Entry
+from model import Browser, Picking
+from Carry import Carry
+from FileRow import FileRow
+from FolderScroll import FolderScroll
+from Look import Look
+from Picks import Picks
+from TileSizes import TileSizes
+from "wmapi" import SystemLook
+
+-- One press that is a frame, or may become one.
+class Drawn
+  el: Element
+  -- Where it began, in the folder's own points, and where the pointer is
+  -- now, in the frame's.
+  start: Offset
+  x: float
+  y: float
+  -- What it adds to, what was picked and chosen before it, and the
+  -- numbers of what it touches, said as a text.
+  base: table<string, boolean>
+  before: table<string, boolean>
+  chosen: string
+  touched: string = ""
+  -- Pressed beside a row's name, and whether it is a frame yet.
+  row: boolean
+  on: boolean = false
+  shape: Rect? = nil
+
+  fn init(el: Element, start: Offset, x: float, y: float, base: table<string, boolean>, before: table<string, boolean>, chosen: string, row: boolean)
+    self.el = el
+    self.start = start
+    self.x = x
+    self.y = y
+    self.base = base
+    self.before = before
+    self.chosen = chosen
+    self.row = row
+  end
+end
+
+export class PickFrame extends View
+  browser: Browser
+  refresh: Action
+
+  -- How far the pointer goes before there is a frame.
+  static far: float = 4.0
+  -- How near the folder's edge it scrolls, and how fast at the most, in
+  -- points a second.
+  static edge: float = 24.0
+  static speed: float = 1400.0
+
+  static local now: Drawn? = nil
+
+  fn init(browser: Browser, refresh: Action, key: string? = nil)
+    self.super(key)
+    self.browser = browser
+    self.refresh = refresh
+  end
+
+  -- The rectangle from one corner to the other, whichever way it was drawn.
+  static fn rect(one: Offset, other: Offset) -> Rect
+    return Rect(Math.min(one.dx, other.dx), Math.min(one.dy, other.dy), Math.abs(one.dx - other.dx), Math.abs(one.dy - other.dy))
+  end
+
+  -- `rect` drawn, `x` and `y` where its points are counted from.
+  static fn draw(rect: Rect, x: float, y: float, ink: Color) -> nil
+    ink.withAlpha(0.14).apply()
+    shine.Graphics.rectangle("fill", x + rect.x, y + rect.y, rect.width, rect.height)
+    ink.withAlpha(0.5).apply()
+    shine.Graphics.setLineWidth(1.0)
+    shine.Graphics.rectangle("line", x + rect.x + 0.5, y + rect.y + 0.5, Math.max(rect.width - 1.0, 0.0), Math.max(rect.height - 1.0, 0.0))
+  end
+
+  static fn on() -> boolean
+    return PickFrame.now != nil and PickFrame.now!.on
+  end
+
+  -- What of the folder is to be scrolled into sight: the one chosen, but
+  -- not one a frame has just touched.
+  static fn reveals(browser: Browser) -> integer
+    if PickFrame.on() or browser.chosen != "" and browser.chosen == Carry.still then
+      return 0
+    end
+    Carry.still = ""
+    return browser.chosenAt()
+  end
+
+  -- Given up (Escape). False with none drawn.
+  static fn cancel(browser: Browser) -> boolean
+    if not PickFrame.on() then
+      return false
+    end
+    local now = PickFrame.now!
+    browser.pickThese(now.before, now.chosen)
+    PickFrame.mark(now)
+    PickFrame.finish()
+    return true
+  end
+
+  static local fn finish() -> nil
+    if PickFrame.now != nil then
+      PickFrame.now!.el.data.dragging = false
+      PickFrame.now = nil
+    end
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.biggest()
+  end
+
+  fn unmounted(el: Element) -> nil
+    if PickFrame.now != nil and PickFrame.now!.el == el then
+      PickFrame.now = nil
+    end
+  end
+
+  -- Where the folder's things show, in `el`'s points: not the headings.
+  static local fn room(el: Element) -> Rect?
+    local scroll = FolderScroll.current()
+    if scroll == nil or scroll!.viewport == nil then
+      return nil
+    end
+    local seen = scroll!.viewport!
+    local at = absoluteOf(seen)
+    local own = absoluteOf(el)
+    return Rect(at.dx - own.dx, at.dy - own.dy, seen.size.width, seen.size.height)
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local now = PickFrame.now
+    local mine = now != nil and now!.el == el
+    match event.kind
+      case PointerKind.Down then
+        if not inside or not event.isPrimary() or Look.tablet or Mouse.isTouch() or self.browser.atComputer() then
+          return false
+        end
+        return self.pressed(el, x, y)
+      case PointerKind.Move then
+        if mine then
+          now!.x = x
+          now!.y = y
+          self.moved(now!)
+        end
+        return false
+      case PointerKind.Up then
+        if mine and event.isPrimary() then
+          if now!.on then
+            PickFrame.mark(now!)
+            Carry.still = self.browser.chosen
+          end
+          PickFrame.finish()
+        end
+        return false
+      case _ then
+        return false
+    end
+  end
+
+  -- A press at (`x`, `y`). True where it is on nothing.
+  local fn pressed(el: Element, x: float, y: float) -> boolean
+    local browser = self.browser
+    PickFrame.finish()
+    local room = PickFrame.room(el)
+    if room == nil or x < room!.x or y < room!.y or x >= room!.x + room!.width or y >= room!.y + room!.height then
+      return false
+    end
+    local scroll = FolderScroll.current()!
+    local at = Offset(x - room!.x, y - room!.y + scroll.offset)
+    local index = PickFrame.under(browser, at, room!.width)
+    local adds = Picks.ctrl() or Picks.shift()
+    local row = false
+    if index > 0 then
+      local entry = browser.entries[index]
+      if entry.path == browser.renaming or PickFrame.held(browser, index, at, room!.width) then
+        return false
+      end
+      -- Beside a row's name the row is pressed too. One already picked is
+      -- dragged by any part of it, with all that are.
+      row = browser.layout != "icons"
+      if row and browser.isPicked(entry.path) and not adds then
+        return false
+      end
+    end
+    local base: table<string, boolean> = {}
+    if adds then
+      base = PickFrame.copied(browser.picked)
+    end
+    PickFrame.now = Drawn(el, at, x, y, base, PickFrame.copied(browser.picked), browser.chosen, row)
+    el.data.dragging = true
+    if row then
+      return false
+    end
+    if browser.renaming != "" then
+      browser.finishRenaming()
+    end
+    if not adds then
+      browser.choose("")
+    end
+    self.refresh()
+    return true
+  end
+
+  -- The pointer, still held, is at `toX`, `toY`, or the folder scrolled
+  -- under it.
+  local fn moved(now: Drawn) -> nil
+    local browser = self.browser
+    local found = PickFrame.room(now.el)
+    if found == nil then
+      return
+    end
+    local room = found!
+    local scroll = FolderScroll.current()!
+    local start = now.start
+    if not now.on then
+      local dx = now.x - room.x - start.dx
+      local dy = now.y - room.y + scroll.offset - start.dy
+      local far = PickFrame.far
+      if now.row then
+        far = Carry.far
+      end
+      if dx * dx + dy * dy < far * far then
+        return
+      end
+      now.on = true
+      -- Said of no number: the row pressed is picked only if it is touched.
+      now.touched = "-"
+      -- The row it began on is neither clicked nor dragged.
+      Carry.framed()
+      now.el.wake()
+    end
+    PickFrame.mark(now)
+    local frame = PickFrame.shape(now, room, scroll)
+    PickFrame.mark(now)
+    local touched = PickFrame.touched(browser, frame, room.width)
+    local said = ""
+    for i in touched do
+      said ..= tostring(i) .. " "
+    end
+    if said == now.touched then
+      return
+    end
+    now.touched = said
+    local paths: table<string> = {}
+    for i in touched do
+      Table.insert(paths, browser.entries[i].path)
+    end
+    local picked = Picking.framed(paths, now.base)
+    -- The keys go on from where the pointer is.
+    local last = ""
+    if #touched > 0 then
+      last = browser.entries[touched[#touched]].path
+      if frame.y < start.dy - 0.5 then
+        last = browser.entries[touched[1]].path
+      end
+      if picked[last] != true then
+        last = ""
+      end
+    elseif picked[now.chosen] == true then
+      last = now.chosen
+    end
+    browser.pickThese(picked, last)
+    self.refresh()
+  end
+
+  static local fn copied(picked: table<string, boolean>) -> table<string, boolean>
+    local out: table<string, boolean> = {}
+    for path, one in picked do
+      out[path] = one
+    end
+    return out
+  end
+
+  -- The frame as it is, in the folder's own points (not the window's: it
+  -- goes along as the folder scrolls), kept within the folder.
+  static local fn shape(now: Drawn, room: Rect, scroll: ScrollController) -> Rect
+    local x = Math.clamp(now.x - room.x, 0.0, room.width)
+    local y = Math.clamp(now.y - room.y, 0.0, room.height)
+    local frame = PickFrame.rect(now.start, Offset(x, y + scroll.offset))
+    now.shape = frame
+    return frame
+  end
+
+  -- Where the frame is drawn, to be drawn again.
+  static local fn mark(now: Drawn) -> nil
+    local room = PickFrame.room(now.el)
+    if now.shape == nil or room == nil then
+      return
+    end
+    local frame = now.shape!
+    local top = room!.y - FolderScroll.current()!.offset + frame.y
+    local left = room!.x + frame.x
+    now.el.markMovedWithin(left - 2.0, Math.max(top - 2.0, room!.y), left + frame.width + 2.0, Math.min(top + frame.height + 2.0, room!.y + room!.height), false)
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    if not PickFrame.on() or PickFrame.now!.el != el then
+      return
+    end
+    local found = PickFrame.room(el)
+    if found == nil then
+      return
+    end
+    local room = found!
+    local scroll = FolderScroll.current()!
+    local frame = PickFrame.shape(PickFrame.now!, room, scroll)
+    local sx, sy, sw, sh = shine.Graphics.getScissor()
+    shine.Graphics.intersectScissor(x + room.x, y + room.y, room.width, room.height)
+    PickFrame.draw(frame, x + room.x, y + room.y - scroll.offset, SystemLook.text)
+    shine.Graphics.setScissor(sx, sy, sw, sh)
+  end
+
+  fn ticks() -> boolean
+    return true
+  end
+
+  -- Near the top or the foot, or past it, the folder scrolls: the faster
+  -- the further.
+  fn tick(el: Element, dt: float) -> nil
+    if not PickFrame.on() or PickFrame.now!.el != el then
+      el.rest()
+      return
+    end
+    local now = PickFrame.now!
+    local room = PickFrame.room(el)
+    if room == nil then
+      return
+    end
+    local scroll = FolderScroll.current()!
+    local y = now.y - room!.y
+    local by = 0.0
+    if y < PickFrame.edge and not scroll.atStart() then
+      by = Math.max((y - PickFrame.edge) / (PickFrame.edge * 3.0), -1.0)
+    elseif y > room!.height - PickFrame.edge and not scroll.atEnd() then
+      by = Math.min((y - room!.height + PickFrame.edge) / (PickFrame.edge * 3.0), 1.0)
+    end
+    if by == 0.0 then
+      return
+    end
+    Repaint.requestMarked()
+    if scroll.setOffset(scroll.offset + by * PickFrame.speed * Math.min(dt, 0.05)) then
+      scroll.shift()
+      self.moved(now)
+    end
+  end
+
+  -- ------------------------------------------------------------------
+  -- Where things are in the folder, worked out from how it lays them out:
+  -- only those in sight are built.
+
+  -- Which is at `at`, its whole cell or row; 0 for none.
+  static fn under(browser: Browser, at: Offset, width: float) -> integer
+    local index = 0
+    if browser.layout == "icons" then
+      local gap = TileSizes.gap()
+      local x = at.dx - gap * 2.0
+      if Locale.rightToLeft() then
+        x = width - at.dx - gap * 2.0
+      end
+      local y = at.dy - gap * 2.0
+      local across = Look.tileWidth + gap
+      local down = TileSizes.tall() + gap
+      if x < 0.0 or y < 0.0 or x % across >= Look.tileWidth or y % down >= TileSizes.tall() then
+        return 0
+      end
+      local column = Math.floor(x / across)
+      if column >= TileSizes.columns(width) then
+        return 0
+      end
+      index = Math.floor(y / down) * TileSizes.columns(width) + column + 1
+    elseif at.dy >= TileSizes.listTop then
+      index = Math.floor((at.dy - TileSizes.listTop) / FileRow.tall()) + 1
+    end
+    if index > #browser.entries then
+      return 0
+    end
+    return index
+  end
+
+  -- Whether `at` is on the picture or the name of the one at `index`.
+  static fn held(browser: Browser, index: integer, at: Offset, width: float) -> boolean
+    if browser.layout == "icons" then
+      for part in PickFrame.parts(browser.entries[index], index, width) do
+        if at.dx >= part.x and at.dx < part.x + part.width and at.dy >= part.y and at.dy < part.y + part.height then
+          return true
+        end
+      end
+      return false
+    end
+    local x = at.dx
+    if Locale.rightToLeft() then
+      x = width - x
+    end
+    local named = TextStyle(size: Look.nameSize).measure(browser.entries[index].name).width
+    return x < 6.0 + 10.0 + Look.rowIcon + 8.0 + named + 4.0
+  end
+
+  -- An icon's picture, and its name as wide as it is written.
+  static local fn parts(entry: Entry, index: integer, width: float) -> table<Rect>
+    local columns = TileSizes.columns(width)
+    local gap = TileSizes.gap()
+    local left = gap * 2.0 + (((index - 1) % columns) as float) * (Look.tileWidth + gap)
+    if Locale.rightToLeft() then
+      left = width - left - Look.tileWidth
+    end
+    local top = gap * 2.0 + (((index - 1) / columns) as float) * (TileSizes.tall() + gap)
+    local plate = Look.tileIcon + 8.0
+    local said = TextStyle(size: Look.detailSize).measure(entry.name)
+    local room = Look.tileWidth - 10.0
+    local lines = 1.0
+    if said.width > room then
+      lines = 2.0
+    end
+    local wide = Math.min(said.width, room) + 10.0
+    return {
+      Rect(left + (Look.tileWidth - plate) / 2.0, top, plate, plate),
+      Rect(left + (Look.tileWidth - wide) / 2.0, top + plate, wide, said.height * lines + 8.0),
+    }
+  end
+
+  static local fn meets(one: Rect, other: Rect) -> boolean
+    return one.x < other.x + other.width and other.x < one.x + one.width and one.y < other.y + other.height and other.y < one.y + one.height
+  end
+
+  -- Which of the folder's things `frame` touches, in their order.
+  static fn touched(browser: Browser, frame: Rect, width: float) -> table<integer>
+    local out: table<integer> = {}
+    local count = #browser.entries
+    if browser.layout != "icons" then
+      local first = Math.floor((frame.y - TileSizes.listTop) / FileRow.tall()) + 1
+      local last = Math.floor((frame.y + frame.height - TileSizes.listTop) / FileRow.tall()) + 1
+      for i = Math.max(first, 1), Math.min(last, count) do
+        Table.insert(out, i)
+      end
+      return out
+    end
+    local down = TileSizes.tall() + TileSizes.gap()
+    local columns = TileSizes.columns(width)
+    local first = Math.max(Math.floor((frame.y - TileSizes.gap() * 2.0) / down), 0)
+    local last = Math.floor((frame.y + frame.height - TileSizes.gap() * 2.0) / down)
+    for i = first * columns + 1, Math.min((last + 1) * columns, count) do
+      for part in PickFrame.parts(browser.entries[i], i, width) do
+        if PickFrame.meets(part, frame) and out[#out] != i then
+          Table.insert(out, i)
+        end
+      end
+    end
+    return out
+  end
+end

@@ -12,12 +12,10 @@ from "fileskit" import Archive, Capacity, Entry, FileOps, Folder, Places, Room, 
 from Apps import Apps
 from Carry import Carry
 from Listing import Listing
-from Picking import Picking
+from Putting import Putting
 from Search import Search
 
-export class Browser extends Picking
-  folder: string
-
+export class Browser extends Putting
   -- Whether the folder could be read at all.
   readable: boolean
 
@@ -58,15 +56,6 @@ export class Browser extends Picking
   -- (the one chosen, for good), or "".
   asking: string
 
-  -- Something to say once: what could not be done, or was.
-  notice: string
-
-  -- What was just done that can be taken back: said once, at the foot
-  -- of the window (`toast`), with what was moved or made, each where it
-  -- is now and where it was ("" for a copy, taken back to the Trash).
-  toast: string
-  undoable: table<table<string>>
-
   -- Room left on the folder's disk, in bytes; -1 when not known.
   available: integer
   -- In Computer, each disk's size and room left, by its path.
@@ -85,8 +74,7 @@ export class Browser extends Picking
   -- With `entries`, a folder shown as it was (`FolderSlide`): what it held
   -- then, and neither it nor the room on its disk looked at.
   fn init(folder: string, entries: table<Entry>? = nil)
-    self.folder = folder
-    self.super()
+    self.super(folder)
     self.readable = true
     self.behind = {}
     self.ahead = {}
@@ -103,9 +91,6 @@ export class Browser extends Picking
     self.carried = {}
     self.cutting = false
     self.asking = ""
-    self.notice = ""
-    self.toast = ""
-    self.undoable = {}
     self.available = -1
     self.room = {}
     self.stamp = 0
@@ -458,6 +443,7 @@ export class Browser extends Picking
     else
       local now = Folder.join(Folder.parent(path), String.trim(name))
       self.named(path, now)
+      Apps.moved({{now, path}})
       self.choose(now)
     end
     self.reload()
@@ -501,6 +487,7 @@ export class Browser extends Picking
     local problem, done = Carry.put(paths, self.folder, moving)
     if moving then
       self.done(done, "Moved")
+      Apps.moved(done)
     else
       self.done(done, "Copied")
     end
@@ -528,26 +515,6 @@ export class Browser extends Picking
     self.reload()
   end
 
-  -- `done` (each where it is now, and where it was) said as `verb`
-  -- ("Moved", "Copied"), to be taken back with `undo`.
-  fn done(done: table<table<string>>, verb: string, where: string = "") -> nil
-    if #done == 0 then
-      return
-    end
-    self.toast = Carry.said(done, verb, where)
-    self.undoable = done
-  end
-
-  -- Take back what was done last: each thing moved back where it was,
-  -- each copy made thrown away.
-  fn undo() -> nil
-    local problem = Carry.undo(self.undoable)
-    self.undoable = {}
-    self.notice = problem
-    self.reload()
-    self.measure()
-  end
-
   -- Throw everything picked away; in the Trash, ask before removing
   -- them for good. The one after them is chosen next, as a Mac's Finder
   -- does.
@@ -566,6 +533,7 @@ export class Browser extends Picking
     local next = self.nextAfter(paths)
     local problem, done = Carry.trash(paths)
     self.done(done, "Moved", " to the Trash")
+    Apps.moved(done)
     self.notice = problem
     self.choose(next)
     self.reload()
@@ -587,12 +555,5 @@ export class Browser extends Picking
     end
     self.reload()
     self.measure()
-  end
-
-  -- `notice`, taken: it is said once.
-  fn said() -> string
-    local notice = self.notice
-    self.notice = ""
-    return notice
   end
 end

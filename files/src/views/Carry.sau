@@ -2,34 +2,66 @@
 -- to an app in the Dock: once the pointer, held down on a row or a tile,
 -- has gone far enough from where it pressed, what is picked (or that one
 -- alone, where it is not among them) is handed to the window manager,
--- which carries it from there (`WmApp.drag`). On a computer only: a
--- finger dragging over the list scrolls it.
+-- which carries it from there (`WmApp.drag`). A finger moving over the
+-- list scrolls it: held on one until its menu comes, and moved on off the
+-- menu, it takes it along, as on an iPad.
 
+from shine import Mouse
+from uikit import *
 from "fileskit" import Entry, Folder
 from model import Browser
 from Look import Look
+from Picks import Picks
 from "wmapi" import WmApp
 
 export class Carry
   -- How far, in points, the pointer goes before it drags.
   static far: float = 8.0
 
-  -- Where the press began, local to what was pressed (-1 until the first
-  -- move says), and whether the drag has been handed on.
-  static local x: float = -1.0
-  static local y: float = -1.0
+  -- Where the press began, local to what was pressed, and whether the
+  -- drag has been handed on.
+  static local x: float = 0.0
+  static local y: float = 0.0
   static local started: boolean = false
+
+  -- The one chosen as a frame ended or a finger was held on it: it is in
+  -- sight as it is, and the folder does not scroll under the pointer to
+  -- have all of it (`PickFrame.reveals`).
+  static still: string = ""
 
   -- Whether the press on a row or a tile was handed on as a drag.
   static fn dragged() -> boolean
     return Carry.started
   end
 
-  -- A press on a row or a tile: nothing dragged yet.
-  static fn pressed() -> nil
-    Carry.x = -1.0
-    Carry.y = -1.0
+  -- The press became a frame drawn round files (`PickFrame`): what it is on
+  -- is not dragged, and not clicked as it ends.
+  static fn framed() -> nil
+    Carry.started = true
+  end
+
+  -- The second press of a double click landed on `entry`. It opens as that
+  -- press ends (`opens`), as in a Mac's Finder: what is pressed again and
+  -- dragged off is dragged, not opened as well.
+  static local twice: string = ""
+
+  static fn again(entry: Entry) -> nil
+    Carry.twice = entry.path
+  end
+
+  static fn opens(entry: Entry) -> boolean
+    local so = Carry.twice == entry.path and not Carry.started
+    Carry.twice = ""
+    return so
+  end
+
+  -- A press on a row or a tile at (`x`, `y`): nothing dragged yet. The
+  -- first move after it may be the only one, drawn quickly.
+  static fn pressed(x: float, y: float) -> nil
+    Carry.x = x
+    Carry.y = y
     Carry.started = false
+    Carry.twice = ""
   end
 
   -- The pointer, still held after pressing on `entry`, now at (`x`, `y`).
@@ -37,16 +69,155 @@ export class Carry
     if Look.tablet or Carry.started or browser.renaming != "" then
       return
     end
-    if Carry.x < 0.0 then
-      Carry.x = x
-      Carry.y = y
-      return
-    end
     local dx = x - Carry.x
     local dy = y - Carry.y
     if dx * dx + dy * dy < Carry.far * Carry.far then
       return
     end
+    Carry.off(browser, entry)
+  end
+
+  -- What a finger is held on, its menu come: where in the window, and
+  -- the menu and the room it takes.
+  static local held: Entry? = nil
+  static local kept: boolean = false
+  static local at: Offset = Offset(0.0, 0.0)
+  static local menuOf: OverlayHandle? = nil
+  -- An element of the window, to look for the menu from, and the menu's
+  -- own once it is there.
+  static local window: Element? = nil
+  static local menuEl: Element? = nil
+
+  -- How wide the menu of a file is, and how far off it the finger goes
+  -- before it drags, in points.
+  static const menuWidth: float = 180.0
+  static const beyond: float = 14.0
+
+  -- The menu for `entry`, a row or a tile, come at (`x`, `y`) in it: by a
+  -- right click, or a finger held there: then above it or below it, for
+  -- the finger to slide onto the menu or to either side, as on an iPhone.
+  static fn menu(context: BuildContext, browser: Browser, entry: Entry, refresh: Action, x: float, y: float) -> nil
+    local origin = absoluteOf(context.element())
+    if Mouse.isTouch() then
+      Carry.still = entry.path
+    end
+    local items = Picks.menu(browser, entry, refresh)
+    for item in items do
+      -- Not chosen by letting go of what was dragged from under it.
+      local chosen = item.onSelected
+      item.onSelected = fn()
+        if not Carry.started then
+          chosen()
+        end
+      end
+    end
+    Carry.started = false
+    Carry.held = nil
+    local px = origin.dx + x
+    local py = origin.dy + y
+    if not Mouse.isTouch() or not PointerEvent.primaryHeld or entry.path == browser.renaming then
+      showMenu(context, px, py, items: items, width: Carry.menuWidth)
+      return
+    end
+    local size = context.size()
+    local left = origin.dx
+    local wide = size.width
+    if browser.layout != "icons" then
+      left = px
+      wide = 0.0
+    end
+    local handle = showMenu(context, left, origin.dy + size.height + 4.0, items: items, width: Carry.menuWidth, above: origin.dy, anchorWidth: wide)
+    Carry.held = entry
+    -- The finger is the menu's or the file's from here: the folder under
+    -- it no longer scrolls with it, and what it is carried to stays still.
+    TouchScroll.taken = true
+    Carry.kept = true
+    Carry.at = Offset(px, py)
+    Carry.menuOf = handle
+    Carry.window = context.element()
+    Carry.menuEl = nil
+  end
+
+  -- Where the menu is in the window; nil till it is there.
+  static local fn menuAt() -> Rect?
+    if Carry.menuEl == nil then
+      local root = Carry.window
+      while root != nil and root!.parent != nil do
+        root = root!.parent
+      end
+      if root != nil then
+        Carry.menuEl = Carry.menuIn(root!)
+      end
+    end
+    local el = Carry.menuEl
+    if el == nil then
+      return nil
+    end
+    local at = absoluteOf(el!)
+    return Rect(at.dx, at.dy, el!.size.width, el!.size.height)
+  end
+
+  -- The menu in the layers of `root`, which are its last children.
+  static local fn menuIn(root: Element) -> Element?
+    local layer = root.childAt(root.childCount())
+    if layer == nil then
+      return nil
+    end
+    return Carry.surface(layer!, 0)
+  end
+
+  -- What grows in `el`, a layer: the menu itself.
+  static local fn surface(el: Element, deep: integer) -> Element?
+    local view: View = el.view
+    if view is OverlayMotion then
+      return el
+    end
+    if deep < 12 then
+      for i = 1, el.childCount() do
+        local found = Carry.surface(el.childAt(i)!, deep + 1)
+        if found != nil then
+          return found
+        end
+      end
+    end
+    return nil
+  end
+
+  -- The finger is now at (`x`, `y`) in the window, or was lifted (`up`).
+  static fn finger(browser: Browser, x: float, y: float, up: boolean) -> nil
+    if up and Carry.kept then
+      Carry.kept = false
+      TouchScroll.taken = false
+    end
+    local entry = Carry.held
+    if entry == nil then
+      return
+    end
+    if up or not PointerEvent.primaryHeld then
+      Carry.held = nil
+      Carry.menuEl = nil
+      return
+    end
+    local dx = x - Carry.at.dx
+    local dy = y - Carry.at.dy
+    local found = Carry.menuAt()
+    if found == nil then
+      return
+    end
+    local menu = found!
+    local over = x >= menu.x and x < menu.x + menu.width and y >= menu.y and y < menu.y + menu.height
+    if over or dx * dx + dy * dy < Carry.beyond * Carry.beyond then
+      return
+    end
+    Carry.held = nil
+    if Carry.menuOf != nil then
+      Carry.menuOf!.dismiss()
+    end
+    Carry.off(browser, entry!)
+  end
+
+  -- `entry`, and what is picked with it, handed to the window manager.
+  static fn off(browser: Browser, entry: Entry) -> nil
     Carry.started = true
     local paths: table<string> = {entry.path}
     if browser.picked[entry.path] == true then
@@ -56,6 +227,16 @@ export class Carry
     if #paths > 1 then
       label = tostring(#paths) .. " items"
     end
-    WmApp.drag(paths, label)
+    -- A folder is told by a "/" after it: who takes it may not be able to
+    -- look.
+    local said: table<string> = {}
+    for path in paths do
+      local one = browser.entry(path)
+      if one != nil and one!.folder then
+        path = path .. "/"
+      end
+      Table.insert(said, path)
+    end
+    WmApp.drag(said, label)
   end
 end
