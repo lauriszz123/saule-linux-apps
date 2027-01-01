@@ -1,0 +1,29 @@
+import shine
+from uikit import *
+from "wmapi" import Presets
+from panes import WallpaperPane
+from support.Service import service
+from model import SystemSettings
+
+-- The wallpapers to pick from: every photograph there is, each with its
+-- name, on a wide window and a phone's.
+describe "The Wallpaper pane" do
+  local pane = fn() -> View
+    return WallpaperPane(SystemSettings(service()), fn()
+    end)
+  end
+
+  for width in {820, 390, 320} do
+    test "every photograph is there, ${width} wide" do
+      local t = Tester(pane(), width: width, height: 760)
+      t.pump(60)
+      for preset in Presets.photos do
+        expect(t.has(preset.title)).toBeTrue()
+      end
+      expect(t.layoutProblems()).toEqual({})
+      if Os.getenv("SHOT") != nil then
+        Graphics.captureScreenshot(Os.getenv("SHOT")! .. "-${width}.png")
+      end
+    end
+  end
+end

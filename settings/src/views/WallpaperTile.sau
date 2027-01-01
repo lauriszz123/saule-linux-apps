@@ -2,7 +2,8 @@
 -- the real one (wmapi's `WallpaperArt`), with rounded corners, and ringed
 -- in `accent` when it is the one in use. An animated one moves here too.
 --
--- Each picture is drawn into an image once and kept, by name and size: a
+-- Each picture is drawn into an image once and kept, by name and size, in
+-- the screen's own pixels, so it is as sharp as the screen is: a
 -- landscape takes many shapes and blurs, which a list of them redrawn
 -- every frame would feel. An animated one is drawn again a few times a
 -- second, and small, a sixteenth of the tile's pixels, then stretched
@@ -88,19 +89,24 @@ export class WallpaperTile extends View
   end
 
   fn paint(el: Element, at: float, top: float) -> nil
-    local x = Math.floor(at + 0.5) as float
-    local y = Math.floor(top + 0.5) as float
+    local density = Display.scale()
+    local x = (Math.floor(at * density + 0.5) as float) / density
+    local y = (Math.floor(top * density + 0.5) as float) / density
     local w = el.size.width
     local h = el.size.height
     local r = SystemLook.corner(7.0)
     local picture = WallpaperTile.picture(
       self.preset,
-      w as integer,
-      h as integer
+      Math.floor(w * density + 0.5),
+      Math.floor(h * density + 0.5)
     )
     if picture != nil then
       Graphics.setColor(1.0, 1.0, 1.0)
-      Graphics.drawRounded(picture!, x, y, r)
+      Graphics.push()
+      Graphics.translate(x, y)
+      Graphics.scale(1.0 / density, 1.0 / density)
+      Graphics.drawRounded(picture!, 0.0, 0.0, r * density)
+      Graphics.pop()
     else
       -- Not its turn yet: its colour, and another frame to draw it in.
       local c = self.preset.colours[1]
@@ -121,7 +127,7 @@ export class WallpaperTile extends View
     end
   end
 
-  -- The picture of `preset`, `w` × `h`: the one drawn before, or drawn
+  -- The picture of `preset`, `w` × `h` pixels: the one drawn before, or drawn
   -- now; an animated one drawn as it is now. Nil when it has never been
   -- drawn and another was first drawn this frame already.
   static fn picture(preset: Preset, w: integer, h: integer) -> Canvas?
