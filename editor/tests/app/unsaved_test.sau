@@ -1,0 +1,205 @@
+from uikit import *
+from "wmapi" import FakeWm
+from EditorApp import EditorApp
+from model import Document, Tabs, Unsaved
+from support.Files import home, read, write
+
+-- Text not saved, back after a restart, a crash or a power cut.
+
+-- An Editor that is no more: its texts as it left them, to be looked for
+-- as another's are.
+class Gone
+  static count: integer = 0
+
+  -- What `unsaved` has kept, now of an Editor of an earlier start of the
+  -- computer; what it was called.
+  static fn by(unsaved: Unsaved) -> string
+    Gone.count += 1
+    local owner = "0badcafe." .. tostring(Os.pid()) .. "." .. tostring(Gone.count)
+    for name in Unsaved.kept(unsaved.owner) do
+      local number = String.split(name, "-")[2]!
+      Os.rename(Unsaved.folder() .. "/" .. name, Unsaved.folder() .. "/" .. owner .. "-" .. number)
+    end
+    return owner
+  end
+
+  -- `arguments` as that Editor said them.
+  static fn said(arguments: table<string>, was: string, owner: string) -> table<string>
+    local out: table<string> = {}
+    for argument in arguments do
+      Table.insert(out, String.replace(argument, was, owner))
+    end
+    return out
+  end
+end
+
+describe "Text not saved" do
+  local docs = ""
+  local tabs: Tabs? = nil
+  local unsaved: Unsaved? = nil
+  local fresh = fn()
+    tabs = Tabs()
+    unsaved = Unsaved(tabs!)
+  end
+  local all = fn() -> table<string>
+    if not Os.exists(Unsaved.folder()) then
+      return {}
+    end
+    return Os.list(Unsaved.folder())
+  end
+  local texts = fn() -> table<string>
+    local out: table<string> = {}
+    for document in tabs!.documents do
+      Table.insert(out, document.title() .. ": " .. document.text)
+    end
+    return out
+  end
+
+  before do
+    docs = home() .. "/Documents"
+    Os.setenv("XDG_STATE_HOME", home() .. "/state")
+    write(docs .. "/a.txt", "a")
+    write(docs .. "/b.txt", "b")
+    Os.spawn("rm", {"-rf", Unsaved.folder()})!.wait()
+    fresh()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "is written a moment after the typing stops, where only the person can look" do
+    tabs!.document().text = "dra"
+    unsaved!.look(10.0)
+    tabs!.document().text = "draft"
+    unsaved!.look(10.8)
+    unsaved!.look(11.5)
+    expect(all()).toHaveLength(0)
+    unsaved!.look(11.9)
+    expect(all()).toHaveLength(1)
+    expect(read(Unsaved.folder() .. "/" .. all()[1])).toBe("\n0\ndraft")
+    local _code, mode = Os.capture("stat -c %a '" .. Unsaved.folder() .. "'")
+    expect(String.trim(mode)).toBe("700")
+  end
+
+  test "is written now and then though the typing never stops" do
+    for i = 0, 12 do
+      tabs!.document().text = tabs!.document().text .. "x"
+      unsaved!.look(10.0 + (i as float) * 0.5)
+    end
+    expect(all()).toHaveLength(1)
+  end
+
+  test "is gone once it is saved, given up or its tab closed" do
+    tabs!.open(docs .. "/a.txt")
+    tabs!.document().text = "a new"
+    unsaved!.now()
+    expect(all()).toHaveLength(1)
+    tabs!.document().save()
+    unsaved!.look(1.0)
+    expect(all()).toHaveLength(0)
+    tabs!.document().text = "a newer"
+    unsaved!.now()
+    tabs!.document().discard()
+    unsaved!.look(2.0)
+    expect(all()).toHaveLength(0)
+    tabs!.document().text = "a newest"
+    unsaved!.now()
+    tabs!.close(1)
+    unsaved!.look(3.0)
+    expect(all()).toHaveLength(0)
+  end
+
+  test "comes back in its tab, among the others, as it was" do
+    tabs!.open(docs .. "/a.txt")
+    tabs!.open(docs .. "/b.txt")
+    tabs!.document().text = "b and more"
+    tabs!.document().choose(3, 3)
+    tabs!.add().text = "draft"
+    tabs!.show(2)
+    unsaved!.now()
+    local said = unsaved!.open()
+    local was = unsaved!.owner
+    local owner = Gone.by(unsaved!)
+    expect(read(docs .. "/b.txt")).toBe("b")
+
+    fresh()
+    unsaved!.start(Gone.said(said, was, owner))
+    expect(texts()).toEqual({"a.txt: a", "b.txt: b and more", "Untitled: draft"})
+    expect(tabs!.shown).toBe(2)
+    expect(tabs!.document().caret).toBe(3)
+    expect(#tabs!.edited()).toBe(2)
+    -- This one's now, and gone as it is saved.
+    expect(Unsaved.kept(owner)).toHaveLength(0)
+    expect(Unsaved.kept(unsaved!.owner)).toHaveLength(2)
+    tabs!.document().save()
+    unsaved!.look(5.0)
+    expect(read(docs .. "/b.txt")).toBe("b and more")
+    expect(all()).toHaveLength(1)
+  end
+
+  test "typed after that was last said is there too" do
+    local said = unsaved!.open()
+    local was = unsaved!.owner
+    tabs!.document().text = "late"
+    unsaved!.now()
+    local owner = Gone.by(unsaved!)
+    fresh()
+    unsaved!.start(Gone.said(said, was, owner))
+    expect(texts()).toEqual({"Untitled: late"})
+  end
+
+  test "of an Editor that ended is taken up by the next one opened, of one still open not" do
+    tabs!.document().text = "mine"
+    unsaved!.now()
+    fresh()
+    unsaved!.start({})
+    expect(texts()).toEqual({"Untitled: "})
+    Gone.by(unsaved!)
+    fresh()
+    -- Opened with a file, that is the one shown.
+    unsaved!.start({docs .. "/a.txt"})
+    expect(texts()).toEqual({"Untitled: mine", "a.txt: a"})
+    expect(tabs!.document().title()).toBe("a.txt")
+  end
+
+  test "of another's windows is left to it as those are opened again" do
+    tabs!.document().text = "one"
+    unsaved!.now()
+    Gone.by(unsaved!)
+    fresh()
+    unsaved!.start({"--again=0badcafe.1.1:0", docs .. "/b.txt"})
+    expect(texts()).toEqual({"b.txt: b"})
+  end
+
+  test "of a file that is gone, or whose path is odd, is still there" do
+    local path = docs .. "/odd \\n\nname.txt"
+    write(path, "x")
+    tabs!.open(path)
+    tabs!.document().text = "xy\nz"
+    unsaved!.now()
+    Gone.by(unsaved!)
+    Os.remove(path)
+    fresh()
+    unsaved!.start({})
+    expect(tabs!.document().path).toBe(path)
+    expect(tabs!.document().text).toBe("xy\nz")
+    expect(tabs!.document().edited()).toBeTrue()
+  end
+
+  test "is kept as the session ends, without a question, and what is open said" do
+    local wm = FakeWm.install()
+    local app = EditorApp()
+    app.tabs.open(docs .. "/a.txt")
+    AppLoop.checkWatched()
+    expect(wm.keeps).toBeTrue()
+    expect(wm.showing[2]).toBe(docs .. "/a.txt")
+    local said = wm.openSaid
+    AppLoop.checkWatched()
+    expect(wm.openSaid).toBe(said)
+    app.tabs.document().text = "a, typed just now"
+    wm.endSession()
+    expect(Unsaved.kept(app.unsaved.owner)).toHaveLength(1)
+    expect(read(docs .. "/a.txt")).toBe("a")
+  end
+end

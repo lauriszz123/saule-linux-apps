@@ -31,7 +31,7 @@ from DocumentTabs import DocumentTabs
 from TopStrip import TopStrip
 from FindSheet import FindSheet, FindState
 from EditorMenus import EditorMenus
-from "wmapi" import SystemLook
+from "wmapi" import SystemLook, WmApp
 
 -- What the window is in the middle of, beyond the documents.
 export class EditorState
@@ -92,6 +92,7 @@ export class EditorWindow extends View
       state.settings.save()
       state.stale = true
     end)
+    WmApp.holdFiles(self.tabs.files())
     local title = self.tabs.document().title()
     if title != (bag.title as string?) then
       bag.title = title

@@ -5,6 +5,7 @@
 -- is only shown.
 
 from "fileskit" import Folder
+from "wmapi" import Clipping
 from Document import Document
 
 export class Tabs
@@ -28,6 +29,16 @@ export class Tabs
     Table.insert(self.documents, document, self.shown + 1)
     self.shown += 1
     return document
+  end
+
+  -- `document` in a tab, as a file opened is, shown.
+  fn take(document: Document) -> nil
+    if self.document().untouched() then
+      self.documents[self.shown] = document
+      return
+    end
+    Table.insert(self.documents, document, self.shown + 1)
+    self.shown += 1
   end
 
   fn show(index: integer) -> nil
@@ -62,6 +73,17 @@ export class Tabs
     end
   end
 
+  -- The files open in the tabs.
+  fn files() -> table<string>
+    local out: table<string> = {}
+    for document in self.documents do
+      if document.path != "" then
+        Table.insert(out, document.path)
+      end
+    end
+    return out
+  end
+
   -- The tab the file at `path` is open in; 0 when it is in none.
   fn find(path: string) -> integer
     for i = 1, #self.documents do
@@ -78,6 +100,16 @@ export class Tabs
     local at = self.find(path)
     if at > 0 then
       self.shown = at
+      return true
+    end
+    -- Words dragged out of a page onto Editor in the Dock: a document of
+    -- their own, not the file they came in, which goes at log-out.
+    local text = Clipping.text(path)
+    if text != nil then
+      if not self.document().untouched() then
+        self.add()
+      end
+      self.document().insert(text!)
       return true
     end
     if self.document().untouched() then

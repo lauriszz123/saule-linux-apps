@@ -103,10 +103,40 @@ export class Document
     self.revision += 1
   end
 
+  -- `text` in where the typing is, in place of what is chosen.
+  fn insert(text: string) -> nil
+    local whole = self.text
+    local start = Math.min(self.anchor, self.caret)
+    local finish = Math.max(self.anchor, self.caret)
+    self.text = String.sub(whole, 1, start) .. text .. String.sub(whole, finish + 1, String.len(whole))
+    self.revision += 1
+    local over = start + String.len(text)
+    self.choose(over, over)
+  end
+
+  -- Its file, which was at `was`, is at `now`: renamed or moved in Files.
+  -- It is called that from here on, and saved there.
+  fn moved(was: string, now: string) -> nil
+    if self.path == was and Os.exists(now) then
+      self.path = now
+    end
+  end
+
   -- Give up what was typed since the last save.
   fn discard() -> nil
     self.text = self.saved
     self.revision += 1
+  end
+
+  -- A text brought back that was not saved (`Unsaved`): changes to the
+  -- file at `path`, as that is now, or to none yet.
+  fn restore(path: string, text: string, caret: integer) -> nil
+    if path != "" and not self.open(path) then
+      self.path = path
+      self.problem = ""
+    end
+    self.replaceText(text)
+    self.choose(caret, caret)
   end
 
   -- Start afresh: nothing typed, no file.
@@ -202,23 +232,5 @@ export class Document
     self.problem = ""
     Document.log.info("saved", {path: path})
     return true
-  end
-
-  -- The window is closing: what was typed is kept. A document with a
-  -- file is saved to it; one that never had a file, and has something in
-  -- it, goes to Documents under a name not yet taken.
-  fn keep() -> nil
-    if not self.edited() then
-      return
-    end
-    if self.path != "" then
-      self.save()
-      return
-    end
-    if String.trim(self.text) == "" then
-      return
-    end
-    local folder = self.folder()
-    self.saveAs(Folder.join(folder, FileOps.free(folder, "Untitled.txt")))
   end
 end

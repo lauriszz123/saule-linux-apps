@@ -63,26 +63,6 @@ describe "A document" do
     document.discard()
     expect(document.text).toBe("saved")
   end
-
-  test "kept as the window closes: to its file, or to Documents under a free name" do
-    write(docs .. "/a.txt", "old")
-    local named = Document()
-    named.open(docs .. "/a.txt")
-    named.text = "new"
-    named.keep()
-    expect(read(docs .. "/a.txt")).toBe("new")
-    write(docs .. "/Untitled.txt", "taken")
-    local fresh = Document()
-    fresh.text = "draft"
-    fresh.keep()
-    expect(fresh.path != docs .. "/Untitled.txt").toBeTrue()
-    expect(read(fresh.path)).toBe("draft")
-    expect(read(docs .. "/Untitled.txt")).toBe("taken")
-    local blank = Document()
-    blank.text = "  \n"
-    blank.keep()
-    expect(blank.path).toBe("")
-  end
 end
 
 describe "The tabs" do

@@ -1,0 +1,351 @@
+-- What was typed and not saved, kept so that it is back after a restart,
+-- a crash or a power cut: a file for each document with changes, written
+-- a moment after the typing stops, and gone once the document is saved or
+-- closed. They are in a folder only the person can open
+-- (~/.local/state/saule/editor).
+--
+-- An Editor's files are called after its process, as said by `owner`: the
+-- start of the computer it runs in, its number and when it was started.
+-- So those of an Editor that is no more can be told from those of one
+-- open beside this. What it has open (`open`) is said to the window
+-- manager, which starts Editor with the same after the next login
+-- (`WmApp.showing`):
+--
+--   --again=OWNER:COUNT   the Editor whose it was, and how many texts
+--   --text=N              its text N, not saved
+--   /a/file               a file, as it was last saved
+--   --shown=N             which of them was shown, from 1
+--
+-- An Editor opened in any other way takes up what others left behind: a
+-- crash, or windows that were not to be opened again.
+
+from log import Logger
+from "fileskit" import Folder
+from Document import Document
+from Tabs import Tabs
+
+export class Unsaved
+  static local log: Logger = Logger("editor")
+
+  -- How long after the last change a text is written; and while the
+  -- typing never stops, how often.
+  static pause: float = 1.0
+  static longest: float = 5.0
+
+  tabs: Tabs
+  owner: string
+
+  -- By document: its text as its file has it, as last looked at, and
+  -- since when it has changed and was last changed.
+  local have: table<integer, string> = {}
+  -- And the path written there: a file moved meanwhile is another.
+  local paths: table<integer, string> = {}
+  local seen: table<integer, string> = {}
+  local since: table<integer, float> = {}
+  local last: table<integer, float> = {}
+
+  fn init(tabs: Tabs)
+    self.tabs = tabs
+    self.owner = Unsaved.mine()
+  end
+
+  static fn folder() -> string
+    local home = Os.getenv("HOME") ?? "."
+    local state = Os.getenv("XDG_STATE_HOME") ?? (home .. "/.local/state")
+    return state .. "/saule/editor"
+  end
+
+  -- ------------------------------------------------------------------
+  -- Whose a file is
+  -- ------------------------------------------------------------------
+
+  static local fn words(path: string) -> string
+    local file = Io.open(path, IoMode.Read)
+    if file == nil then
+      return ""
+    end
+    local text = file!.read("a") ?? ""
+    file!.close()
+    return String.trim(text)
+  end
+
+  static local fn named(pid: string) -> string
+    local boot = String.sub(Unsaved.words("/proc/sys/kernel/random/boot_id"), 1, 8)
+    -- The fields after the program's name, which may have anything in it.
+    local parts = String.split(Unsaved.words("/proc/" .. pid .. "/stat"), ")")
+    local fields = String.split(String.trim(parts[#parts] ?? ""), " ")
+    return boot .. "." .. pid .. "." .. (fields[20] ?? "0")
+  end
+
+  static local fn mine() -> string
+    return Unsaved.named(tostring(Os.pid()))
+  end
+
+  -- Whether the Editor called `owner` is still open.
+  static fn lives(owner: string) -> boolean
+    local pid = String.split(owner, ".")[2] ?? ""
+    return pid != "" and Os.exists("/proc/" .. pid) and Unsaved.named(pid) == owner
+  end
+
+  -- The texts kept: of `owner`, or with "" of every Editor that is no
+  -- more; the names of their files.
+  static fn kept(owner: string = "") -> table<string>
+    local out: table<string> = {}
+    if not Os.exists(Unsaved.folder()) then
+      return out
+    end
+    try
+      for name in Os.list(Unsaved.folder()) do
+        local parts = String.split(name, "-")
+        if owner == "" and String.ends(name, ".part") and not Unsaved.lives(parts[1]) then
+          -- Cut short as it was written: the one before it is there.
+          Os.remove(Unsaved.folder() .. "/" .. name)
+        elseif #parts == 2 and (parts[2] as integer?) != nil then
+          if parts[1] == owner or (owner == "" and not Unsaved.lives(parts[1])) then
+            Table.insert(out, name)
+          end
+        end
+      end
+    catch e: Error
+      Unsaved.log.warn("unsaved texts not looked for", {reason: e})
+    end
+    Table.sort(out, fn(a: string, b: string) -> boolean
+      return Unsaved.number(a) < Unsaved.number(b)
+    end)
+    return out
+  end
+
+  static local fn number(name: string) -> integer
+    return (String.split(name, "-")[2] as integer?) ?? 0
+  end
+
+  -- ------------------------------------------------------------------
+  -- Written
+  -- ------------------------------------------------------------------
+
+  -- Each turn of the app's loop, `now` in seconds: what has stood still
+  -- for a moment is written, and what is saved or closed removed.
+  fn look(now: float) -> nil
+    for document in self.tabs.documents do
+      local id = document.id
+      local before: string? = self.seen[id]
+      local moved = self.have[id] != nil and self.paths[id] != document.path
+      if before != document.text or (moved and self.since[id] == nil) then
+        self.seen[id] = document.text
+        self.last[id] = now
+        if self.since[id] == nil then
+          self.since[id] = now
+        end
+      end
+      local since: float? = self.since[id]
+      if since != nil and (now - (self.last[id] ?? now) >= Unsaved.pause or now - since! >= Unsaved.longest) then
+        Table.removeKey(self.since, id)
+        self.keep(document)
+      elseif self.have[id] != nil and not document.edited() then
+        self.forget(id)
+      end
+    end
+    self.closed()
+  end
+
+  -- All of it, at once: the session ends, or the window is closing.
+  fn now() -> nil
+    for document in self.tabs.documents do
+      self.keep(document)
+    end
+    self.closed()
+  end
+
+  local fn closed() -> nil
+    local gone: table<integer> = {}
+    for id, _text in self.have do
+      local there = false
+      for document in self.tabs.documents do
+        if document.id == id then
+          there = true
+        end
+      end
+      if not there then
+        Table.insert(gone, id)
+      end
+    end
+    for id in gone do
+      self.forget(id)
+    end
+  end
+
+  local fn path(id: integer) -> string
+    return Unsaved.folder() .. "/" .. self.owner .. "-" .. tostring(id)
+  end
+
+  local fn forget(id: integer) -> nil
+    if self.have[id] != nil then
+      Table.removeKey(self.have, id)
+      Os.remove(self.path(id))
+    end
+  end
+
+  local fn keep(document: Document) -> nil
+    local id = document.id
+    if not document.edited() then
+      self.forget(id)
+      return
+    end
+    if self.have[id] == document.text and self.paths[id] == document.path then
+      return
+    end
+    local folder = Unsaved.folder()
+    if not Os.exists(folder) then
+      Os.mkdir(folder, true)
+      -- Before anything is in it.
+      local shut = Os.spawn("chmod", {"700", folder})
+      if shut != nil then
+        shut!.wait()
+      end
+    end
+    -- Written beside and renamed over, so a power cut leaves the text as
+    -- it was written last.
+    local part = self.path(id) .. ".part"
+    local file = Io.open(part, IoMode.Write)
+    if file == nil then
+      Unsaved.log.warn("unsaved text not kept")
+      return
+    end
+    file!.write(Unsaved.line(document.path) .. "\n" .. tostring(document.caret) .. "\n" .. document.text)
+    file!.close()
+    if Os.rename(part, self.path(id)) then
+      self.have[id] = document.text
+      self.paths[id] = document.path
+    end
+  end
+
+  -- A path on one line, and back.
+  static local fn line(path: string) -> string
+    return String.replace(String.replace(path, "\\", "\\\\"), "\n", "\\n")
+  end
+
+  static local fn unlined(line: string) -> string
+    local out: table<string> = {}
+    for part in String.split(line, "\\\\") do
+      Table.insert(out, String.replace(part, "\\n", "\n"))
+    end
+    return String.join("\\", out)
+  end
+
+  -- ------------------------------------------------------------------
+  -- Brought back
+  -- ------------------------------------------------------------------
+
+  -- What Editor was started with (`arguments`), opened in its tabs.
+  fn start(arguments: table<string>) -> nil
+    local whose = ""
+    local count = 0
+    local texts: table<string> = {}
+    for argument in arguments do
+      if String.starts(argument, "--again=") then
+        local parts = String.split(String.sub(argument, 9), ":")
+        whose = parts[1]!
+        count = (parts[2] as integer?) ?? 0
+        texts = Unsaved.kept(whose)
+      end
+    end
+    -- Not the same again, or what it had is called after another now (it
+    -- was started, and ended before that was said): what there is.
+    if whose == "" or (count > 0 and #texts == 0) then
+      for name in Unsaved.kept() do
+        self.take(name)
+      end
+    end
+    local shown = 0
+    -- What was open, in its order: the document for each word of it.
+    local open: table<integer> = {}
+    for argument in arguments do
+      if String.starts(argument, "--text=") then
+        local name = whose .. "-" .. String.sub(argument, 8)
+        local id = 0
+        if Table.contains(texts, name) and self.take(name) then
+          id = self.tabs.document().id
+        end
+        Table.insert(open, id)
+      elseif String.starts(argument, "--shown=") then
+        shown = (String.sub(argument, 9) as integer?) ?? 0
+      elseif argument != "" and not String.starts(argument, "--again=") then
+        local id = 0
+        if self.tabs.open(argument) then
+          id = self.tabs.document().id
+        end
+        Table.insert(open, id)
+      end
+    end
+    -- Typed after that was last said.
+    for name in texts do
+      if Os.exists(Unsaved.folder() .. "/" .. name) then
+        self.take(name)
+      end
+    end
+    for i = 1, #self.tabs.documents do
+      if open[shown] != nil and self.tabs.documents[i].id == open[shown]! then
+        self.tabs.show(i)
+      end
+    end
+  end
+
+  -- The text in the file called `name`, from now on this Editor's, in a
+  -- tab; false where it cannot be had: another was quicker.
+  local fn take(name: string) -> boolean
+    local document = Document()
+    local own = self.path(document.id)
+    if not Os.rename(Unsaved.folder() .. "/" .. name, own) then
+      return false
+    end
+    local whole = ""
+    local file = Io.open(own, IoMode.Read)
+    if file != nil then
+      whole = file!.read("a") ?? ""
+      file!.close()
+    end
+    local first = String.indexOf(whole, "\n") ?? 0
+    local rest = String.sub(whole, first + 1)
+    local second = String.indexOf(rest, "\n") ?? 0
+    if first == 0 or second == 0 then
+      Os.remove(own)
+      return false
+    end
+    document.restore(
+      Unsaved.unlined(String.sub(whole, 1, first - 1)),
+      String.sub(rest, second + 1),
+      (String.sub(rest, 1, second - 1) as integer?) ?? 0
+    )
+    self.have[document.id] = document.text
+    self.paths[document.id] = document.path
+    self.seen[document.id] = document.text
+    self.tabs.take(document)
+    return true
+  end
+
+  -- What is open now, as Editor is started with to show it again.
+  fn open() -> table<string>
+    local out: table<string> = {}
+    local texts = 0
+    local shown = 0
+    for i = 1, #self.tabs.documents do
+      local document = self.tabs.documents[i]
+      if document.edited() then
+        texts += 1
+        Table.insert(out, "--text=" .. tostring(document.id))
+      elseif document.path != "" then
+        Table.insert(out, document.path)
+      else
+        continue
+      end
+      if i == self.tabs.shown then
+        shown = #out
+      end
+    end
+    Table.insert(out, "--again=" .. self.owner .. ":" .. tostring(texts), 1)
+    if shown > 0 then
+      Table.insert(out, "--shown=" .. tostring(shown))
+    end
+    return out
+  end
+end

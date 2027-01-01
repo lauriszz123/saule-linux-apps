@@ -1,47 +1,66 @@
 -- Editor as a uikit app: one window, a document to a tab.
 
 from uikit import *
-from "wmapi" import WmApp
-from "fileskit" import Folder
-from model import Tabs
+from "wmapi" import Carried, Clipping, TakesFiles, WmApp
+from model import Tabs, Unsaved
 from views import EditorWindow, Look
 from "wmapi" import SystemLook
 
 export class EditorApp extends App
   tabs: Tabs
+  unsaved: Unsaved
 
   fn init()
     self.super()
     self.tabs = Tabs()
-    local path = Os.args()[1] ?? ""
-    if path != "" then
-      self.tabs.open(path)
-    end
+    self.unsaved = Unsaved(self.tabs)
+    self.unsaved.start(Os.args())
     WmApp.describe(
       "Editor",
       Project.version,
       "Create and edit plain text documents.",
       settings: true
     )
-    -- Asked to open a file while it runs (on a tablet it runs once): in a
-    -- tab of its own, or the one it is open in.
+    -- Asked to open files while it runs (on a tablet it runs once, and
+    -- some are let go on its icon in the Dock): each in a tab of its own,
+    -- or the one it is open in.
     local opening = self.tabs
     WmApp.onOpen(fn(arguments: table<string>)
-      local path = arguments[1] ?? ""
-      if path != "" then
-        opening.open(path)
-        EditorWindow.state.stale = true
-      end
-    end)
-    -- Files dragged here from Files: each in a tab, folders left aside.
-    WmApp.onDrop(fn(paths: table<string>, x: float, y: float)
-      for path in paths do
-        local entry = Folder.read(Folder.nameOf(path), path)
-        if entry != nil and not entry!.folder then
+      for path in arguments do
+        if path != "" then
           opening.open(path)
           EditorWindow.state.stale = true
         end
       end
+    end)
+    -- Files dragged here from Files: each in a tab, folders left aside.
+    WmApp.onDrag(TakesFiles(fn(path: string) -> boolean
+      return not TakesFiles.folder(path)
+    end, fn(files: Carried)
+      -- Words or a link dragged out of a page go in where the typing is.
+      local text = Clipping.texts(files.paths)
+      if text != nil then
+        opening.document().insert(text!)
+        EditorWindow.state.stale = true
+        return
+      end
+      for path in files.paths do
+        if Os.exists(path) then
+          opening.open(path)
+          EditorWindow.state.stale = true
+        end
+      end
+    end))
+
+    -- What is not saved is kept as it is typed, and what is open said,
+    -- each as it changes; the last of it as the session ends.
+    local unsaved = self.unsaved
+    AppLoop.watch(fn() -> boolean
+      unsaved.look(Os.clock())
+      WmApp.showing(unsaved.open(), fn()
+        unsaved.now()
+      end)
+      return false
     end)
 
     -- Asked to close with changes not saved: the window stays, and asks
@@ -53,6 +72,14 @@ export class EditorApp extends App
       end
       EditorWindow.quitNext(tabs)
       return false
+    end)
+
+    -- A file open here moved in Files: followed there.
+    WmApp.onFileMoved(fn(was: string, now: string)
+      for document in tabs.documents do
+        document.moved(was, now)
+      end
+      EditorWindow.state.stale = true
     end)
   end
 

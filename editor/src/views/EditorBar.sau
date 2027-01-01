@@ -7,6 +7,7 @@
 
 import shine
 from uikit import *
+from "fileskit" import TitleName
 from model import Document
 from Look import Look
 from "wmapi" import SystemLook
@@ -55,7 +56,7 @@ export class EditorBar extends View
 
   fn body(context: BuildContext) -> View
     local document = self.document
-    local named = EditedName(document.title(), document.edited(), key: "named")
+    local named = EditedName(document.title(), document.edited(), document.path, key: "named")
 
     local centre = StackAlignment.Center
     local fit = StackSize.Fit
@@ -100,18 +101,20 @@ end
 class EditedName extends View
   name: string
   edited: boolean
+  path: string
 
   static const gap: float = 6.0
 
-  fn init(name: string, edited: boolean, key: string? = nil)
+  fn init(name: string, edited: boolean, path: string, key: string? = nil)
     self.super(key)
+    self.path = path
     self.name = name
     self.edited = edited
   end
 
   fn childViews() -> table<View>
     local views: table<View> = {
-      Text(self.name).role(TextRole.Headline).foregroundStyle(SystemLook.text).lineLimit(1),
+      TitleName(self.path, Text(self.name).role(TextRole.Headline).foregroundStyle(SystemLook.text).lineLimit(1)),
       Text("— Edited").role(TextRole.Body).foregroundStyle(SystemLook.dimText).lineLimit(1),
     }
     return views
@@ -155,6 +158,7 @@ class EditedName extends View
     el.childAt(2)!.offset = Offset(second, (size.height - word.height) / 2.0)
     -- How far the name stands from the middle to make room.
     el.data.scratch.aside = (size.width - name.width) / 2.0 - first
+    el.data.scratch.first = first
     return size
   end
 
@@ -167,9 +171,15 @@ class EditedName extends View
     local share = motion.value
     local aside = (el.data.scratch.aside as float?) ?? 0.0
     if not MotionPrefs.reduced or share <= 0.0 then
-      x += aside * (1.0 - share)
+      aside = aside * (1.0 - share)
+    else
+      aside = 0.0
     end
-    el.childAt(1)!.paint(x, y)
+    -- Put there, not only drawn there: the file's picture is pressed where
+    -- it is seen.
+    local name = el.childAt(1)!
+    name.offset = Offset(((el.data.scratch.first as float?) ?? 0.0) + aside, name.offset.dy)
+    name.paint(x, y)
     if share > 0.0 and el.data.scratch.fits == true then
       local was = shine.Graphics.getOpacity()
       shine.Graphics.setOpacity(was * share)

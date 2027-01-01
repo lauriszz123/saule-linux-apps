@@ -1,0 +1,123 @@
+-- The file's picture beside the document's name: dragged, it is the file;
+-- and a file moved in Files is followed by the document open here.
+
+from shine import Headless
+from uikit import *
+from "fileskit" import TitleIcon
+from "wmapi" import FakeWm
+from EditorApp import EditorApp
+from views import EditorWindow
+from support.Files import home, write
+
+fn shown(app: EditorApp) -> Tester
+  local t = Tester(EditorWindow(app.tabs), width: 900, height: 500)
+  t.settle()
+  return t
+end
+
+-- Where the file's picture is in the window; nil where there is none.
+fn icon(el: Element) -> Offset?
+  if el.view is TitleIcon then
+    local at = absoluteOf(el)
+    return Offset(at.dx + el.size.width / 2.0, at.dy + el.size.height / 2.0)
+  end
+  for i = 1, el.childCount() do
+    local found = icon(el.childAt(i)!)
+    if found != nil then
+      return found
+    end
+  end
+  return nil
+end
+
+describe "The file in the title" do
+  after do
+    FakeWm.remove()
+  end
+
+  test "is dragged out, and not given back to its own window" do
+    local wm = FakeWm.install()
+    local path = home() .. "/Documents/one.txt"
+    write(path, "one")
+    local app = EditorApp()
+    local t = shown(app)
+    -- One never saved has none.
+    expect(icon(t.frame.rootElement) == nil).toBe(true)
+    app.tabs.open(path)
+    EditorWindow.state.stale = true
+    t.settle()
+    local at = icon(t.frame.rootElement)!
+    Headless.moveMouse(at.dx, at.dy)
+    Headless.pressMouse(1)
+    t.pump()
+    Headless.moveMouse(at.dx + 2.0, at.dy)
+    t.pump()
+    expect(#wm.dragged).toBe(0)
+    Headless.moveMouse(at.dx + 40.0, at.dy + 60.0)
+    t.pump()
+    expect(wm.dragged).toEqual({path})
+    expect(wm.carry({path}, 100.0, 200.0)).toBe("")
+    wm.carryOff()
+    wm.dragEnd("move")
+    -- Another window's is taken.
+    expect(wm.carry({path}, 100.0, 200.0)).toBe("copy")
+    wm.carryOff()
+    Headless.releaseMouse(1)
+    t.settle()
+    t.close()
+  end
+
+  test "is pressed where it is seen, with changes not saved too" do
+    local wm = FakeWm.install()
+    local path = home() .. "/Documents/one.txt"
+    write(path, "one")
+    local app = EditorApp()
+    app.tabs.open(path)
+    local t = shown(app)
+    local was = icon(t.frame.rootElement)!
+    app.tabs.document().replaceText("more")
+    EditorWindow.state.stale = true
+    t.wait(1.0)
+    local now = icon(t.frame.rootElement)!
+    expect(now.dx < was.dx - 10.0).toBe(true)
+    t.dragAt(now.dx, now.dy, 40.0, 60.0)
+    expect(wm.dragged).toEqual({path})
+    t.close()
+  end
+
+  test "moved in Files, the document is called and saved as it is there" do
+    local wm = FakeWm.install()
+    local folder = home() .. "/Documents"
+    local path = folder .. "/one.txt"
+    write(path, "one")
+    local app = EditorApp()
+    app.tabs.open(path)
+    local t = shown(app)
+    expect(wm.held).toEqual({path})
+    app.tabs.document().replaceText("one more")
+    local now = folder .. "/renamed.txt"
+    expect(Os.rename(path, now)).toBe(true)
+    wm.moveFile(path, now)
+    t.settle()
+    expect(t.has(now)).toBe(true)
+    expect(wm.held).toEqual({now})
+    expect(app.tabs.document().text).toBe("one more")
+    expect(app.tabs.document().save()).toBe(true)
+    expect(Os.exists(path)).toBe(false)
+    t.close()
+  end
+
+  test "a tablet has none" do
+    local wm = FakeWm.install()
+    local path = home() .. "/Documents/one.txt"
+    write(path, "one")
+    local app = EditorApp()
+    app.tabs.open(path)
+    for device in {Device.tabletUpright(), Device.tabletOnItsSide(), Device.phoneUpright()} do
+      local t = Tester(EditorWindow(app.tabs), device: device)
+      t.settle()
+      expect(icon(t.frame.rootElement) == nil).toBe(true)
+      t.close()
+    end
+  end
+end

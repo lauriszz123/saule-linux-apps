@@ -5,7 +5,7 @@ from views import EditorWindow
 from support.Files import home, write
 
 -- Files dragged to Editor from Files (or onto its icon in the Dock): the
--- window manager hands their paths to the app (`WmApp.onDrop`).
+-- window manager hands their paths to the app (`WmApp.onDrag`).
 describe "Files dropped on Editor" do
   after do
     FakeWm.remove()
@@ -17,9 +17,9 @@ describe "Files dropped on Editor" do
     write(docs .. "/one.txt", "one")
     write(docs .. "/two.md", "two")
     local app = EditorApp()
-    expect(wm.drops).toBe(true)
+    expect(wm.follows).toBe(true)
     EditorWindow.state.stale = false
-    wm.drop({docs .. "/one.txt", docs, docs .. "/two.md"}, 40.0, 60.0)
+    wm.drop({docs .. "/one.txt", docs .. "/", docs .. "/two.md"}, 40.0, 60.0)
     local paths: table<string> = {}
     for document in app.tabs.documents do
       if document.path != "" then
@@ -28,6 +28,27 @@ describe "Files dropped on Editor" do
     end
     expect(paths).toEqual({docs .. "/one.txt", docs .. "/two.md"})
     expect(EditorWindow.state.stale).toBe(true)
+  end
+
+  test "over it, a file is taken and a folder is not" do
+    local wm = FakeWm.install()
+    local app = EditorApp()
+    expect(wm.carry({"/a/one.txt"}, 40.0, 60.0)).toBe("copy")
+    expect(wm.carry({"/a/one.txt"}, 200.0, 300.0)).toBe("copy")
+    wm.carryOff()
+    expect(wm.carry({"/a/Letters/"}, 40.0, 60.0)).toBe("")
+    expect(wm.letGo({"/a/Letters/"}, 40.0, 60.0)).toBe("")
+  end
+
+  test "several opened at once in the one running each have a tab" do
+    local wm = FakeWm.install()
+    local docs = home() .. "/Documents"
+    write(docs .. "/one.txt", "one")
+    write(docs .. "/two.md", "two")
+    local app = EditorApp()
+    wm.open({docs .. "/one.txt", docs .. "/two.md"})
+    expect(app.tabs.find(docs .. "/one.txt") > 0).toBe(true)
+    expect(app.tabs.find(docs .. "/two.md") > 0).toBe(true)
   end
 
   test "one already open is shown, not opened again" do
@@ -48,5 +69,35 @@ describe "Files dropped on Editor" do
     local before = #app.tabs.documents
     wm.drop({docs .. "/gone.txt"})
     expect(#app.tabs.documents).toBe(before)
+  end
+
+  -- Something dragged out of a page, as Web hands it over.
+  local clipping = fn(name: string, text: string) -> string
+    local folder = Os.tmpname() .. "-run"
+    Os.mkdir(folder)
+    folder = folder .. "/saule-dragged"
+    Os.mkdir(folder)
+    local file = Io.open(folder .. "/" .. name, IoMode.Write)!
+    file.write(text)
+    file.close()
+    return folder .. "/" .. name
+  end
+
+  test "words dragged out of a page go in where the typing is" do
+    local wm = FakeWm.install()
+    home()
+    local app = EditorApp()
+    local document = app.tabs.document()
+    document.replaceText("one three")
+    document.choose(4, 4)
+    local had = #app.tabs.documents
+    expect(wm.letGo({clipping("two.txt", "two ")}, 40.0, 60.0)).toBe("copy")
+    expect(document.text).toBe("one two three")
+    expect(document.caret).toBe(8)
+    -- In place of what is chosen, and a link as its address.
+    document.choose(0, 3)
+    wm.letGo({clipping("A.webloc", "<string>https://a.org/</string>")}, 40.0, 60.0)
+    expect(document.text).toBe("https://a.org/ two three")
+    expect(#app.tabs.documents).toBe(had)
   end
 end

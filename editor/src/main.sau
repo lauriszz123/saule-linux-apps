@@ -12,9 +12,9 @@ mode.
             open and save panel from fileskit, "save the changes?")
 
 Closing the window with changes not saved asks whether to save them.
-Where the window is closed without the app being asked (on another
-system's desktop), what was typed is kept instead: a document with a
-file is saved to it, and one that never had is kept in Documents.
+What is not saved is kept all the while (`Unsaved`), and is back where
+Editor ended without that question: the session's end, a crash, a power
+cut.
 ]]
 
 from EditorApp import EditorApp
@@ -33,8 +33,6 @@ class Main
     -- The smallest its window is laid out at as it should be.
     WmApp.minimumSize(320.0, 220.0)
     app.run()
-    for document in app.tabs.documents do
-      document.keep()
-    end
+    app.unsaved.now()
   end
 end

@@ -3,4 +3,5 @@
 export from Document import *
 export from Settings import *
 export from Tabs import *
+export from Unsaved import *
 export from FindInFiles import *
