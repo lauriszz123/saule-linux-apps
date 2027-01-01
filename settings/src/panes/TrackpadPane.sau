@@ -1,5 +1,6 @@
 -- How the trackpad feels: how fast the pointer goes under a finger,
--- whether a tap is a click, how fast two fingers scroll and which way.
+-- whether a tap is a click, how fast two fingers scroll and which way,
+-- and what three fingers do.
 -- Its own settings, apart from the mouse's: somebody with both wants
 -- each its own way. Shown on a computer that has a trackpad.
 
@@ -69,6 +70,20 @@ export class TrackpadPane extends View
         changed()
       end
     )
+    local desktops = Toggle(
+      value: options.trackpadDesktops,
+      onChanged: fn(on: boolean)
+        options.trackpadDesktops = on
+        changed()
+      end
+    )
+    local mission = Toggle(
+      value: options.trackpadMission,
+      onChanged: fn(on: boolean)
+        options.trackpadMission = on
+        changed()
+      end
+    )
 
     local items: table<View> = {
       PaneTitle("Trackpad"),
@@ -87,6 +102,13 @@ export class TrackpadPane extends View
       }),
       Said.note(
         "Scroll with two fingers. Natural scrolling moves content in the direction of finger movement. Inertia continues scrolling briefly after the fingers are lifted."
+      ),
+      Group("Gestures", {
+        Row("Swipe between desktops", desktops),
+        Row("Mission Control", mission),
+      }),
+      Said.note(
+        "Swipe left or right with three fingers to move between desktops. Swipe up with three fingers to open Mission Control, and down to close it. On a tablet, the same gestures switch apps and open the app switcher."
       ),
     }
     local devices = Said.devices(settings.machine, "touchpad", "trackpad")

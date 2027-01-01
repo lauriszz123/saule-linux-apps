@@ -1,0 +1,166 @@
+-- How the displays stand beside each other, each a box in its shape with
+-- its name in it, the main one with the menu bar along its top, as a Mac's
+-- arrangement is drawn. A box dragged goes where it is let go: the window
+-- manager puts it against the nearest edge, and that is drawn next.
+--
+-- What it does the "Position" and "Use as" rows below it do too, for the
+-- keyboard and for a screen reader.
+
+import shine
+from uikit import *
+from "wmapi" import SystemLook, WmDisplay
+
+export class DisplayMap extends View
+  displays: table<WmDisplay>
+  -- A display was let go at (left, top), in points from the main one.
+  onMoved: fn(WmDisplay, float, float) -> nil
+
+  static height: float = 190.0
+  -- Room round the boxes, to drag one into.
+  static margin: float = 34.0
+  static slack: float = 4.0
+
+  fn init(displays: table<WmDisplay>, onMoved: fn(WmDisplay, float, float) -> nil, key: string? = nil)
+    self.super(key)
+    self.displays = displays
+    self.onMoved = onMoved
+  end
+
+  -- As the displays stand, in every language.
+  fn keepsDirection() -> boolean
+    return true
+  end
+
+  fn semantics(el: Element) -> Semantics?
+    local names: table<string> = {}
+    for display in self.displays do
+      Table.insert(names, display.name)
+    end
+    return Semantics(role: AccessRole.Image, label: "Arrangement: " .. String.join(", ", names))
+  end
+
+  fn layout(el: Element, constraints: Constraints) -> Size
+    return constraints.constrain(Size(constraints.maxWidth, DisplayMap.height))
+  end
+
+  -- How large a point of theirs is here, and where the main one's top left
+  -- goes: all of them as large as fits, in the middle.
+  fn fit(size: Size) -> (float, float, float)
+    local left = 0.0
+    local top = 0.0
+    local right = 1.0
+    local bottom = 1.0
+    for d in self.displays do
+      left = Math.min(left, d.left)
+      top = Math.min(top, d.top)
+      right = Math.max(right, d.left + d.wide)
+      bottom = Math.max(bottom, d.top + d.high)
+    end
+    local m = DisplayMap.margin * 2.0
+    local k = Math.min(Math.max(size.width - m, 10.0) / (right - left), Math.max(size.height - m, 10.0) / (bottom - top))
+    local x = (size.width - (right - left) * k) / 2.0 - left * k
+    local y = (size.height - (bottom - top) * k) / 2.0 - top * k
+    return k, x, y
+  end
+
+  -- Display `i`'s box in this view, dragged or in its place.
+  fn box(el: Element, i: integer) -> Rect
+    local d = self.displays[i]!
+    local k, x, y = self.fit(el.size)
+    local bag = el.data.scratch
+    local bx = x + d.left * k
+    local by = y + d.top * k
+    if ((bag.held as integer?) ?? 0) == i then
+      bx += (bag.dx as float?) ?? 0.0
+      by += (bag.dy as float?) ?? 0.0
+    end
+    return Rect(bx, by, d.wide * k, d.high * k)
+  end
+
+  fn handleEvent(el: Element, event: PointerEvent, x: float, y: float, inside: boolean) -> boolean
+    local bag = el.data.scratch
+    local held = (bag.held as integer?) ?? 0
+    match event.kind
+      case PointerKind.Down then
+        if not inside or not event.isPrimary() or #self.displays < 2 then
+          return false
+        end
+        for i = 1, #self.displays do
+          local b = self.box(el, i)
+          if x >= b.x and y >= b.y and x < b.x + b.width and y < b.y + b.height then
+            bag.held = i
+            bag.fromX = x
+            bag.fromY = y
+            bag.dx = 0.0
+            bag.dy = 0.0
+            el.markNeedsPaint()
+            return true
+          end
+        end
+        return false
+      case PointerKind.Move then
+        if held == 0 then
+          return false
+        end
+        bag.dx = x - ((bag.fromX as float?) ?? x)
+        bag.dy = y - ((bag.fromY as float?) ?? y)
+        el.markNeedsPaint()
+        return true
+      case PointerKind.Up then
+        if held == 0 then
+          return false
+        end
+        local k, _, _ = self.fit(el.size)
+        local dx = (bag.dx as float?) ?? 0.0
+        local dy = (bag.dy as float?) ?? 0.0
+        bag.held = 0
+        el.markNeedsPaint()
+        local d: WmDisplay? = self.displays[held]
+        if d != nil and Math.sqrt(dx * dx + dy * dy) >= DisplayMap.slack then
+          self.onMoved(d!, d!.left + dx / k, d!.top + dy / k)
+        end
+        return true
+      case _ then return false
+    end
+  end
+
+  fn paint(el: Element, x: float, y: float) -> nil
+    local held = (el.data.scratch.held as integer?) ?? 0
+    for i = 1, #self.displays do
+      if i != held then
+        self.draw(el, i, x, y)
+      end
+    end
+    -- The one dragged over the others.
+    if held > 0 and held <= #self.displays then
+      self.draw(el, held, x, y)
+    end
+  end
+
+  local fn draw(el: Element, i: integer, x: float, y: float) -> nil
+    local d = self.displays[i]!
+    local b = self.box(el, i)
+    -- A hair apart, so two side by side are two.
+    local bx = (Math.floor(x + b.x + 0.5) as float) + 1.0
+    local by = (Math.floor(y + b.y + 0.5) as float) + 1.0
+    local w = Math.max((Math.floor(b.width + 0.5) as float) - 2.0, 8.0)
+    local h = Math.max((Math.floor(b.height + 0.5) as float) - 2.0, 8.0)
+    local r = SystemLook.corner(5.0)
+    local a = SystemLook.accent
+    Graphics.setColor(a.r, a.g, a.b, 1.0)
+    Graphics.rectangle("fill", bx, by, w, h, r)
+    if d.main then
+      Graphics.setColor(1.0, 1.0, 1.0, 0.92)
+      local sx, sy, sw, sh = Graphics.getScissor()
+      Graphics.intersectScissor(bx, by, w, Math.max(h * 0.07, 4.0))
+      Graphics.rectangle("fill", bx, by, w, h, r)
+      Graphics.setScissor(sx, sy, sw, sh)
+    end
+    local style = TextStyle(Colors.textOnAccent(), TextRole.Caption1.size())
+    local said = style.truncated(d.name, w - 12.0)
+    local size = style.measure(said)
+    if said != "" and size.width <= w - 8.0 and size.height < h - 8.0 then
+      style.draw(said, Math.floor(bx + (w - size.width) / 2.0) as float, Math.floor(by + (h - size.height) / 2.0) as float)
+    end
+  end
+end

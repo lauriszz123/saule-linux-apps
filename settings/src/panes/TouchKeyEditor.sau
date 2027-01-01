@@ -63,6 +63,7 @@ export class TouchKeyEditor
     local out: table<table<string>> = {
       {"shift", "Shift"},
       {"next", "Next Layout"},
+      {"clipboard", "Clipboard History"},
       {"hide", "Hide Keyboard"},
       {"mod:ctrl", "Control"},
       {"mod:alt", "Option (Alt)"},

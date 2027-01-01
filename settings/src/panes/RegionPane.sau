@@ -1,23 +1,31 @@
 -- The language, how dates are written, the day a week starts on, and
 -- whether temperatures are in degrees Celsius or Fahrenheit: in the menu
 -- bar, on the lock screen, in the Calendar, Weather and wherever an app
--- picks a date. A language written right to left lays apps out mirrored.
+-- picks a date; and the country, whose formats Linux apps use.
+-- A language written right to left lays apps out mirrored.
 
 from uikit import *
-from model import SystemSettings
-from views import Group, PaneTitle, Row, Said
+from "wmapi" import WmSettings
+from model import Countries, SystemSettings
+from panes.DateTimePane import DateTimePane
+from views import Field, Group, PaneTitle, Row, Said
 
 export class RegionPane extends View
   settings: SystemSettings
+  refresh: Action
   changed: Action
+
+  -- How many countries a search lists.
+  static rows: integer = 8
 
   -- The languages there are, by code, and each named in itself.
   static const codes: table<string> = {"en", "ar", "he", "fa", "ur"}
   static const names: table<string> = {"English", "العربية", "עברית", "فارسی", "اردو"}
 
-  fn init(settings: SystemSettings, changed: Action, key: string? = nil)
+  fn init(settings: SystemSettings, refresh: Action, changed: Action, key: string? = nil)
     self.super(key)
     self.settings = settings
+    self.refresh = refresh
     self.changed = changed
   end
 
@@ -66,7 +74,7 @@ export class RegionPane extends View
         changed()
       end
     )
-    return Said.pane({
+    local items: table<View> = {
       PaneTitle("Language & Region"),
       Group("Language", {Row("Language", language)}),
       Said.note("Apps opened after the change use the new language. Arabic, Hebrew, Persian and Urdu are written right to left, and apps are laid out from the right."),
@@ -76,6 +84,47 @@ export class RegionPane extends View
         Row("Temperature", temperature),
       }),
       Said.note("The menu bar shows the new format at once. Apps opened after the change use it."),
-    })
+    }
+    for view in self.country(context) do
+      Table.insert(items, view)
+    end
+    return Said.pane(items)
+  end
+
+  -- The country or region, and a search for another.
+  local fn country(context: BuildContext) -> table<View>
+    local settings = self.settings
+    local refresh = self.refresh
+    local query = context.state("query", "")
+    local now = Countries.named(settings.machine.region)
+    if now == "" then
+      now = "Not set"
+    end
+    local search = Field(query.text(""), "Search for a country or region", fn(text: string)
+      query.set(text)
+    end)
+    local out: table<View> = {
+      Group("Linux Apps", {Row("Formats", Said(now)), Row("Change", search)}),
+    }
+    local found: table<View> = {}
+    for country in Countries.matching(query.text("")) do
+      if #found < RegionPane.rows then
+        local code = country[1]
+        Table.insert(found, DateTimePane.row(country[2], "", fn()
+          settings.tell(fn(wm: WmSettings)
+            wm.setRegion(code)
+          end)
+          query.set("")
+          refresh()
+        end))
+      end
+    end
+    if #found > 0 then
+      Table.insert(out, Group("Countries and Regions", found))
+    elseif String.trim(query.text("")) != "" then
+      Table.insert(out, Said.note("No matching country or region."))
+    end
+    Table.insert(out, Said.note("Linux apps opened after the change write dates, times and numbers the way this country or region does."))
+    return out
   end
 end

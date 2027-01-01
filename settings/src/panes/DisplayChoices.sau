@@ -1,0 +1,308 @@
+-- Displays' first groups: how the displays plugged in stand beside each
+-- other, whether they mirror, and for each what it is used as, its
+-- resolution, refresh rate and scale. The window manager keeps it for each
+-- display, and for those used together.
+--
+-- With one display that has one mode there is nothing to choose, and
+-- nothing here. A tablet and a phone mirror their screen, as an iPad and an
+-- iPhone do: only the other display's resolution is a choice.
+
+from uikit import *
+from "wmapi" import WmDisplay, WmSettings
+from model import SystemSettings
+from views import DisplayMap, Said
+
+export class DisplayChoices
+  static scales: table<string> = {"0.00", "1.00", "1.25", "1.50", "1.75", "2.00"}
+  static scaleNames: table<string> = {"Auto", "100%", "125%", "150%", "175%", "200%"}
+  -- Where a display is to the main one, and how it is said.
+  static sides: table<string> = {"Left of main display", "Right of main display", "Above main display", "Below main display"}
+  static wide: float = 200.0
+
+  static fn items(settings: SystemSettings, refresh: Action) -> table<View>
+    local machine = settings.machine
+    local displays = machine.displays
+    local touch = machine.tabletDevice()
+    local items: table<View> = {}
+    if #displays == 0 then
+      return items
+    end
+    local lit: table<WmDisplay> = {}
+    for display in displays do
+      if not display.dark then
+        Table.insert(lit, display)
+      end
+    end
+    local mirrored = machine.displaysMirrored
+    if #lit > 1 and not touch then
+      if not mirrored then
+        Table.insert(items, Group("Arrangement", {DisplayMap(lit, fn(display: WmDisplay, left: float, top: float)
+          DisplayChoices.move(settings, display, left, top)
+          refresh()
+        end)}))
+        Table.insert(items, Said.note("Drag the displays to match how they are positioned. The Dock is on the main display."))
+      end
+      local mirror = Toggle(value: mirrored, onChanged: fn(on: boolean)
+        DisplayChoices.arrange(settings, displays[1]!.id, on)
+        refresh()
+      end)
+      Table.insert(items, Group("Multiple Displays", {Row("Mirror displays", mirror)}))
+    end
+    for display in displays do
+      local rows = DisplayChoices.rows(settings, display, #lit > 1 and not touch and not mirrored, refresh)
+      if #rows > 0 and (#displays > 1 or #display.modes > 1) then
+        Table.insert(items, Group(display.name, rows, key: "display " .. display.id))
+      end
+    end
+    if touch and #displays > 1 then
+      Table.insert(items, Said.note("Connected displays mirror the built-in display."))
+    end
+    return items
+  end
+
+  -- One display's rows; `arranged`: it has a place of its own.
+  static local fn rows(settings: SystemSettings, display: WmDisplay, arranged: boolean, refresh: Action) -> table<View>
+    local rows: table<View> = {}
+    if display.dark then
+      Table.insert(rows, Row.value("Status", "Off while the lid is closed"))
+      return rows
+    end
+    if arranged then
+      local use = Picker(
+        value: DisplayChoices.useOf(display),
+        options: {"Main display", "Extended display"},
+        width: DisplayChoices.wide,
+        onChanged: fn(use: string)
+          DisplayChoices.useAs(settings, display, use == "Main display")
+          refresh()
+        end
+      )
+      Table.insert(rows, Row("Use as", use))
+      if not display.main then
+        local place = Picker(
+          value: DisplayChoices.sideOf(settings, display),
+          options: DisplayChoices.sides,
+          width: DisplayChoices.wide,
+          onChanged: fn(side: string)
+            local left, top = DisplayChoices.beside(settings.machine.displays[1]!, display, side)
+            DisplayChoices.move(settings, display, left, top)
+            refresh()
+          end
+        )
+        Table.insert(rows, Row("Position", place))
+      end
+    end
+
+    local sizes, rates = DisplayChoices.modes(display)
+    local now = DisplayChoices.sizeSaid(display.width, display.height)
+    if #sizes > 1 then
+      local size = Picker(value: now, options: sizes, width: DisplayChoices.wide, onChanged: fn(size: string)
+        DisplayChoices.setSize(settings, display, size)
+        refresh()
+      end)
+      Table.insert(rows, Row("Resolution", size))
+    else
+      Table.insert(rows, Row.value("Resolution", now))
+    end
+    local hertz = DisplayChoices.rateSaid(display.rate)
+    if #rates > 1 then
+      local rate = Picker(value: hertz, options: rates, width: DisplayChoices.wide, onChanged: fn(said: string)
+        for mode in display.modes do
+          local w, h, each = DisplayChoices.mode(mode)
+          if w == display.width and h == display.height and DisplayChoices.rateSaid(each) == said then
+            DisplayChoices.set(settings, display, w, h, each, display.scale)
+            break
+          end
+        end
+        refresh()
+      end)
+      Table.insert(rows, Row("Refresh rate", rate))
+    elseif display.rate > 0.0 then
+      Table.insert(rows, Row.value("Refresh rate", hertz))
+    end
+    -- Where it is the only one lit it has its scale here too.
+    if #settings.machine.displays > 1 and not settings.machine.displaysMirrored and not settings.machine.tabletDevice() then
+      local scale = DisplayChoices.scaling(display.scale, fn(scale: float)
+        DisplayChoices.set(settings, display, display.width, display.height, display.rate, scale)
+        refresh()
+      end)
+      Table.insert(rows, Row("Scale", scale))
+    end
+    return rows
+  end
+
+  -- What chooses a scale: `now` (0 what suits the display), and what is
+  -- done with another. One that opens: side by side, the six do not fit a
+  -- phone's width.
+  static fn scaling(now: float, chosen: fn(float) -> nil) -> View
+    local said = DisplayChoices.scaleNames[1]!
+    for i = 2, #DisplayChoices.scales do
+      if Math.abs(((DisplayChoices.scales[i]! as float?) ?? 0.0) - now) < 0.01 then
+        said = DisplayChoices.scaleNames[i]!
+      end
+    end
+    return Picker(value: said, options: DisplayChoices.scaleNames, width: DisplayChoices.wide, onChanged: fn(name: string)
+      for i = 1, #DisplayChoices.scaleNames do
+        if DisplayChoices.scaleNames[i] == name then
+          chosen((DisplayChoices.scales[i]! as float?) ?? 0.0)
+        end
+      end
+    end)
+  end
+
+  static local fn useOf(display: WmDisplay) -> string
+    if display.main then
+      return "Main display"
+    end
+    return "Extended display"
+  end
+
+  -- "1920x1080 59.94" in its parts.
+  static fn mode(said: string) -> (integer, integer, float)
+    local part = String.split(said, " ")
+    local size = String.split(part[1] ?? "", "x")
+    return ((size[1] ?? "") as integer?) ?? 0, ((size[2] ?? "") as integer?) ?? 0, ((part[2] ?? "") as float?) ?? 0.0
+  end
+
+  static local fn sizeSaid(width: integer, height: integer) -> string
+    return tostring(width) .. " × " .. tostring(height)
+  end
+
+  -- "60 Hz", "59.94 Hz".
+  static fn rateSaid(rate: float) -> string
+    local whole = Math.floor(rate + 0.5)
+    if Math.abs(rate - (whole as float)) < 0.02 then
+      return tostring(whole) .. " Hz"
+    end
+    return String.format("%.2f", rate) .. " Hz"
+  end
+
+  -- The sizes it can have, the largest first, and the rates at the one it
+  -- has, the fastest first.
+  static fn modes(display: WmDisplay) -> (table<string>, table<string>)
+    local modes: table<table<float>> = {}
+    for mode in display.modes do
+      local w, h, rate = DisplayChoices.mode(mode)
+      if w > 0 and h > 0 then
+        Table.insert(modes, {w as float, h as float, rate})
+      end
+    end
+    Table.sort(modes, fn(a: table<float>, b: table<float>) -> boolean
+      if a[1]! != b[1]! then
+        return a[1]! > b[1]!
+      end
+      if a[2]! != b[2]! then
+        return a[2]! > b[2]!
+      end
+      return a[3]! > b[3]!
+    end)
+    local sizes: table<string> = {}
+    local rates: table<string> = {}
+    for mode in modes do
+      local size = DisplayChoices.sizeSaid(mode[1]! as integer, mode[2]! as integer)
+      if sizes[#sizes] != size then
+        Table.insert(sizes, size)
+      end
+      local rate = DisplayChoices.rateSaid(mode[3]!)
+      if size == DisplayChoices.sizeSaid(display.width, display.height) and rates[#rates] != rate then
+        Table.insert(rates, rate)
+      end
+    end
+    return sizes, rates
+  end
+
+  -- Another size, at the rate nearest the one it has.
+  static local fn setSize(settings: SystemSettings, display: WmDisplay, size: string) -> nil
+    local best = -1.0
+    local wide = 0
+    local high = 0
+    for mode in display.modes do
+      local w, h, rate = DisplayChoices.mode(mode)
+      if DisplayChoices.sizeSaid(w, h) == size and (best < 0.0 or Math.abs(rate - display.rate) < Math.abs(best - display.rate)) then
+        best = rate
+        wide = w
+        high = h
+      end
+    end
+    if best > 0.0 then
+      DisplayChoices.set(settings, display, wide, high, best, display.scale)
+    end
+  end
+
+  static local fn set(settings: SystemSettings, display: WmDisplay, w: integer, h: integer, rate: float, scale: float) -> nil
+    settings.tell(fn(wm: WmSettings)
+      wm.setDisplay(display.id, w, h, rate, scale)
+    end)
+  end
+
+  static local fn useAs(settings: SystemSettings, display: WmDisplay, main: boolean) -> nil
+    if main == display.main then
+      return
+    end
+    local id = display.id
+    if not main then
+      -- Another is, then: the next.
+      for other in settings.machine.displays do
+        if not other.main and not other.dark then
+          id = other.id
+          break
+        end
+      end
+    end
+    DisplayChoices.arrange(settings, id, false)
+  end
+
+  static local fn arrange(settings: SystemSettings, main: string, mirrored: boolean) -> nil
+    settings.tell(fn(wm: WmSettings)
+      wm.arrangeDisplays(main, {}, mirrored)
+    end)
+  end
+
+  -- `moved` let go at (`left`, `top`), in points from the main one.
+  static local fn move(settings: SystemSettings, moved: WmDisplay, left: float, top: float) -> nil
+    local places: table<string> = {}
+    local main = ""
+    for display in settings.machine.displays do
+      local x = display.left
+      local y = display.top
+      if display.id == moved.id then
+        x = left
+        y = top
+      end
+      if display.main then
+        main = display.id
+      end
+      if not display.dark then
+        Table.insert(places, display.id .. "\t" .. String.format("%.1f", x) .. "\t" .. String.format("%.1f", y))
+      end
+    end
+    settings.tell(fn(wm: WmSettings)
+      wm.arrangeDisplays(main, places, false)
+    end)
+  end
+
+  static fn sideOf(settings: SystemSettings, display: WmDisplay) -> string
+    local main = settings.machine.displays[1]!
+    if display.left + display.wide <= main.left + 1.0 then
+      return DisplayChoices.sides[1]!
+    elseif display.left >= main.left + main.wide - 1.0 then
+      return DisplayChoices.sides[2]!
+    elseif display.top + display.high <= main.top + 1.0 then
+      return DisplayChoices.sides[3]!
+    end
+    return DisplayChoices.sides[4]!
+  end
+
+  -- Where `display` goes on that side of `main`, level with its top or
+  -- its left edge.
+  static fn beside(main: WmDisplay, display: WmDisplay, side: string) -> (float, float)
+    if side == DisplayChoices.sides[1] then
+      return main.left - display.wide, main.top
+    elseif side == DisplayChoices.sides[2] then
+      return main.left + main.wide, main.top
+    elseif side == DisplayChoices.sides[3] then
+      return main.left, main.top - display.high
+    end
+    return main.left, main.top + main.high
+  end
+end

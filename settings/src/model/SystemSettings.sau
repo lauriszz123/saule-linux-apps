@@ -38,6 +38,10 @@ export class SystemSettings
   -- Every key comes to Settings, while a shortcut is recorded.
   recording: boolean
 
+  -- The pane open, by its place among all of them (`Sidebar.every`); 0
+  -- for the list, or none opened yet.
+  shownPane: integer
+
   -- Why there is no connection, or "" when there is one.
   problem: string
 
@@ -59,6 +63,7 @@ export class SystemSettings
     self.appList = nil
     self.keys = {}
     self.recording = false
+    self.shownPane = 0
     self.problem = ""
     self.wm = nil
     self.given = service
@@ -194,6 +199,7 @@ export class SystemSettings
       machine.form,
       machine.name,
       machine.timeZone,
+      machine.region,
       machine.person,
       machine.account,
       tostring(machine.hasPassword),
@@ -236,6 +242,14 @@ export class SystemSettings
     end
     for output in machine.outputs do
       Table.insert(parts, output.name .. tostring(output.chosen))
+    end
+    Table.insert(parts, tostring(machine.displaysMirrored))
+    for display in machine.displays do
+      Table.insert(parts, String.join(" ", {
+        display.id, display.name, tostring(display.main), tostring(display.dark),
+        tostring(display.width), tostring(display.height), tostring(display.rate),
+        tostring(display.scale), tostring(display.scaleNow), tostring(display.left), tostring(display.top),
+      }))
     end
     for device in machine.bluetoothDevices do
       Table.insert(

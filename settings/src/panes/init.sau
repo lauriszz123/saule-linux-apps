@@ -14,6 +14,8 @@ export from StoragePane import *
 export from AboutPane import *
 export from OfflinePane import *
 export from SoundPane import *
+export from DisplayChoices import *
+export from InactiveChoices import *
 export from DisplaysPane import *
 export from NetworkPane import *
 export from WifiPane import *

@@ -1,0 +1,39 @@
+from uikit import *
+from "wmapi" import FakeWm, Presets, WmSettings
+from model import SystemSettings
+from views import BackLink
+from SettingsWindow import SettingsWindow
+from support.Service import service, laptop
+
+-- Every accent is there to touch on the narrowest screens: in one row
+-- they did not fit a 720 px tablet, and the first was not drawn.
+describe "Accent colours" do
+  local t: Tester? = nil
+
+  before do
+    SettingsWindow.wanted = 0
+    BackLink.within = false
+    FakeWm.install()
+    Touch.setOn(true)
+  end
+
+  after do
+    t!.close()
+    Touch.setOn(false)
+    FakeWm.remove()
+  end
+
+  for width in {320, 390, 720, 800} do
+    test ("all whole on a screen " .. width .. " px wide") do
+      local settings = SystemSettings(service(laptop()))
+      t = Tester(SettingsWindow(settings, first: SettingsWindow.place("Appearance")), width: width, height: 1000)
+      t!.settle()
+      for preset in Presets.accents do
+        local dot = t!.find(preset.title, AccessRole.Radio).frame
+        expect(dot.width).toBe(40.0)
+        expect(dot.height).toBe(40.0)
+        expect(dot.x >= 0.0 and dot.x + dot.width <= (width as float)).toBeTrue()
+      end
+    end
+  end
+end

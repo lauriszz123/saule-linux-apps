@@ -32,9 +32,10 @@ export class AppearancePane extends View
     self.changed = changed
   end
 
-  -- How large an accent's swatch is: a finger's size on a tablet.
+  -- How large an accent's swatch is: a finger's size on a tablet, 44
+  -- with the room between two.
   static fn swatch() -> float
-    return Touch.pick(22.0, 32.0)
+    return Touch.pick(22.0, 40.0)
   end
 
   fn body(context: BuildContext) -> View
@@ -55,7 +56,8 @@ export class AppearancePane extends View
         changed()
       end
       local sized = swatch.frame(width: AppearancePane.swatch(), height: AppearancePane.swatch())
-      Table.insert(swatches, Pressable(sized, onTap: pick))
+      Table.insert(swatches, Pressable(sized, onTap: pick)
+        .accessibility(role: AccessRole.Radio, label: preset.title, selected: preset.name == options.accent))
     end
     -- The wheel opens the colour panel, as a Mac's colour well does: a
     -- colour chosen there is the accent.
@@ -64,7 +66,9 @@ export class AppearancePane extends View
       options.accent = Presets.custom(c.r, c.g, c.b)
       changed()
     end))
-    local accentRows: table<View> = {Row(current.title, HStack(spacing: 4.0, children: swatches))}
+    -- On more than one line where they do not all fit: a narrow tablet or
+    -- a phone, whose dots are a finger's size.
+    local accentRows: table<View> = {Row(current.title, FlowStack(spacing: 4.0, runSpacing: 4.0, children: swatches))}
 
     -- What is selected: the accent's colour, or one of its own.
     local highlightNames: table<string> = {"Accent Colour"}

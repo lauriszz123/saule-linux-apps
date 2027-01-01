@@ -428,13 +428,14 @@ export class KeyboardPane extends View
       for key in keys do
         Table.insert(all, key)
       end
-      return Shortcut(all, color: SystemLook.dimText, size: 11.0)
+      -- Said too: the caps are only drawn.
+      return Shortcut(all, color: SystemLook.dimText, size: 11.0).accessibility(role: AccessRole.Text, value: Table.concat(all, " "))
     end
     local rows: table<View> = {
       Row("Focus window in direction", with({"arrows"})),
       Row("Swap window in direction", with({"shift", "arrows"})),
-      Row("Switch to workspace", with({"1–4"})),
-      Row("Move window to workspace", with({"shift", "1–4"})),
+      Row("Switch to desktop", with({"1–9"})),
+      Row("Move window to desktop", with({"shift", "1–9"})),
     }
     return rows
   end

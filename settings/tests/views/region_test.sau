@@ -1,0 +1,42 @@
+import shine
+from uikit import *
+from "wmapi" import WmSettings
+from model import Countries, SystemSettings
+from panes import RegionPane
+from support.Service import laptop, service
+
+test "the country is searched for by name, and asked of the system" do
+  local machine = laptop()
+  machine.region = "LT"
+  local wm = service(machine)
+  local asked: table<string> = {}
+  Mock.on(wm, "setRegion", fn(code: string) -> nil
+    Table.insert(asked, code)
+  end)
+  local nothing = fn()
+  end
+  local settings = SystemSettings(wm)
+  settings.connect()
+  local t = Tester(RegionPane(settings, nothing, nothing), width: 800, height: 900)
+  t.settle()
+  expect(Countries.named(settings.machine.region)).toBe("Lithuania")
+  t.tap("Search for a country or region")
+  t.typeText("germ")
+  t.settle()
+  t.tap("Germany")
+  expect(asked).toEqual({"DE"})
+  for problem in Tester.everywhere(fn() -> View
+    return RegionPane(settings, nothing, nothing)
+  end) do
+    Table.insert(asked, problem)
+  end
+  expect(asked).toEqual({"DE"})
+  t.close()
+end
+
+test "a name is found from its beginning first" do
+  expect(Countries.named("GB")).toBe("United Kingdom")
+  expect(Countries.named("")).toBe("")
+  expect(Countries.matching("ir")[1][2]).toBe("Iran")
+  expect(#Countries.matching(" ")).toBe(0)
+end

@@ -1,0 +1,141 @@
+from uikit import *
+from "wmapi" import FakeWm, MachineInfo, WmDisplay, WmSettings
+from model import SystemSettings
+from views import BackLink
+from SettingsWindow import SettingsWindow
+from panes import DisplayChoices
+from theme import Style
+from support.Service import service, laptop
+
+-- Displays with more than one: how they stand, which is the main one,
+-- whether they mirror, and each one's own modes and scale.
+
+describe "Several displays" do
+  local fake: WmSettings? = nil
+  local machine: MachineInfo? = nil
+  local t: Tester? = nil
+
+  local display = fn(id: string, name: string, w: integer, h: integer, left: float, modes: table<string>) -> WmDisplay
+    local d = WmDisplay()
+    d.id = id
+    d.name = name
+    d.width = w
+    d.height = h
+    d.rate = 60.0
+    d.modes = modes
+    d.left = left
+    d.wide = w as float
+    d.high = h as float
+    return d
+  end
+
+  local two = fn() -> nil
+    local own = display("BOE-1-1", "Built-in Display", 1280, 800, 0.0, {"1280x800 60.00"})
+    own.builtIn = true
+    own.main = true
+    local other = display("DEL-2-2", "DELL U2415", 1920, 1200, 1280.0, {"1920x1200 59.95", "1920x1200 60.00", "1920x1200 50.00", "1280x720 60.00", "1280x720 59.94"})
+    machine!.displays = {own, other}
+  end
+
+  local open = fn(width: integer) -> nil
+    local at = SettingsWindow.place("Displays")
+    t = Tester(SettingsWindow(SystemSettings(fake!), first: at), width: width, height: 900)
+  end
+
+  before do
+    SettingsWindow.wanted = 0
+    BackLink.within = false
+    FakeWm.install()
+    machine = laptop()
+    fake = service(machine!)
+    Mock.stub(fake!, "setDisplay", nil)
+    Mock.stub(fake!, "arrangeDisplays", nil)
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "one that can only be as it is has nothing to choose" do
+    two()
+    Table.remove(machine!.displays, 2)
+    open(900)
+    expect(t!.has("Arrangement")).toBeFalse()
+    expect(t!.has("Built-in Display")).toBeFalse()
+    expect(t!.has("Mirror displays")).toBeFalse()
+  end
+
+  test "each has a group, and the arrangement is drawn" do
+    two()
+    open(900)
+    expect(t!.has("Arrangement")).toBeTrue()
+    expect(t!.has("DELL U2415")).toBeTrue()
+    expect(t!.has("Built-in Display")).toBeTrue()
+    t!.snapshot("displays", tolerance: 8)
+  end
+
+  test "mirroring is switched on" do
+    two()
+    open(900)
+    t!.tap("Mirror displays", AccessRole.Toggle)
+    expect(Mock.calls(fake!, "arrangeDisplays")).toEqual({{"BOE-1-1", {}, true}})
+  end
+
+  test "sizes are listed once, largest first, and rates for the size it has" do
+    two()
+    open(900)
+    local sizes, rates = DisplayChoices.modes(machine!.displays[2]!)
+    expect(sizes).toEqual({"1920 × 1200", "1280 × 720"})
+    expect(rates).toEqual({"60 Hz", "59.95 Hz", "50 Hz"})
+  end
+
+  test "a tablet's mirror its screen: no arrangement, only the other's resolution" do
+    two()
+    machine!.form = "tablet"
+    machine!.device = "tablet"
+    machine!.displaysMirrored = true
+    open(900)
+    expect(t!.has("Arrangement")).toBeFalse()
+    expect(t!.has("Mirror displays")).toBeFalse()
+    expect(t!.has("DELL U2415")).toBeTrue()
+    expect(t!.has("Connected displays mirror the built-in display.")).toBeTrue()
+  end
+
+  test "a display's side of the main one, and where it goes on another" do
+    two()
+    open(900)
+    local settings = SystemSettings(fake!)
+    local other = machine!.displays[2]!
+    expect(DisplayChoices.sideOf(settings, other)).toBe("Right of main display")
+    local left, top = DisplayChoices.beside(machine!.displays[1]!, other, "Above main display")
+    expect(left).toBe(0.0)
+    expect(top).toBe(-1200.0)
+  end
+
+  test "a display dragged goes where it is let go" do
+    two()
+    open(900)
+    -- From the middle of the monitor's box, down.
+    t!.dragAt(612.0, 180.0, 0.0, 30.0)
+    local calls = Mock.calls(fake!, "arrangeDisplays")
+    expect(#calls).toBe(1)
+    local places = (calls[1]![2]! as table<string>)!
+    expect(calls[1]![1]!).toBe("BOE-1-1")
+    expect(places[1]!).toBe("BOE-1-1\t0.0\t0.0")
+    expect(String.starts(places[2]!, "DEL-2-2\t1280.0\t")).toBeTrue()
+    expect(String.ends(places[2]!, "\t0.0")).toBeFalse()
+    -- And a press alone moves nothing.
+    t!.dragAt(612.0, 180.0, 0.0, 0.0)
+    expect(#Mock.calls(fake!, "arrangeDisplays")).toBe(1)
+  end
+
+  test "several fit on every device" do
+    expect(Tester.everywhere(fn() -> View
+      two()
+      Style.follow()
+      return SettingsWindow(SystemSettings(fake!), first: SettingsWindow.place("Displays"))
+    end)).toEqual({})
+    open(900)
+  end
+end

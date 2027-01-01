@@ -6,6 +6,8 @@ from uikit import *
 from "wmapi" import WmSettings
 from model import SystemSettings
 from theme import Style
+from DisplayChoices import DisplayChoices
+from InactiveChoices import InactiveChoices
 from views import Group, PaneTitle, Row, Said, SliderControl, SystemUpdateCard
 
 export class DisplaysPane extends View
@@ -32,8 +34,12 @@ export class DisplaysPane extends View
     local info = settings.info
     local refresh = self.refresh
 
+    -- Each display plugged in, and how they stand beside each other.
+    local several = #machine.displays > 1
+    local choices = DisplayChoices.items(settings, refresh)
+
     local rows: table<View> = {}
-    if info.screenWidth > 0 then
+    if info.screenWidth > 0 and #choices == 0 then
       local size = info.screenWidth .. " × " .. info.screenHeight
       Table.insert(rows, Row("Resolution", Said(size)))
     end
@@ -42,7 +48,13 @@ export class DisplaysPane extends View
       Table.insert(rows, Row("Graphics", Said(info.graphics)))
     end
 
-    local items: table<View> = {PaneTitle("Displays"), Group("Display", rows)}
+    local items: table<View> = {PaneTitle("Displays")}
+    for item in choices do
+      Table.insert(items, item)
+    end
+    if #rows > 0 then
+      Table.insert(items, Group("Display", rows))
+    end
 
     -- Every graphics chip the system lists, and what the screen is drawn
     -- by: on every system, so a problem shows wherever it is met, in a
@@ -83,19 +95,14 @@ export class DisplaysPane extends View
 
     -- How large everything is drawn: on Saule Linux's own screen. Nested
     -- in another desktop, that desktop decides.
-    if machine.managed and settings.info.host == "saule" then
+    -- With several, each has its own above.
+    if machine.managed and settings.info.host == "saule" and (not several or machine.displaysMirrored) then
       local options = settings.options
-      local chosen = String.format("%.2f", options.scale)
       local changed = self.changed
-      local size = Segmented(
-        {"0.00", "1.00", "1.25", "1.50", "1.75", "2.00"},
-        {"Auto", "100%", "125%", "150%", "175%", "200%"},
-        chosen,
-        fn(choice: string)
-          options.scale = (choice as float?) ?? 0.0
-          changed()
-        end
-      )
+      local size = DisplayChoices.scaling(options.scale, fn(scale: float)
+        options.scale = scale
+        changed()
+      end)
       Table.insert(items, Group("Scaling", {Row("Display scale", size)}))
       Table.insert(
         items,
@@ -127,67 +134,9 @@ export class DisplaysPane extends View
       )
     end
 
-    -- Left alone: when the screen dims, and when it locks. On Saule
-    -- Linux's own screen; nested, the other desktop does its own.
-    if machine.managed and settings.info.host == "saule" then
-      local options = settings.options
-      local changed = self.changed
-      local dim = Segmented(
-        {"0", "60", "120", "300", "600"},
-        {"Never", "1 min", "2 min", "5 min", "10 min"},
-        tostring(options.dimAfter),
-        fn(choice: string)
-          options.dimAfter = (choice as integer?) ?? 0
-          changed()
-        end
-      )
-      local rows: table<View> = {Row("Dim display after", dim)}
-      -- How dim: how much of its brightness the screen keeps. And
-      -- whether what is on it is blurred as it dims.
-      local how = Segmented(
-        {"10", "30", "50", "70"},
-        {"10%", "30%", "50%", "70%"},
-        tostring(options.dimTo),
-        fn(choice: string)
-          options.dimTo = (choice as integer?) ?? 30
-          changed()
-        end
-      )
-      Table.insert(rows, Row("Dimmed brightness", how))
-      -- A tablet only dims, as an iPad does.
-      if not machine.tabletDevice() then
-        local blur = Toggle(value: options.dimBlur, onChanged: fn(on: boolean)
-          options.dimBlur = on
-          changed()
-        end)
-        Table.insert(rows, Row("Blur display when dimmed", blur))
-      end
-      local said = "Time is measured from the last keyboard or pointer activity."
-      -- A tablet left alone turns its screen off and locks, password or
-      -- not, as an iPad's Auto-Lock does.
-      if machine.tabletDevice() then
-        said = "Time is measured from the last touch."
-      end
-      if machine.tabletDevice() or machine.hasPassword then
-        local lock = Segmented(
-          {"0", "120", "300", "600", "1800"},
-          {"Never", "2 min", "5 min", "10 min", "30 min"},
-          tostring(options.lockAfter),
-          fn(choice: string)
-            options.lockAfter = (choice as integer?) ?? 0
-            changed()
-          end
-        )
-        local name = "Lock screen after"
-        if machine.tabletDevice() then
-          name = "Auto-Lock"
-        end
-        Table.insert(rows, Row(name, lock))
-      else
-        said ..= " Set a login password to lock the screen automatically."
-      end
-      Table.insert(items, Group("When Inactive", rows))
-      Table.insert(items, Said.note(said))
+    -- Left alone: when it dims, goes off, sleeps and locks.
+    for item in InactiveChoices.items(settings, self.changed) do
+      Table.insert(items, item)
     end
     return Said.pane(items)
   end

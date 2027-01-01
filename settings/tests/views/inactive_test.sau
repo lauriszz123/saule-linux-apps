@@ -1,0 +1,111 @@
+from uikit import *
+from "wmapi" import FakeWm, MachineInfo, SystemInfo, WmSettings
+from model import SystemSettings
+from views import BackLink
+from SettingsWindow import SettingsWindow
+from support.Service import service, laptop
+
+-- "When Inactive": the screen off and the computer asleep, on the battery
+-- and on the power adapter, and the password after that.
+
+describe "When Inactive" do
+  local fake: WmSettings? = nil
+  local machine: MachineInfo? = nil
+  local t: Tester? = nil
+
+  local open = fn() -> nil
+    local at = SettingsWindow.place("Displays")
+    t = Tester(SettingsWindow(SystemSettings(fake!), first: at), width: 900, height: 1400)
+  end
+
+  before do
+    SettingsWindow.wanted = 0
+    BackLink.within = false
+    FakeWm.install()
+    machine = laptop()
+    fake = service(machine!)
+    local info = SystemInfo()
+    info.host = "saule"
+    Mock.stub(fake!, "about", info)
+  end
+
+  after do
+    t!.close()
+    FakeWm.remove()
+  end
+
+  test "a laptop has a time for the battery and one for the power adapter" do
+    open()
+    expect(t!.has("Turn display off on battery when inactive")).toBeTrue()
+    expect(t!.has("Turn display off on power adapter when inactive")).toBeTrue()
+    expect(t!.has("Put computer to sleep on battery when inactive")).toBeTrue()
+    expect(t!.has("Put computer to sleep on power adapter when inactive")).toBeTrue()
+    -- As they come.
+    expect(t!.has("For 5 minutes")).toBeTrue()
+    expect(t!.has("For 30 minutes")).toBeTrue()
+    expect(t!.has("Auto-Lock")).toBeFalse()
+    t!.snapshot("displays when inactive", tolerance: 8)
+  end
+
+  test "a computer without a battery says each once" do
+    machine!.battery = false
+    open()
+    expect(t!.has("Turn display off when inactive")).toBeTrue()
+    expect(t!.has("Put computer to sleep when inactive")).toBeTrue()
+    expect(t!.has("Turn display off on battery when inactive")).toBeFalse()
+  end
+
+  test "a time chosen is sent to the window manager" do
+    machine!.battery = false
+    open()
+    t!.tap("For 30 minutes")
+    t!.pump(3)
+    t!.tap("For 1 hour")
+    t!.pump(3)
+    expect(fake!.options().sleepPower).toBe(3600)
+    expect(fake!.options().screenOffPower).toBe(600)
+  end
+
+  test "the password's time is there only with a password" do
+    open()
+    expect(t!.has("Require password after display is turned off")).toBeFalse()
+    t!.close()
+    machine!.hasPassword = true
+    open()
+    expect(t!.has("Require password after display is turned off")).toBeTrue()
+    t!.tap("Immediately")
+    t!.pump(3)
+    t!.tap("After 5 minutes")
+    t!.pump(3)
+    expect(fake!.options().passwordAfter).toBe(300)
+  end
+
+  -- As a file of before with the lock at "Never" is read.
+  test "a password never asked for is said to be so" do
+    machine!.hasPassword = true
+    open()
+    local others = #t!.findAll("Never")
+    t!.close()
+    fake!.options().passwordAfter = -1
+    open()
+    expect(t!.has("Require password after display is turned off")).toBeTrue()
+    expect(#t!.findAll("Never")).toBe(others + 1)
+    expect(t!.has("Immediately")).toBeFalse()
+    -- The times are the new ones.
+    expect(t!.has("For 5 minutes")).toBeTrue()
+  end
+
+  test "a time written by hand is shown as it is" do
+    fake!.options().screenOffBattery = 90
+    open()
+    expect(t!.has("For 90 seconds")).toBeTrue()
+  end
+
+  test "a tablet has Auto-Lock, and nothing of a computer's" do
+    machine!.device = "tablet"
+    open()
+    expect(t!.has("Auto-Lock")).toBeTrue()
+    expect(t!.has("Put computer to sleep on battery when inactive")).toBeFalse()
+    expect(t!.has("Turn display off on battery when inactive")).toBeFalse()
+  end
+end

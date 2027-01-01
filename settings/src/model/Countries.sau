@@ -1,0 +1,68 @@
+-- The countries and regions there are, by name: the time zone database's
+-- own list, which the system carries (`LT	Lithuania`).
+
+export class Countries
+  static file: string = "/usr/share/zoneinfo/iso3166.tab"
+  static local known: table<table<string>>? = nil
+
+  -- Names said otherwise than the list has them, as the installer does.
+  static local names: table<string, string> = {
+    GB: "United Kingdom",
+    KR: "South Korea",
+    KP: "North Korea",
+    MM: "Myanmar",
+    CD: "Congo (Kinshasa)",
+    CG: "Congo (Brazzaville)",
+    TR: "Türkiye",
+  }
+
+  -- Each as {code, name}.
+  static fn all() -> table<table<string>>
+    if Countries.known == nil then
+      local found: table<table<string>> = {}
+      local file = Io.open(Countries.file, IoMode.Read)
+      if file != nil then
+        for line in String.split(file!.read("a") ?? "", "\n") do
+          local fields = String.split(line, "\t")
+          if #fields >= 2 and String.len(fields[1]) == 2 then
+            Table.insert(found, {fields[1], Countries.names[fields[1]] ?? fields[2]})
+          end
+        end
+        file!.close()
+      end
+      Table.sort(found, fn(a: table<string>, b: table<string>) -> boolean
+        return a[2] < b[2]
+      end)
+      Countries.known = found
+    end
+    return Countries.known!
+  end
+
+  -- What `code` is called; "" for none.
+  static fn named(code: string) -> string
+    for country in Countries.all() do
+      if country[1] == code then
+        return country[2]
+      end
+    end
+    return ""
+  end
+
+  -- Those whose name holds `typed`, those that begin with it first.
+  static fn matching(typed: string) -> table<table<string>>
+    local wanted = String.lower(String.trim(typed))
+    local out: table<table<string>> = {}
+    if wanted == "" then
+      return out
+    end
+    for first in {true, false} do
+      for country in Countries.all() do
+        local name = String.lower(country[2])
+        if String.contains(name, wanted) and String.starts(name, wanted) == first then
+          Table.insert(out, country)
+        end
+      end
+    end
+    return out
+  end
+end

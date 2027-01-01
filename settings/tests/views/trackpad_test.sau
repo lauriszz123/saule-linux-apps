@@ -1,0 +1,51 @@
+from uikit import *
+from "wmapi" import FakeWm, InputDevice, KeyActions, WmSettings
+from model import SystemSettings
+from views import BackLink, ReportRow
+from SettingsWindow import SettingsWindow
+from support.Service import service, laptop
+
+-- The trackpad's gestures have a switch each, and the desktops' keys are
+-- among the shortcuts that can be changed.
+describe "The gestures between desktops" do
+  before do
+    SettingsWindow.wanted = 0
+    BackLink.within = false
+    ReportRow.pressed = 0
+    FakeWm.install()
+  end
+
+  after do
+    FakeWm.remove()
+  end
+
+  test "each has a switch, on at first" do
+    local machine = laptop()
+    local pad = InputDevice()
+    pad.kind = "touchpad"
+    pad.name = "ELAN1010"
+    Table.insert(machine.devices, pad)
+    local wm: WmSettings = service(machine)
+    local t = Tester(SettingsWindow(SystemSettings(wm), first: SettingsWindow.place("Trackpad")), width: 900, height: 1200)
+    t.pump(3)
+    expect(t.has("Swipe between desktops")).toBeTrue()
+    expect(t.has("Mission Control")).toBeTrue()
+    expect(wm.options().trackpadDesktops).toBeTrue()
+    expect(wm.options().trackpadMission).toBeTrue()
+  end
+
+  test "their keys are listed with the other shortcuts" do
+    for name in {"previousDesktop", "nextDesktop"} do
+      expect(KeyActions.known(name)).toBeTrue()
+    end
+    -- No key takes a window along.
+    expect(KeyActions.known("moveToNextDesktop")).toBeFalse()
+    local wm: WmSettings = service(laptop())
+    local t = Tester(SettingsWindow(SystemSettings(wm), first: SettingsWindow.place("Keyboard")), width: 900, height: 3000)
+    t.pump(3)
+    expect(t.has("Move to the next desktop")).toBeTrue()
+    expect(t.has("Move window to the next desktop")).toBeFalse()
+    -- And the ones that cannot be changed say their keys to who hears them.
+    expect(String.contains(t.describe(), "Switch to desktop, super 1–9")).toBeTrue()
+  end
+end

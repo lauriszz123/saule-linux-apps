@@ -45,6 +45,15 @@ describe "The window" do
     expect(wm!.item("View", "Wi-Fi").checked).toBe(false)
   end
 
+  test "keeps the pane open when the window is built anew, as a theme with its own title bar does" do
+    local settings = SystemSettings(fake!)
+    t = Tester(SettingsWindow(settings), width: 900, height: 600)
+    t!.tap("Appearance", AccessRole.ListItem)
+    t!.close()
+    t = Tester(SettingsWindow(settings), width: 900, height: 600)
+    expect(t!.has("Appearance", AccessRole.Heading)).toBeTrue()
+  end
+
   test "opens a pane from the View menu" do
     open(900)
     wm!.choose("View", "Appearance")

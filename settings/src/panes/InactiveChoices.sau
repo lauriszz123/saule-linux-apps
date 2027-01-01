@@ -1,0 +1,200 @@
+-- Displays' "When Inactive": when the screen dims, goes off and the
+-- computer sleeps, each sooner on the battery than on the charger, and
+-- when the password is asked for after that. A desktop has no battery and
+-- says each once; a tablet and a phone have one time, Auto-Lock. On Saule
+-- Linux's own screen; nested, the other desktop does its own.
+
+from uikit import *
+from "wmapi" import MachineInfo, WmOptions
+from model import SystemSettings
+from views import Group, Row, Said
+
+export class InactiveChoices
+  static wide: float = 170.0
+
+  -- Minutes, 0 for never; what is kept is seconds.
+  static offMinutes: table<integer> = {1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 120, 180, 0}
+  static sleepMinutes: table<integer> = {1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 120, 180, 0}
+  static passwordSeconds: table<integer> = {0, 5, 60, 300, 900, 3600, 14400, -1}
+
+  static fn items(settings: SystemSettings, changed: Action) -> table<View>
+    local machine = settings.machine
+    if not machine.managed or settings.info.host != "saule" then
+      return {}
+    end
+    local options = settings.options
+    local tablet = machine.tabletDevice()
+    local rows = InactiveChoices.dimming(options, tablet, changed)
+    local said = "Time is measured from the last keyboard or pointer activity."
+    if tablet then
+      -- Left alone it turns its screen off and locks, password or not, as
+      -- an iPad's Auto-Lock does.
+      said = "Time is measured from the last touch."
+      local lock = Segmented(
+        {"0", "120", "300", "600", "1800"},
+        {"Never", "2 min", "5 min", "10 min", "30 min"},
+        tostring(options.lockAfter),
+        fn(choice: string)
+          options.lockAfter = (choice as integer?) ?? 0
+          changed()
+        end
+      )
+      Table.insert(rows, Row("Auto-Lock", lock))
+      return {Group("When Inactive", rows), Said.note(said)}
+    end
+
+    for row in InactiveChoices.computer(options, machine.battery, changed) do
+      Table.insert(rows, row)
+    end
+    if machine.hasPassword then
+      local password = InactiveChoices.choice(
+        options.passwordAfter,
+        InactiveChoices.passwordSeconds,
+        InactiveChoices.passwordSaid,
+        fn(seconds: integer)
+          options.passwordAfter = seconds
+          changed()
+        end
+      )
+      Table.insert(rows, Row("Require password after display is turned off", password))
+    end
+    said ..= " The computer stays awake while a video plays, a download is running or the screen is being recorded."
+    if not machine.hasPassword then
+      said ..= " Set a login password to lock the screen automatically."
+    end
+    return {Group("When Inactive", rows), Said.note(said)}
+  end
+
+  static local fn dimming(options: WmOptions, tablet: boolean, changed: Action) -> table<View>
+    local dim = Segmented(
+      {"0", "60", "120", "300", "600"},
+      {"Never", "1 min", "2 min", "5 min", "10 min"},
+      tostring(options.dimAfter),
+      fn(choice: string)
+        options.dimAfter = (choice as integer?) ?? 0
+        changed()
+      end
+    )
+    local rows: table<View> = {Row("Dim display after", dim)}
+    -- How dim: how much of its brightness the screen keeps. And whether
+    -- what is on it is blurred as it dims.
+    local how = Segmented(
+      {"10", "30", "50", "70"},
+      {"10%", "30%", "50%", "70%"},
+      tostring(options.dimTo),
+      fn(choice: string)
+        options.dimTo = (choice as integer?) ?? 30
+        changed()
+      end
+    )
+    Table.insert(rows, Row("Dimmed brightness", how))
+    -- A tablet only dims, as an iPad does.
+    if not tablet then
+      local blur = Toggle(value: options.dimBlur, onChanged: fn(on: boolean)
+        options.dimBlur = on
+        changed()
+      end)
+      Table.insert(rows, Row("Blur display when dimmed", blur))
+    end
+    return rows
+  end
+
+  static local fn computer(options: WmOptions, battery: boolean, changed: Action) -> table<View>
+    local minutes = InactiveChoices.minutesSaid
+    local offPower = InactiveChoices.choice(options.screenOffPower, InactiveChoices.seconds(InactiveChoices.offMinutes), minutes, fn(seconds: integer)
+      options.screenOffPower = seconds
+      changed()
+    end)
+    local sleepPower = InactiveChoices.choice(options.sleepPower, InactiveChoices.seconds(InactiveChoices.sleepMinutes), minutes, fn(seconds: integer)
+      options.sleepPower = seconds
+      changed()
+    end)
+    if not battery then
+      local once: table<View> = {
+        Row("Turn display off when inactive", offPower),
+        Row("Put computer to sleep when inactive", sleepPower),
+      }
+      return once
+    end
+    local offBattery = InactiveChoices.choice(options.screenOffBattery, InactiveChoices.seconds(InactiveChoices.offMinutes), minutes, fn(seconds: integer)
+      options.screenOffBattery = seconds
+      changed()
+    end)
+    local sleepBattery = InactiveChoices.choice(options.sleepBattery, InactiveChoices.seconds(InactiveChoices.sleepMinutes), minutes, fn(seconds: integer)
+      options.sleepBattery = seconds
+      changed()
+    end)
+    local each: table<View> = {
+      Row("Turn display off on battery when inactive", offBattery),
+      Row("Turn display off on power adapter when inactive", offPower),
+      Row("Put computer to sleep on battery when inactive", sleepBattery),
+      Row("Put computer to sleep on power adapter when inactive", sleepPower),
+    }
+    return each
+  end
+
+  static local fn seconds(minutes: table<integer>) -> table<integer>
+    local all: table<integer> = {}
+    for one in minutes do
+      Table.insert(all, one * 60)
+    end
+    return all
+  end
+
+  -- A pop-up menu of `values`, each as `said` says it; what is kept now
+  -- is in it too, where it is none of them (written by hand).
+  static local fn choice(now: integer, values: table<integer>, said: fn(integer) -> string, chosen: fn(integer) -> nil) -> View
+    local names: table<string> = {}
+    local offered = values
+    if not Table.contains(values, now) then
+      offered = {now}
+      for value in values do
+        Table.insert(offered, value)
+      end
+    end
+    for value in offered do
+      Table.insert(names, said(value))
+    end
+    return Picker(value: said(now), options: names, width: InactiveChoices.wide, onChanged: fn(name: string)
+      for i = 1, #names do
+        if names[i] == name then
+          chosen(offered[i])
+          break
+        end
+      end
+    end)
+  end
+
+  static fn minutesSaid(seconds: integer) -> string
+    if seconds <= 0 then
+      return "Never"
+    end
+    return "For " .. InactiveChoices.span(seconds)
+  end
+
+  static fn passwordSaid(seconds: integer) -> string
+    if seconds < 0 then
+      return "Never"
+    end
+    if seconds == 0 then
+      return "Immediately"
+    end
+    return "After " .. InactiveChoices.span(seconds)
+  end
+
+  static local fn span(seconds: integer) -> string
+    local count = seconds
+    local unit = "second"
+    if seconds >= 3600 and seconds % 3600 == 0 then
+      count = seconds / 3600
+      unit = "hour"
+    elseif seconds >= 60 and seconds % 60 == 0 then
+      count = seconds / 60
+      unit = "minute"
+    end
+    if count != 1 then
+      unit ..= "s"
+    end
+    return tostring(count) .. " " .. unit
+  end
+end

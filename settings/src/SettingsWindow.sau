@@ -122,17 +122,24 @@ export class SettingsWindow extends View
     local machine = settings.machine
     local panes = Sidebar.every()
     local revision = context.state("revision", 0)
-    local opened = context.state("pane", self.first)
+    -- The one open before, where the window is built anew: a theme with a
+    -- title bar of its own puts it around everything, and the view under
+    -- it starts again.
+    local first = self.first
+    if settings.shownPane != 0 then
+      first = settings.shownPane
+    end
+    local opened = context.state("pane", first)
     -- Narrow, the list of panes and a pane are one at a time (`stacked`):
     -- whether it is the list that is shown.
     -- Opened at a pane (Settings started for one), that pane.
-    local listing = context.state("listing", self.first == 0)
+    local listing = context.state("listing", first == 0)
 
     -- The pane asked for, if the computer has what it is about; else
     -- the first the sidebar lists.
     local groups = Sidebar.shown(machine)
     local open = groups[1][1]
-    local asked: Pane? = panes[opened.int(self.first)]
+    local asked: Pane? = panes[opened.int(first)]
     if asked != nil and Sidebar.has(asked!, machine) then
       open = asked!
     end
@@ -150,6 +157,7 @@ export class SettingsWindow extends View
       for i = 1, #panes do
         if panes[i] == pane then
           opened.set(i)
+          settings.shownPane = i
         end
       end
       listing.set(false)
@@ -190,6 +198,7 @@ export class SettingsWindow extends View
         local way: View = Spacer().frame(height: 0.0)
         if not BackLink.within then
           way = BackLink("Settings", fn()
+            settings.shownPane = 0
             listing.set(true)
           end).padding(insets: EdgeInsets.only(bottom: 10.0))
         end
@@ -258,6 +267,7 @@ export class SettingsWindow extends View
         over = pane.padding(Style.padding / 2.0)
       end
       layout = NavigationStack(root: Sidebar(open, machine, openPane, stacked: true), top: over, onBack: fn() -> nil
+        settings.shownPane = 0
         listing.set(true)
       end, background: SystemLook.window, key: "stack")
     end
@@ -323,7 +333,7 @@ export class SettingsWindow extends View
       case Pane.Notifications then
         pane = NotificationsPane(settings, changed)
       case Pane.Region then
-        pane = RegionPane(settings, changed)
+        pane = RegionPane(settings, refresh, changed)
       case Pane.General then
         pane = GeneralPane(settings, refresh, changed, openPane)
       case Pane.Displays then
