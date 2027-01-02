@@ -9,6 +9,7 @@ from "wmapi" import KeyActions, MachineInfo, StorageReport, SystemInfo, WmOption
 from "wmapi" import WmService
 from "wmapi" import WmSettings
 from log import Logger
+from Allowance import Allowance
 
 export class SystemSettings
   static local log: Logger = Logger("settings")
@@ -30,6 +31,9 @@ export class SystemSettings
   local layoutList: table<string>?
   local zoneList: table<string>?
   local appList: table<string>?
+  -- What apps were allowed (`WmSettings.permissions`), asked for while
+  -- its pane is open.
+  local answers: table<string> = {}
 
   -- Every shortcut as the window manager has it now, by action, and
   -- "mod" (see `WmSettings.keys`).
@@ -331,6 +335,43 @@ export class SystemSettings
       end)
     end
     return self.appList!
+  end
+
+  -- Read what apps were allowed again. True when it changed: an app was
+  -- answered meanwhile.
+  fn refreshAnswers() -> boolean
+    local now = self.asked(fn(wm: WmSettings) -> table<string>
+      return wm.permissions()
+    end)
+    local same = String.join("\n", now) == String.join("\n", self.answers)
+    self.answers = now
+    return not same
+  end
+
+  -- The apps that asked for `what` and were answered.
+  fn allowances(what: string) -> table<Allowance>
+    return Allowance.among(self.answers, what)
+  end
+
+  fn allow(app: string, what: string, allowed: boolean) -> nil
+    local answer = "no"
+    if allowed then
+      answer = "yes"
+    end
+    self.answer(app, what, answer)
+  end
+
+  -- Have `app` asked about `what` again the next time it wants it.
+  fn askAgain(app: string, what: string) -> nil
+    self.answer(app, what, "ask")
+  end
+
+  local fn answer(app: string, what: string, answer: string) -> nil
+    self.answers = Allowance.changed(self.answers, app, what, answer)
+    self.asked(fn(wm: WmSettings) -> table<string>
+      wm.setPermission(app, what, answer)
+      return {}
+    end)
   end
 
   -- What the apps are playing (`WmSettings.nowPlaying`), asked each

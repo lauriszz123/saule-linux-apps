@@ -43,6 +43,7 @@ export class PaneIcon extends View
       case Pane.General then PaneIcon.general(x, y, s)
       case Pane.Displays then PaneIcon.displays(x, y, s)
       case Pane.Password then PaneIcon.password(x, y, s)
+      case Pane.Privacy then PaneIcon.privacy(x, y, s)
       case Pane.Trackpad then PaneIcon.trackpad(x, y, s)
       case Pane.Controllers then PaneIcon.controller(x, y, s)
       case Pane.DateTime then PaneIcon.dateTime(x, y, s)
@@ -72,6 +73,7 @@ export class PaneIcon extends View
       case Pane.General then Color(0.52, 0.53, 0.58)
       case Pane.Displays then Color(0.22, 0.56, 0.95)
       case Pane.Password then Color(0.90, 0.36, 0.34)
+      case Pane.Privacy then Color(0.20, 0.52, 0.96)
       case Pane.Trackpad then Color(0.52, 0.53, 0.58)
       case Pane.Controllers then Color(0.52, 0.53, 0.58)
       case Pane.DateTime then Color(0.22, 0.56, 0.95)
@@ -79,6 +81,21 @@ export class PaneIcon extends View
       case Pane.ProgramUpdates then Color(0.52, 0.53, 0.58)
       case Pane.LinuxApps then Color(0.93, 0.55, 0.20)
     end
+  end
+
+  -- A shield: a low peak at the top, and a point below.
+  static fn privacy(x: float, y: float, s: float) -> nil
+    local cx = x + s * 0.5
+    Graphics.polygon("fill", {
+      cx, y + s * 0.18,
+      x + s * 0.77, y + s * 0.28,
+      x + s * 0.75, y + s * 0.54,
+      x + s * 0.66, y + s * 0.70,
+      cx, y + s * 0.83,
+      x + s * 0.34, y + s * 0.70,
+      x + s * 0.25, y + s * 0.54,
+      x + s * 0.23, y + s * 0.28,
+    })
   end
 
   -- The Bluetooth mark: an upright with two points to its right, each

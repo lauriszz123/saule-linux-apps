@@ -19,6 +19,7 @@ export enum Pane
   Windows,
   Wallpaper,
   Password,
+  Privacy,
   Keyboard,
   Mouse,
   Trackpad,
@@ -47,6 +48,7 @@ export enum Pane
       case Pane.Windows then "Desktop & Windows"
       case Pane.Wallpaper then "Wallpaper"
       case Pane.Password then "Login Password"
+      case Pane.Privacy then "Privacy & Security"
       case Pane.Keyboard then "Keyboard"
       case Pane.Mouse then "Mouse"
       case Pane.Trackpad then "Trackpad"
@@ -77,6 +79,7 @@ export enum Pane
       case Pane.Windows then "desktop dock tiling snap snapping margins workspaces windows stage mission control"
       case Pane.Wallpaper then "background picture desktop"
       case Pane.Password then "login lock security account"
+      case Pane.Privacy then "permissions apps allow microphone camera screen pictures controller"
       case Pane.Keyboard then "layout input source shortcuts typing repeat keys"
       case Pane.Mouse then "pointer speed scrolling buttons acceleration"
       case Pane.Trackpad then "touchpad tap to click gestures swipe fingers scrolling right click"

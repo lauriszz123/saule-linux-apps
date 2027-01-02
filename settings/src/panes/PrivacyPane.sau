@@ -1,0 +1,133 @@
+-- Privacy & Security: what apps asked to use, a page for each thing with
+-- a switch for each app that asked:
+--
+--   ‹ Privacy & Security
+--   Microphone
+--   Slack                        ●
+--   Zoom                         ○
+--
+-- An app is in a list from the first time it asks, and only then: nothing
+-- is allowed here that was never asked for.
+--
+-- Saved Passwords lists the apps that were not allowed a password from
+-- before each was kept for one app alone. Which password is not said, as the
+-- question did not say it; and it cannot be allowed here, only asked again.
+
+from uikit import *
+from model import SystemSettings
+from views import BackLink, Group, PaneTitle, Row, RowButton, Said
+from "wmapi" import SystemLook
+
+export class PrivacyPane extends View
+  settings: SystemSettings
+  refresh: Action
+
+  -- What can be asked for, what each is called, and what a page says of it.
+  static things: table<string> = {"microphone", "camera", "screen", "control", "passwords"}
+  static names: table<string, string> = {
+    microphone: "Microphone",
+    camera: "Camera",
+    screen: "Screen Pictures",
+    control: "Controller as Keyboard",
+    passwords: "Saved Passwords",
+  }
+  static notes: table<string, string> = {
+    microphone: "Apps that have asked to use the microphone.",
+    camera: "Apps that have asked to use the camera.",
+    screen: "Apps that have asked to take pictures of the screen. They include everything that other apps show.",
+    control: "Apps that have asked to use a controller as the keyboard and mouse. They can type and click in every app.",
+    passwords: "Apps that weren't allowed to use a password saved earlier. An app that may ask again does so the next time it looks for one.",
+  }
+
+  fn init(settings: SystemSettings, refresh: Action, key: string? = nil)
+    self.super(key)
+    self.settings = settings
+    self.refresh = refresh
+  end
+
+  fn body(context: BuildContext) -> View
+    local open = context.state("open", "")
+    -- Read as it opens; the window reads them again every second or so.
+    local bag: table = context.data().scratch
+    if bag.read == nil then
+      bag.read = true
+      self.settings.refreshAnswers()
+    end
+    local back = fn() -> nil
+      open.set("")
+      BackLink.inside(false)
+    end
+    local page: View? = nil
+    if open.text("") != "" then
+      page = self.thingPage(open.text(""), back)
+    end
+    local rows: table<View> = {}
+    for what in PrivacyPane.things do
+      Table.insert(rows, Row.link(PrivacyPane.names[what] ?? what, self.summary(what), fn()
+        open.set(what)
+        BackLink.inside(true)
+      end))
+    end
+    local items: table<View> = {
+      PaneTitle("Privacy & Security"),
+      Group("", rows),
+      Said.note("An app is asked about the first time it uses one of these."),
+    }
+    return NavigationStack(root: Said.pane(items), top: page, onBack: back, background: SystemLook.window, key: "things")
+  end
+
+  -- One thing's page: the apps that asked for it.
+  fn thingPage(what: string, back: Action) -> View
+    local rows: table<View> = {}
+    for each in self.settings.allowances(what) do
+      if what == "passwords" then
+        Table.insert(rows, Row(each.name, RowButton("Ask Again", fn()
+          self.settings.askAgain(each.app, what)
+          self.refresh()
+        end), key: each.app))
+        continue
+      end
+      Table.insert(rows, Row(each.name, Toggle(value: each.allowed, onChanged: fn(on: boolean)
+        self.settings.allow(each.app, what, on)
+        self.refresh()
+      end), key: each.app))
+    end
+    local items: table<View> = {
+      BackLink("Privacy & Security", back),
+      PaneTitle(PrivacyPane.names[what] ?? what),
+    }
+    if #rows == 0 then
+      local none = "No apps have asked."
+      if what == "passwords" then
+        none = "No apps were refused a saved password."
+      end
+      Table.insert(items, Said.note(none))
+    else
+      Table.insert(items, Group("", rows))
+      Table.insert(items, Said.note(PrivacyPane.notes[what] ?? ""))
+    end
+    return Said.pane(items)
+  end
+
+  -- How many may, or of old passwords how many may not: "None", "1 app",
+  -- "3 apps", "1 refused".
+  fn summary(what: string) -> string
+    local count = 0
+    local all = self.settings.allowances(what)
+    if what == "passwords" and #all > 0 then
+      return tostring(#all) .. " refused"
+    end
+    for each in all do
+      if each.allowed then
+        count += 1
+      end
+    end
+    if count == 0 then
+      return "None"
+    end
+    if count == 1 then
+      return "1 app"
+    end
+    return tostring(count) .. " apps"
+  end
+end

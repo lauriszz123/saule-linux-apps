@@ -24,7 +24,7 @@ from panes import WallpaperPane
 from panes import WindowsPane
 from panes import DateTimePane, DisplaysPane, GeneralPane, NetworkPane
 from panes import BluetoothPane, ControllersPane, PasswordPane, SoundPane, TrackpadPane
-from panes import BatteryPane, NotificationsPane, ProgramUpdatesPane, RegionPane, UpdatePane
+from panes import BatteryPane, NotificationsPane, PrivacyPane, ProgramUpdatesPane, RegionPane, UpdatePane
 from panes import WifiPane, LinuxAppsPane, PadEditor
 from "wmapi" import SystemLook
 from SettingsMenus import SettingsMenus
@@ -112,7 +112,12 @@ export class SettingsWindow extends View
       return
     end
     bag.waited = 0.0
-    if self.settings.refreshMachine() then
+    local moved = self.settings.refreshMachine()
+    -- An app answered while the list of them is open.
+    if self.settings.shownPane == SettingsWindow.place("Privacy & Security") and self.settings.refreshAnswers() then
+      moved = true
+    end
+    if moved then
       el.markNeedsBuild()
     end
   end
@@ -332,6 +337,8 @@ export class SettingsWindow extends View
         pane = BatteryPane(settings, changed)
       case Pane.Notifications then
         pane = NotificationsPane(settings, changed)
+      case Pane.Privacy then
+        pane = PrivacyPane(settings, refresh)
       case Pane.Region then
         pane = RegionPane(settings, refresh, changed)
       case Pane.General then

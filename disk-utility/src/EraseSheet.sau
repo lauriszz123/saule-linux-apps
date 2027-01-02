@@ -11,10 +11,10 @@ from Volumes import Volume
 export class EraseSheet extends View
   volume: Volume
   onDone: Action
-  -- It was asked for, before the sheet goes.
-  onErase: Action
+  -- It was asked for, before the sheet goes: whether it may be done.
+  onErase: ValueChanged<boolean>
 
-  fn init(volume: Volume, onDone: Action, onErase: Action, key: string? = nil)
+  fn init(volume: Volume, onDone: Action, onErase: ValueChanged<boolean>, key: string? = nil)
     self.super(key)
     self.volume = volume
     self.onDone = onDone
@@ -42,8 +42,7 @@ export class EraseSheet extends View
       format.set("ext4")
     end
     local erase = fn()
-      Drives.ask("erase " .. volume.device .. " " .. format.text() .. " " .. String.trim(name.text()))
-      onErase()
+      onErase(Drives.ask("erase " .. volume.device .. " " .. format.text() .. " " .. String.trim(name.text())))
       onDone()
     end
     local said = "Erasing “" .. volume.name() .. "” will delete all data stored on it. This can't be undone."

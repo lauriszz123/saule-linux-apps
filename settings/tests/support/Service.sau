@@ -21,6 +21,7 @@ export fn service(machine: MachineInfo = MachineInfo()) -> WmSettings
   Mock.stub(wm, "zones", {"Europe/Riga\tRiga\tEurope", "UTC\tUTC\t"})
   Mock.stub(wm, "appNames", {"Calculator", "Clock"})
   Mock.stub(wm, "nowPlaying", {})
+  Mock.stub(wm, "permissions", {})
   return wm
 end
 

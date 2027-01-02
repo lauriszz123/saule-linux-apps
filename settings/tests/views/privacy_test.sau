@@ -1,0 +1,82 @@
+import shine
+from uikit import *
+from "wmapi" import WmSettings
+from model import SystemSettings
+from SettingsWindow import SettingsWindow
+from support.Service import service, laptop
+
+-- Privacy & Security: which apps may use the microphone, the camera, take
+-- pictures of the screen and use a controller as the keyboard.
+
+describe "Privacy & Security" do
+  local long = "The Extraordinarily Long Name of a Video Conference App for Large Companies"
+  local answers: table<string> = {}
+  local asked: table<string> = {}
+
+  local open = fn(width: integer) -> Tester
+    asked = {}
+    answers = {
+      "linux.slack\tmicrophone\tyes\tSlack",
+      "linux.zoom\tmicrophone\tno\t" .. long,
+      "linux.slack\tscreen\tno\tSlack",
+      "linux.slack\tpasswords\tno\tSlack",
+      "linux.zoom\tpasswords\tno\t" .. long,
+    }
+    local wm = service(laptop())
+    Mock.on(wm, "permissions", fn() -> table<string>
+      return answers
+    end)
+    Mock.on(wm, "setPermission", fn(app: string, what: string, answer: string) -> nil
+      Table.insert(asked, app .. " " .. what .. " " .. answer)
+    end)
+    local t = Tester(SettingsWindow(SystemSettings(wm), first: SettingsWindow.place("Privacy & Security")), width: width, height: 800)
+    t.settle()
+    return t
+  end
+
+  test "says how many apps may use each thing" do
+    local t = open(900)
+    expect(t.has("Privacy & Security", AccessRole.Heading)).toBeTrue()
+    expect(t.has("1 app")).toBeTrue()
+    expect(t.has("None")).toBeTrue()
+  end
+
+  test "has a switch for each app that asked, which changes its answer" do
+    local t = open(900)
+    t.tap("Microphone")
+    t.wait(1.0)
+    expect(t.find("Slack", AccessRole.Toggle).semantics.checked).toBe(true)
+    expect(t.find(long, AccessRole.Toggle).semantics.checked).toBe(false)
+    t.tap(long, AccessRole.Toggle)
+    t.tap("Slack", AccessRole.Toggle)
+    expect(String.join(",", asked)).toBe("linux.zoom microphone yes,linux.slack microphone no")
+    expect(t.find("Slack", AccessRole.Toggle).semantics.checked).toBe(false)
+    t.tap("Back to Privacy & Security", AccessRole.Button)
+    t.wait(1.0)
+    expect(t.has("1 app")).toBeTrue()
+  end
+
+  test "lists the apps refused a saved password, and lets one ask again" do
+    local t = open(900)
+    expect(t.has("2 refused")).toBeTrue()
+    t.tap("Saved Passwords")
+    t.wait(1.0)
+    expect(t.has("Slack")).toBeTrue()
+    expect(t.has(long)).toBeTrue()
+    t.tap("Slack", AccessRole.Button)
+    expect(t.has("Slack")).toBeFalse()
+    t.tap(long, AccessRole.Button)
+    expect(String.join(",", asked)).toBe("linux.slack passwords ask,linux.zoom passwords ask")
+    expect(t.has("No apps were refused a saved password.")).toBeTrue()
+    t.tap("Back to Privacy & Security", AccessRole.Button)
+    t.wait(1.0)
+    expect(t.has("2 refused")).toBeFalse()
+  end
+
+  test "says so where no app has asked" do
+    local t = open(900)
+    t.tap("Camera")
+    t.wait(1.0)
+    expect(t.has("No apps have asked.")).toBeTrue()
+  end
+end

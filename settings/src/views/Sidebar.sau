@@ -48,7 +48,7 @@ export class Sidebar extends View
       Pane.Windows,
       Pane.Wallpaper,
     },
-    {Pane.Password},
+    {Pane.Privacy, Pane.Password},
     {Pane.Keyboard, Pane.Mouse, Pane.Trackpad, Pane.Controllers},
     {Pane.LinuxApps},
   }

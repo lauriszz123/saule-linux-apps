@@ -1,0 +1,57 @@
+-- What one app was told when it asked for something
+-- (`WmSettings.permissions`): yes or no to the microphone, the camera,
+-- pictures of the screen, or a controller as the keyboard and mouse; and
+-- no to a password saved earlier.
+
+export class Allowance
+  -- The app as the window manager tells it apart ("linux.slack"), and
+  -- what it is called.
+  app: string
+  what: string
+  allowed: boolean
+  name: string
+
+  fn init(app: string, what: string, allowed: boolean, name: string)
+    self.app = app
+    self.what = what
+    self.allowed = allowed
+    self.name = name
+  end
+
+  -- Those for `what` among the window manager's lines, by name.
+  static fn among(lines: table<string>, what: string) -> table<Allowance>
+    local out: table<Allowance> = {}
+    for line in lines do
+      local parts = String.split(line, "\t")
+      if #parts >= 3 and parts[2] == what then
+        local name = parts[4] ?? ""
+        if name == "" then
+          name = parts[1]!
+        end
+        Table.insert(out, Allowance(parts[1]!, what, parts[3] == "yes", name))
+      end
+    end
+    Table.sort(out, fn(a: Allowance, b: Allowance) -> boolean
+      return String.lower(a.name) < String.lower(b.name)
+    end)
+    return out
+  end
+
+  -- The lines with `app`'s answer for `what` changed, or without it where
+  -- it is to be asked again ("ask").
+  static fn changed(lines: table<string>, app: string, what: string, answer: string) -> table<string>
+    local out: table<string> = {}
+    for line in lines do
+      local parts = String.split(line, "\t")
+      if #parts >= 3 and parts[1] == app and parts[2] == what then
+        if answer != "ask" then
+          parts[3] = answer
+          Table.insert(out, String.join("\t", parts))
+        end
+      else
+        Table.insert(out, line)
+      end
+    end
+    return out
+  end
+end

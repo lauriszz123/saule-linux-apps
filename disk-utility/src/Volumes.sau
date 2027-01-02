@@ -144,6 +144,13 @@ export class Volumes
     self.asked[device] = Os.clock()
   end
 
+  -- `device` is not to be erased: the system was not asked, or refused
+  -- (`WmSettings.driveRequest`).
+  fn refuse(device: string) -> nil
+    self.jobs[device] = "failed"
+    self.said[device] = "Disk Utility isn't allowed to erase drives."
+  end
+
   -- How a job on `device` is going: "erasing", "done", "failed", or ""
   -- where there is none.
   fn job(device: string) -> string

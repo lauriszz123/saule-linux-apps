@@ -92,6 +92,18 @@ describe "The window" do
     expect(t!.has("Erase “STICK”?", AccessRole.Heading)).toBeFalse()
   end
 
+  test "says so where it is not allowed to erase" do
+    Os.remove(Os.getenv("SAULE_SYSTEM")! .. "/requests")
+    wm!.drivesRefused = true
+    open(720)
+    t!.tap("STICK", AccessRole.ListItem)
+    t!.tap("Erase…", AccessRole.Button)
+    t!.tap("Erase", AccessRole.Button)
+    expect(wm!.driveRequests).toHaveLength(0)
+    expect(t!.has("Erasing…")).toBeFalse()
+    expect(t!.has("The drive could not be erased. Disk Utility isn't allowed to erase drives.")).toBeTrue()
+  end
+
   test "erases nothing when turned down" do
     open(720)
     t!.tap("STICK", AccessRole.ListItem)

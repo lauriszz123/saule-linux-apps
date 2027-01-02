@@ -181,8 +181,12 @@ export class DiskWindow extends View
         erasing.set(false)
         DiskWindow.volumes.read()
         refresh()
-      end, fn()
-        DiskWindow.volumes.ask(volume!.device)
+      end, fn(asked: boolean)
+        if asked then
+          DiskWindow.volumes.ask(volume!.device)
+        else
+          DiskWindow.volumes.refuse(volume!.device)
+        end
       end)
     end
     Table.insert(layers, Presence(sheet, key: "sheet"))
